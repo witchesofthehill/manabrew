@@ -3,12 +3,10 @@ import { Layers } from "lucide-react";
 import { CreateGameDialog } from "@/components/lobby/CreateGameDialog";
 import { Button } from "@/components/ui/button";
 import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
-import { commanderSlotsFromDeck, toCommanderRef } from "./commanderDeck";
+import { commanderSlotsFromDeck, toCommanderRef, type CommanderPicks } from "./commanderDeck";
 
 const COMMANDER_FORMATS = ["commander", "paupercommander", "brawl"] as const;
 const OATHBREAKER_FORMATS = ["oathbreaker"] as const;
-
-type CommanderPicks = [CompanionCommanderRef, CompanionCommanderRef | null];
 
 interface CommanderDeckSelectProps {
   oathbreaker: boolean;

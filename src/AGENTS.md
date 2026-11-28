@@ -91,6 +91,8 @@ Settings choice buttons must preserve the shared `selected` variant; converting 
 
   If a focused deck text import test fails before running with `Cannot access 'visitId' before initialization`, isolate `lib/clientAnalytics.ts` in the test harness. The Vitest HMR path in `clientAnalyticsFunnel.ts` can call `renewClientVisitId` before that module finishes initializing.
 
+  After merging protocol changes, run `yarn gen:types` before bare `yarn tsc -b`. Stale generated bindings can report missing prompt fields even when the Rust protocol already defines them.
+
 ## Dev reference routes
 
 `/card-mock` (`views/CardMockGallery.tsx`) is the development-only card lab. Its Board & theme workspace keeps the local playground beside independently scrolling color controls; Card rendering embeds `components/dev/CardRenderingLab.tsx` for printing comparisons. `?tab=rendering&fixture=<id>` links directly to a comparison. Draft colors use `setThemePreview`; only Save writes preferences. Leaving the lab restores the saved theme. `components/dev/themeEditor/` owns editor controls and the Board workspace's app-element preview strip.

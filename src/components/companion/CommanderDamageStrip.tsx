@@ -36,8 +36,8 @@ function CommanderDamageButton({
 }) {
   const [open, setOpen] = useState(false);
   const damagePair = target.commanderDamage[source.id] ?? [0, 0];
-  const totalDamage = damagePair[0] + damagePair[1];
-  const lethal = damagePair.some((d) => d >= COMPANION_LETHAL_COMMANDER_DAMAGE);
+  const totalDamage = damagePair.reduce<number>((total, damage) => total + (damage ?? 0), 0);
+  const lethal = damagePair.some((d) => (d ?? 0) >= COMPANION_LETHAL_COMMANDER_DAMAGE);
   const accentColor = COMPANION_ACCENT_COLORS[source.accentKey];
 
   return (

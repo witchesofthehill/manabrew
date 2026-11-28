@@ -243,9 +243,9 @@ function revertEvent(session: CompanionSession, event: CompanionEvent): Companio
       return replacePlayer(session, event.playerId, (p) => ({ ...p, isDead: event.prev }));
     case "cmdDmg": {
       const target = session.players.find((p) => p.id === event.targetId);
-      const revertedPair: [number, number] = [
+      const revertedPair = [
         ...(target?.commanderDamage[event.sourceId] ?? [0, 0]),
-      ] as [number, number];
+      ] as CompanionPlayer["commanderDamage"][string];
       revertedPair[event.slot] = event.prev;
       return replacePlayer(session, event.targetId, (p) => ({
         ...p,
@@ -291,9 +291,9 @@ function replayEvent(session: CompanionSession, event: CompanionEvent): Companio
       return replacePlayer(session, event.playerId, (p) => ({ ...p, isDead: event.next }));
     case "cmdDmg": {
       const target = session.players.find((p) => p.id === event.targetId);
-      const replayedPair: [number, number] = [
+      const replayedPair = [
         ...(target?.commanderDamage[event.sourceId] ?? [0, 0]),
-      ] as [number, number];
+      ] as CompanionPlayer["commanderDamage"][string];
       replayedPair[event.slot] = event.next;
       return replacePlayer(session, event.targetId, (p) => ({
         ...p,
@@ -596,6 +596,8 @@ export const useCompanionStore = create<CompanionState>()(
                 next.name === undefined &&
                 sameCommander(prev.commanders[0], next.commanders[0]) &&
                 sameCommander(prev.commanders[1], next.commanders[1]) &&
+                sameCommander(prev.commanders[2] ?? null, next.commanders[2] ?? null) &&
+                sameCommander(prev.commanders[3] ?? null, next.commanders[3] ?? null) &&
                 sameCommander(prev.companion, next.companion)
               )
                 return session;
@@ -742,13 +744,15 @@ export const useCompanionStore = create<CompanionState>()(
           if (delta === 0) return;
           set((state) =>
             withSession(state, (session) => {
+              if (session.oathbreaker && (slot === 1 || slot === 3)) return session;
+              if (!session.oathbreaker && slot > 1) return session;
               const target = session.players.find((p) => p.id === targetId);
               if (!target) return session;
               const current = target.commanderDamage[sourceId] ?? [0, 0];
-              const prev = current[slot];
+              const prev = current[slot] ?? 0;
               const next = Math.max(0, prev + delta);
               if (prev === next) return session;
-              const nextPair: [number, number] = [...current] as [number, number];
+              const nextPair = [...current] as CompanionPlayer["commanderDamage"][string];
               nextPair[slot] = next;
               const prevLife = target.life;
               const lifeDelta = -(next - prev);
@@ -865,14 +869,15 @@ export const useCompanionStore = create<CompanionState>()(
         adjustCommanderCast: (playerId, slot, delta) =>
           set((state) =>
             withSession(state, (session) =>
-              replacePlayer(session, playerId, (p) => {
-                const casts: [number, number] = [...(p.commanderCasts ?? [0, 0])] as [
-                  number,
-                  number,
-                ];
-                casts[slot] = Math.max(0, casts[slot] + delta);
-                return { ...p, commanderCasts: casts };
-              }),
+              !session.oathbreaker && slot > 1
+                ? session
+                : replacePlayer(session, playerId, (p) => {
+                    const casts = [...(p.commanderCasts ?? [0, 0])] as NonNullable<
+                      CompanionPlayer["commanderCasts"]
+                    >;
+                    casts[slot] = Math.max(0, (casts[slot] ?? 0) + delta);
+                    return { ...p, commanderCasts: casts };
+                  }),
             ),
           ),
 

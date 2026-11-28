@@ -31,16 +31,20 @@ export async function resolveDeckTextImport(
   entries: ParsedDeckEntry[],
   onProgress: (fraction: number) => void,
   strict = false,
+  reusedCardsByEntry: DeckCard[][] = [],
 ): Promise<ResolvedDeckTextImport> {
+  const unresolvedEntries = entries.filter(
+    (entry, index) => (reusedCardsByEntry[index]?.length ?? 0) < entry.count,
+  );
   onProgress(0.05);
   const scryfallMap = await useScryfallStore.getState().fetchCardCollection(
-    entries.map((e) => ({
+    unresolvedEntries.map((e) => ({
       name: e.name,
       setCode: e.setCode,
       collectorNumber: e.collectorNumber,
     })),
   );
-  const exactPrintingMisses = entries.filter(
+  const exactPrintingMisses = unresolvedEntries.filter(
     (entry) =>
       entry.setCode &&
       entry.collectorNumber &&
@@ -71,7 +75,7 @@ export async function resolveDeckTextImport(
   onProgress(0.55);
   const stragglers = [
     ...new Set(
-      entries
+      unresolvedEntries
         .filter((entry) => !strict && !entry.setCode && !entry.collectorNumber && !lookup(entry))
         .map((entry) => entry.name),
     ),
@@ -97,32 +101,37 @@ export async function resolveDeckTextImport(
   const commanders: DeckCard[] = [];
   const notFound: string[] = [];
   const substitutedPrintings: string[] = [];
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
     const { count, side, maybe, commander } = entry;
-    const sc = lookup(entry);
-    if (!sc) {
+    const reused = reusedCardsByEntry[index] ?? [];
+    const needsResolution = reused.length < count;
+    const sc = needsResolution ? lookup(entry) : undefined;
+    if (needsResolution && !sc) {
       notFound.push(entry.name);
       continue;
     }
-    const exactPrintingFound =
-      !entry.setCode ||
-      !entry.collectorNumber ||
-      (scryfallMap.has(scryfallCardKey(entry.name, entry.setCode, entry.collectorNumber)) &&
-        (!strict ||
-          (sc.set.toLowerCase() === entry.setCode.toLowerCase() &&
-            sc.collector_number.toLowerCase() === entry.collectorNumber.toLowerCase())));
-    if (
-      !exactPrintingFound ||
-      (strict && entry.setCode && sc.set.toLowerCase() !== entry.setCode)
-    ) {
-      substitutedPrintings.push(entry.name);
-      if (strict) continue;
+    if (sc) {
+      const exactPrintingFound =
+        !entry.setCode ||
+        !entry.collectorNumber ||
+        (scryfallMap.has(scryfallCardKey(entry.name, entry.setCode, entry.collectorNumber)) &&
+          (!strict ||
+            (sc.set.toLowerCase() === entry.setCode.toLowerCase() &&
+              sc.collector_number.toLowerCase() === entry.collectorNumber.toLowerCase())));
+      if (
+        !exactPrintingFound ||
+        (strict && entry.setCode && sc.set.toLowerCase() !== entry.setCode.toLowerCase())
+      ) {
+        substitutedPrintings.push(entry.name);
+        if (strict) continue;
+      }
     }
-    const base = scryfallToDeckCard(sc);
+    const base = sc ? scryfallToDeckCard(sc) : reused[0];
     const inferredCommander = entry.commanderCandidate && isCommanderEligible(base);
     const target =
       commander || inferredCommander ? commanders : side ? sideboard : maybe ? maybeboard : cards;
-    for (let i = 0; i < count; i++) {
+    target.push(...reused);
+    for (let i = reused.length; i < count; i++) {
       target.push({
         ...base,
         identity: { ...base.identity, id: crypto.randomUUID(), foil: entry.foil },
@@ -299,14 +308,7 @@ function reuseCurrentDeckCards(deck: EditorDeck, entries: ParsedDeckEntry[]) {
       else pool.set(key, [{ card, zone }]);
     }
   }
-  const sections: Omit<ResolvedDeckTextImport, "notFound" | "substitutedPrintings"> = {
-    cards: [],
-    sideboard: [],
-    maybeboard: [],
-    commanders: [],
-  };
-  const unresolved: ParsedDeckEntry[] = [];
-  const reusedByEntry = entries.map(() => [] as DeckCard[]);
+  const reusedCardsByEntry = entries.map(() => [] as DeckCard[]);
   for (const sameZone of [true, false]) {
     for (const [index, entry] of entries.entries()) {
       if (!entry.setCode || !entry.collectorNumber) continue;
@@ -314,7 +316,7 @@ function reuseCurrentDeckCards(deck: EditorDeck, entries: ParsedDeckEntry[]) {
         deckCardPrintingKey(entry.name, entry.setCode, entry.collectorNumber, entry.foil),
       );
       if (!matches) continue;
-      const reused = reusedByEntry[index];
+      const reused = reusedCardsByEntry[index];
       const zone = deckImportEntryZone(entry);
       while (reused.length < entry.count) {
         const matchIndex = matches.findIndex((match) => !sameZone || match.zone === zone);
@@ -323,23 +325,7 @@ function reuseCurrentDeckCards(deck: EditorDeck, entries: ParsedDeckEntry[]) {
       }
     }
   }
-  for (const [index, entry] of entries.entries()) {
-    const reused = reusedByEntry[index];
-    const zone = deckImportEntryZone(entry);
-    const target =
-      zone === "commander" && (entry.commander || reused.every((card) => isCommanderEligible(card)))
-        ? sections.commanders
-        : zone === "side"
-          ? sections.sideboard
-          : zone === "maybe"
-            ? sections.maybeboard
-            : sections.cards;
-    target.push(...reused);
-    if (reused.length < entry.count) {
-      unresolved.push({ ...entry, count: entry.count - reused.length });
-    }
-  }
-  return { sections, unresolved };
+  return reusedCardsByEntry;
 }
 export function useDeckTextReplaceCurrent() {
   return useCallback(
@@ -371,9 +357,11 @@ export function useDeckTextReplaceCurrent() {
           "No changes applied. Every card needs a name and a positive whole quantity.",
         );
       }
-      const { sections, unresolved } = reuseCurrentDeckCards(currentDeck, entries);
-      const resolved =
-        unresolved.length > 0 ? await resolveDeckTextImport(unresolved, onProgress, true) : null;
+      const reusedCardsByEntry = reuseCurrentDeckCards(currentDeck, entries);
+      const sections =
+        entries.length > 0
+          ? await resolveDeckTextImport(entries, onProgress, true, reusedCardsByEntry)
+          : { cards: [], sideboard: [], maybeboard: [], commanders: [] };
       if (useDeckStore.getState().editorSessionId !== startingSessionId) {
         return false;
       }
@@ -381,12 +369,6 @@ export function useDeckTextReplaceCurrent() {
         throw new Error(
           "The deck changed while checking this list. Reopen Edit as text and review it again.",
         );
-      }
-      if (resolved) {
-        sections.cards.push(...resolved.cards);
-        sections.sideboard.push(...resolved.sideboard);
-        sections.maybeboard.push(...resolved.maybeboard);
-        sections.commanders.push(...resolved.commanders);
       }
       executeDeckEdit(`Edit deck list`, () =>
         useDeckStore.getState().replaceCurrentDeckSections(sections),

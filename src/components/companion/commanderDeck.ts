@@ -7,6 +7,13 @@ import {
 import type { Deck, DeckCard } from "@/protocol/deck";
 import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
 
+export type CommanderPicks = [
+  CompanionCommanderRef,
+  CompanionCommanderRef | null,
+  (CompanionCommanderRef | null)?,
+  (CompanionCommanderRef | null)?,
+];
+
 export function toCommanderRef(card: DeckCard): CompanionCommanderRef {
   return { name: card.identity.name, imageUrl: card.uris.art_crop || card.uris.small || undefined };
 }
@@ -15,7 +22,7 @@ export function commanderSlotsFromDeck(
   deck: Deck,
   oathbreaker: boolean,
   commanderName?: string,
-): [CompanionCommanderRef, CompanionCommanderRef | null] | null {
+): CommanderPicks | null {
   if (deck.format && (deck.format === "oathbreaker") !== oathbreaker) return null;
   const cards = deck.commanders ?? [];
   const selected = commanderName
@@ -27,14 +34,26 @@ export function commanderSlotsFromDeck(
       ))
     : undefined;
   if (commanderName && !selected) return null;
-  const primary = oathbreaker
-    ? selected && canBeOathbreaker(selected)
-      ? selected
-      : cards.find(canBeOathbreaker)
-    : (selected ?? cards[0]);
-  const secondary = oathbreaker
-    ? cards.find(canBeSignatureSpell)
-    : primary === cards[0]
+  if (oathbreaker) {
+    const oathbreakers = cards.filter(canBeOathbreaker);
+    const signatures = cards.filter(canBeSignatureSpell);
+    const primary = oathbreakers[0] ?? (selected && canBeOathbreaker(selected) ? selected : null);
+    if (!primary) return null;
+    const first: [CompanionCommanderRef, CompanionCommanderRef | null] = [
+      toCommanderRef(primary),
+      signatures[0] ? toCommanderRef(signatures[0]) : null,
+    ];
+    return oathbreakers[1]
+      ? [
+          ...first,
+          toCommanderRef(oathbreakers[1]),
+          signatures[1] ? toCommanderRef(signatures[1]) : null,
+        ]
+      : first;
+  }
+  const primary = selected ?? cards[0];
+  const secondary =
+    primary === cards[0]
       ? cards[1]
       : primary === cards[1] && commanderPairLabel(cards, deck.format)
         ? cards[0]

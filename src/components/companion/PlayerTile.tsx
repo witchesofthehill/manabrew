@@ -82,7 +82,9 @@ export function PlayerTile({
   const highestDamage = showDamage
     ? opponents.reduce((highest, source) => {
         const pair = player.commanderDamage[source.id];
-        return pair ? Math.max(highest, ...pair) : highest;
+        return pair
+          ? pair.reduce<number>((max, damage) => Math.max(max, damage ?? 0), highest)
+          : highest;
       }, 0)
     : 0;
   const lifeZoneClass = "grid min-h-11 min-w-0 place-items-center text-2xl font-semibold";

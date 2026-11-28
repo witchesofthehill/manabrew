@@ -24,7 +24,7 @@ export interface CompanionCommanderRef {
   imageUrl?: string;
 }
 
-export type CompanionCommanderSlot = 0 | 1;
+export type CompanionCommanderSlot = 0 | 1 | 2 | 3;
 
 export interface CompanionPlayer {
   id: string;
@@ -32,10 +32,15 @@ export interface CompanionPlayer {
   accentKey: CompanionAccentKey;
   life: number;
   counters: CompanionCounter[];
-  commanders: [CompanionCommanderRef | null, CompanionCommanderRef | null];
-  commanderDamage: Record<string, [number, number]>;
+  commanders: [
+    CompanionCommanderRef | null,
+    CompanionCommanderRef | null,
+    (CompanionCommanderRef | null)?,
+    (CompanionCommanderRef | null)?,
+  ];
+  commanderDamage: Record<string, [number, number, number?, number?]>;
   companion?: CompanionCommanderRef | null;
-  commanderCasts?: [number, number];
+  commanderCasts?: [number, number, number?, number?];
   isDead: boolean;
   isMonarch?: boolean;
   hasInitiative?: boolean;
@@ -150,8 +155,6 @@ export interface CompanionSession {
   /** When true, the below-bar phase strip is shown and turn passes advance
    *  phases. Off by default — most casual life tracking ignores phases. */
   phasesEnabled?: boolean;
-  /** When true, the partner commander slot represents an Oathbreaker
-   *  "signature spell" rather than a second commander. UI-only flag. */
   oathbreaker?: boolean;
   tag?: string;
   activePlayerId: string | null;

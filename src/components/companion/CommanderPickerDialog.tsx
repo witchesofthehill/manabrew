@@ -10,7 +10,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCompanionStore } from "@/stores/useCompanionStore";
-import type { CompanionCommanderRef, CompanionPlayer } from "@/stores/useCompanionStore.types";
+import type {
+  CompanionCommanderRef,
+  CompanionCommanderSlot,
+  CompanionPlayer,
+} from "@/stores/useCompanionStore.types";
 import { CommanderDeckSelect } from "./CommanderDeckSelect";
 import { CommanderSlot } from "./CommanderSlot";
 
@@ -33,7 +37,7 @@ export function CommanderPickerDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-md gap-4 overscroll-contain rounded-lg p-4 sm:p-5"
+        className="max-w-md gap-4 overflow-y-auto overscroll-contain rounded-lg p-4 sm:p-5"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           returnFocus();
@@ -63,27 +67,50 @@ function CommanderPickerForm({
   const partnerLabel = oathbreaker ? "Signature spell" : "Partner or background";
   const [partnerEnabled, setPartnerEnabled] = useState(Boolean(player.commanders[1]));
   const [useCommanderName, setUseCommanderName] = useState(false);
-  const [slots, setSlots] = useState<[SlotState, SlotState]>([
-    { query: player.commanders[0]?.name ?? "", pick: player.commanders[0] },
-    { query: player.commanders[1]?.name ?? "", pick: player.commanders[1] },
-  ]);
+  const [slots, setSlots] = useState<[SlotState, SlotState, SlotState?, SlotState?]>(() => {
+    const first: [SlotState, SlotState] = [
+      { query: player.commanders[0]?.name ?? "", pick: player.commanders[0] },
+      { query: player.commanders[1]?.name ?? "", pick: player.commanders[1] },
+    ];
+    return oathbreaker && player.commanders.length > 2
+      ? [
+          ...first,
+          { query: player.commanders[2]?.name ?? "", pick: player.commanders[2] ?? null },
+          { query: player.commanders[3]?.name ?? "", pick: player.commanders[3] ?? null },
+        ]
+      : first;
+  });
   const [companion, setCompanion] = useState<SlotState | null>(() =>
     player.companion ? { query: player.companion.name, pick: player.companion } : null,
   );
-  const commanderName = (slots[0].pick ?? (partnerEnabled && !oathbreaker ? slots[1].pick : null))
-    ?.name;
-  const updateSlot = useCallback((index: 0 | 1, patch: Partial<SlotState>) => {
+  const commanderName = (
+    slots[0].pick ?? (oathbreaker ? slots[2]?.pick : partnerEnabled ? slots[1].pick : null)
+  )?.name;
+  const updateSlot = useCallback((index: CompanionCommanderSlot, patch: Partial<SlotState>) => {
     setSlots((prev) => {
-      const next: [SlotState, SlotState] = [prev[0], prev[1]];
-      next[index] = { ...next[index], ...patch };
+      const next = [...prev] as typeof prev;
+      next[index] = { ...(next[index] ?? { query: "", pick: null }), ...patch };
       return next;
     });
   }, []);
-  const hasCards = Boolean(slots[0].pick || (partnerEnabled && slots[1].pick) || companion?.pick);
-  const hadCards = Boolean(player.commanders[0] || player.commanders[1] || player.companion);
+  const hasCards = Boolean(
+    slots[0].pick ||
+    (partnerEnabled && slots[1].pick) ||
+    slots[2]?.pick ||
+    slots[3]?.pick ||
+    companion?.pick,
+  );
+  const hadCards = Boolean(player.commanders.some(Boolean) || player.companion);
   const confirm = () => {
     setCommanderSetup(player.id, {
-      commanders: [slots[0].pick, partnerEnabled ? slots[1].pick : null],
+      commanders: slots[2]
+        ? [
+            slots[0].pick,
+            partnerEnabled ? slots[1].pick : null,
+            slots[2].pick,
+            slots[3]?.pick ?? null,
+          ]
+        : [slots[0].pick, partnerEnabled ? slots[1].pick : null],
       companion: companion?.pick ?? null,
       name: useCommanderName ? commanderName : undefined,
     });
@@ -106,11 +133,20 @@ function CommanderPickerForm({
           action={
             <CommanderDeckSelect
               oathbreaker={oathbreaker}
-              onChoose={([primary, secondary], deckCompanion) => {
-                setSlots([
-                  { query: primary.name, pick: primary },
-                  { query: secondary?.name ?? "", pick: secondary },
-                ]);
+              onChoose={([primary, secondary, second, signature], deckCompanion) => {
+                setSlots(
+                  second
+                    ? [
+                        { query: primary.name, pick: primary },
+                        { query: secondary?.name ?? "", pick: secondary },
+                        { query: second.name, pick: second },
+                        { query: signature?.name ?? "", pick: signature ?? null },
+                      ]
+                    : [
+                        { query: primary.name, pick: primary },
+                        { query: secondary?.name ?? "", pick: secondary },
+                      ],
+                );
                 setPartnerEnabled(Boolean(secondary));
                 setCompanion(
                   deckCompanion ? { query: deckCompanion.name, pick: deckCompanion } : null,
@@ -156,6 +192,30 @@ function CommanderPickerForm({
             <Plus /> {oathbreaker ? "Add a signature spell" : "Add a partner or background"}
           </Button>
         )}
+        {slots[2] &&
+          ([2, 3] as const).map((index) => (
+            <CommanderSlot
+              key={index}
+              slotLabel={index === 2 ? "Second Oathbreaker" : "Second signature spell"}
+              action={
+                index === 2 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    onClick={() => setSlots((prev) => [prev[0], prev[1]])}
+                    aria-label="Remove second Oathbreaker pair"
+                  >
+                    <Minus /> Remove pair
+                  </Button>
+                ) : undefined
+              }
+              query={slots[index]?.query ?? ""}
+              pick={slots[index]?.pick ?? null}
+              onQueryChange={(query) => updateSlot(index, { query })}
+              onPick={(pick) => updateSlot(index, { pick })}
+            />
+          ))}
         {companion && (
           <CommanderSlot
             slotLabel="Companion"
@@ -172,8 +232,8 @@ function CommanderPickerForm({
             }
             query={companion.query}
             pick={companion.pick}
-            onQueryChange={(query) => setCompanion({ ...companion, query })}
-            onPick={(pick) => setCompanion({ ...companion, pick })}
+            onQueryChange={(query) => setCompanion((prev) => (prev ? { ...prev, query } : null))}
+            onPick={(pick) => setCompanion((prev) => (prev ? { ...prev, pick } : null))}
           />
         )}
         {commanderName && (

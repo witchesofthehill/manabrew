@@ -44,12 +44,12 @@ export function DeckPickerDialog({
       <DialogContent
         className="max-w-6xl h-[min(52rem,calc(var(--visual-viewport-height,100dvh)-2rem-var(--safe-area-inset-top)-var(--safe-area-inset-bottom)))] p-0 gap-0 overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto]"
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || !canConfirm) return;
-          const target = event.target as HTMLElement;
           if (
-            target.closest(
-              "input, button, a, textarea, [contenteditable='true'], [role='combobox'], [role='listbox']",
-            )
+            event.key !== "Enter" ||
+            event.target !== event.currentTarget ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            !canConfirm
           )
             return;
           event.preventDefault();

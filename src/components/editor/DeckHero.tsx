@@ -51,26 +51,23 @@ export function DeckHero({
   }
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2.5 bg-card px-3 pb-3 pt-2.5 @lg:px-4 @5xl:grid @5xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)]">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2.5 bg-card px-3 pb-3 pt-2.5 @lg:px-4 @4xl:grid @4xl:grid-cols-[auto_minmax(0,1fr)_auto]">
       {coverArt && (
         <ScryfallImg
           src={coverArt}
           alt=""
           draggable={false}
-          className={cn(
-            "hidden size-14 shrink-0 rounded-md border object-cover object-center @lg:block @5xl:col-start-1 @5xl:row-start-1 @5xl:h-28 @5xl:w-26 @5xl:self-start",
-            !isReadOnly && "@5xl:row-span-2",
-          )}
+          className="hidden size-14 shrink-0 rounded-md border object-cover object-center @lg:block @4xl:col-start-1 @4xl:row-start-1 @4xl:row-span-2 @4xl:h-28 @4xl:w-26"
         />
       )}
       <div
         className={cn(
-          "min-w-0 flex-1 @5xl:row-start-1",
-          coverArt ? "@5xl:col-start-2" : "@5xl:col-span-2 @5xl:col-start-1",
+          "min-w-0 flex-1 basis-40 @4xl:row-start-1",
+          coverArt ? "@4xl:col-start-2" : "@4xl:col-span-2 @4xl:col-start-1",
         )}
       >
         {isReadOnly ? (
-          <h1 className="truncate font-serif text-xl font-bold @lg:text-2xl @5xl:text-3xl">
+          <h1 className="truncate font-serif text-xl font-bold @lg:text-2xl @4xl:text-3xl">
             {currentDeck.name}
           </h1>
         ) : draftName !== null ? (
@@ -89,10 +86,10 @@ export function DeckHero({
                 setDraftName(null);
               }
             }}
-            className="min-h-8 w-full font-serif font-bold @lg:text-xl @5xl:text-2xl"
+            className="min-h-8 w-full font-serif font-bold @lg:text-xl @4xl:text-2xl"
           />
         ) : (
-          <h1 className="min-w-0 font-serif text-xl font-bold leading-tight @lg:text-2xl @5xl:text-3xl">
+          <h1 className="min-w-0 font-serif text-xl font-bold leading-tight @lg:text-2xl @4xl:text-3xl">
             <button
               type="button"
               title="Rename deck"
@@ -138,7 +135,14 @@ export function DeckHero({
         </div>
       </div>
       {renderActions(() => setPlaymatOpen(true))}
-      {children}
+      <div
+        className={cn(
+          "w-full min-w-0 @4xl:row-start-2 @4xl:self-end",
+          coverArt ? "@4xl:col-span-2 @4xl:col-start-2" : "@4xl:col-span-full",
+        )}
+      >
+        {children}
+      </div>
       {playmatOpen && (
         <PlaymatEditorModal
           onClose={() => setPlaymatOpen(false)}

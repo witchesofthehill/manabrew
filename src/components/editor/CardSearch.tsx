@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { ManaSymbols } from "@/components/game/ManaSymbols";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Loader2, LayoutGrid, List, Info, Plus, SlidersHorizontal, ArrowLeft } from "lucide-react";
+import { Loader2, LayoutGrid, List, Info, Plus, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ScryfallCard } from "@/types/scryfall";
@@ -840,9 +840,6 @@ interface CardSearchProps {
   onSetChange?: (code: string) => void;
   onClose?: () => void;
   previewController?: CardPreviewController;
-  /** Shared rail slot — when provided, the hover preview portals into it
-   *  (pinned). When absent, the search panel renders no preview of its own. */
-  previewSlot?: HTMLElement | null;
   /** Bump to focus the search box (used by the deck editor's `/` shortcut). */
   focusSignal?: number;
 }
@@ -852,7 +849,6 @@ export function CardSearch({
   onSetChange,
   onClose,
   previewController,
-  previewSlot,
   focusSignal,
 }: CardSearchProps) {
   const internalPreview = useCardPreview();
@@ -1005,8 +1001,16 @@ export function CardSearch({
         {onClose && (
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-serif text-lg font-bold">Browse cards</h2>
-            <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-              <ArrowLeft className="size-4" /> Back to deck
+            <Button
+              type="button"
+              size="sm"
+              variant="selected"
+              className="shrink-0 xl:hidden"
+              aria-expanded={true}
+              onClick={onClose}
+            >
+              <Plus className="size-4" />
+              Add cards
             </Button>
           </div>
         )}
@@ -1515,9 +1519,7 @@ export function CardSearch({
           }
         />
       )}
-      {!previewController && (
-        <HoverCardPreview preview={preview} slot={previewSlot} pinned imageSize="normal" />
-      )}
+      {!previewController && <HoverCardPreview preview={preview} pinned imageSize="normal" />}
     </div>
   );
 }

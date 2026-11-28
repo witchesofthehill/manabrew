@@ -21,12 +21,7 @@ import type { ScryfallCard } from "@/types/scryfall";
 import type { ScryfallLanguage } from "@/i18n/locales";
 import { localizedCardDetailsKey, type LocalizedCardDetails } from "@/lib/localizedCardDetails";
 import type { EditorDeck } from "@/types/manabrew";
-import {
-  chooseImageUrisForCard,
-  peekCard,
-  useScryfallStore,
-  type ScryfallCardLookup,
-} from "@/stores/useScryfallStore";
+import { peekCard, useScryfallStore, type ScryfallCardLookup } from "@/stores/useScryfallStore";
 import {
   deckCardToPreviewDto,
   frontFaceName,
@@ -53,8 +48,7 @@ import {
 import { commanderSlotFor } from "./deckEditor.utils";
 import { CardContextMenu, CardMenuButton, DeckListView } from "./DeckListView";
 import { DeckHero } from "./DeckHero";
-import { CardPreviewRail } from "@/components/game/CardPreviewRail";
-import { useCardPreview, type CardPreviewController } from "@/hooks/useCardPreview";
+import type { CardPreviewController } from "@/hooks/useCardPreview";
 import { CardDetailModal } from "./CardDetailModal";
 import { DeckLabelsModal } from "./DeckLabelsModal";
 import { DeckValidationPanel } from "./DeckValidationPanel";
@@ -113,7 +107,6 @@ import {
   type DeckSourceZone,
   type EditableDeckZone,
 } from "./deckEditor.actions";
-import { DeckQuickAdd } from "./DeckQuickAdd";
 import { DeckSelectionTray } from "./DeckSelectionTray";
 import { DeckCheckpointsDialog } from "./DeckCheckpointsDialog";
 import { SideboardPlansDialog } from "./SideboardPlansDialog";
@@ -133,7 +126,6 @@ import { CardCollectionOwnershipScope } from "./useCardCollectionOwnership";
 import { DeckSaveConflictDialog } from "./DeckSaveConflictDialog";
 import { DeckStatusSummary } from "./DeckStatusSummary";
 import { PrintingOptimizerDialog } from "./PrintingOptimizerDialog";
-import { PreviewCardInfo } from "./PreviewCardInfo";
 import { DeckActionsMenu } from "./DeckActionsMenu";
 function enrichmentKey(
   locale: ScryfallLanguage,
@@ -150,21 +142,19 @@ export function DeckBuilder({
   onOpenSearch,
   searchOpen,
   searchTriggerRef,
-  setPreviewSlot,
   previewCollapsed,
   onPreviewCollapsedChange,
   resumedPublication,
   onResumedPublicationClose,
   onSelectionChange,
   onReadOnlyDeckImported,
-  previewController,
+  previewController: preview,
   onDeckDeleted,
 }: {
   onToggleSearch?: () => void;
   onOpenSearch?: () => void;
   searchOpen?: boolean;
   searchTriggerRef?: RefObject<HTMLButtonElement | null>;
-  setPreviewSlot?: (el: HTMLDivElement | null) => void;
   previewCollapsed?: boolean;
   onPreviewCollapsedChange?: (collapsed: boolean) => void;
   resumedPublication?: {
@@ -174,9 +164,9 @@ export function DeckBuilder({
   onResumedPublicationClose?: () => void;
   onSelectionChange?: (selectedCards: ReadonlySet<string>) => void;
   onReadOnlyDeckImported?: (deckId: string) => void;
-  previewController?: CardPreviewController;
+  previewController: CardPreviewController;
   onDeckDeleted?: () => void;
-} = {}) {
+}) {
   const navigate = useNavigate();
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
@@ -269,7 +259,6 @@ export function DeckBuilder({
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
-  const [workspace, setWorkspace] = useState<"build" | "stats">("build");
   const [groupBy, setGroupBy] = useState<GroupByMode>("type");
   const [sortBy, setSortBy] = useState<SortMode>("mana-value");
   const [collectionFilter, setCollectionFilter] = useState<"all" | DeckOwnershipStatus>("all");
@@ -281,7 +270,7 @@ export function DeckBuilder({
   const filterInputRef = useRef<HTMLInputElement>(null);
   const editorRootRef = useRef<HTMLDivElement>(null);
   const editorScrollRef = useRef<HTMLDivElement>(null);
-  const statsScrollRef = useRef<HTMLElement>(null);
+  const analysisRef = useRef<HTMLElement>(null);
   const enrichedCardsRef = useRef(new Set<string>());
   const skipPresentationSaveRef = useRef(true);
   const presentationKey = currentDeckId ?? currentDeck.name.toLowerCase();
@@ -335,11 +324,8 @@ export function DeckBuilder({
   useKeybindings({
     "deck-editor-focus-filter": () => {
       if (!editorRootRef.current?.getClientRects().length) return false;
-      setWorkspace("build");
-      requestAnimationFrame(() => {
-        filterInputRef.current?.focus();
-        filterInputRef.current?.select();
-      });
+      filterInputRef.current?.focus();
+      filterInputRef.current?.select();
     },
     "deck-editor-toggle-search": () => (onToggleSearch ? onToggleSearch() : false),
     "deck-editor-save": () => void handleSave(),
@@ -378,39 +364,40 @@ export function DeckBuilder({
     },
   });
   function jumpToNextEditorSection() {
-    const next = workspace === "build" ? "stats" : "build";
-    setWorkspace(next);
-    requestAnimationFrame(() =>
-      (next === "build" ? editorScrollRef : statsScrollRef).current?.focus({
-        preventScroll: true,
-      }),
-    );
+    const scroll = editorScrollRef.current;
+    const analysis = analysisRef.current;
+    if (!scroll?.getClientRects().length || !analysis) return false;
+    const atAnalysis =
+      analysis.getBoundingClientRect().top <= scroll.getBoundingClientRect().top + 1;
+    if (atAnalysis || scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1) {
+      scrollToDeckCards();
+    } else {
+      analysis.scrollIntoView({ block: "start" });
+      analysis.focus({ preventScroll: true });
+    }
+  }
+
+  function scrollToDeckCards() {
+    editorScrollRef.current?.scrollTo({ top: 0 });
+    editorScrollRef.current?.focus({ preventScroll: true });
   }
   function showUnsupportedCards() {
     setCmcFilter(null);
     setCollectionFilter("all");
     setDeckFilter("is:unsupported");
-    setWorkspace("build");
-    requestAnimationFrame(() => {
-      editorScrollRef.current?.scrollTo({ top: 0 });
-      editorScrollRef.current?.focus({ preventScroll: true });
-    });
+    scrollToDeckCards();
   }
   function navigateToDeckStatus(target: "validation" | "unsupported" | "collection" | "budget") {
     if (target === "unsupported") {
       showUnsupportedCards();
       return;
     }
-    setWorkspace("stats");
-    requestAnimationFrame(() => {
-      const panel = statsScrollRef.current;
-      if (target === "validation") panel?.scrollTo({ top: 0 });
-      else {
-        panel
-          ?.querySelector<HTMLElement>(`[data-editor-insight='${target}']`)
-          ?.scrollIntoView({ block: "start" });
-      }
-    });
+    const analysis = analysisRef.current;
+    const destination =
+      target === "validation"
+        ? analysis
+        : analysis?.querySelector<HTMLElement>(`[data-editor-insight='${target}']`);
+    destination?.scrollIntoView({ block: "start" });
   }
   const supplementaryCards = useMemo(
     () => [
@@ -462,8 +449,6 @@ export function DeckBuilder({
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [hasUnsavedChanges]);
-  const internalPreview = useCardPreview([], { subscribe: false });
-  const preview = previewController ?? internalPreview;
   useDeckAnalysis();
   useDeckRoles();
   useCardCollection();
@@ -1661,7 +1646,6 @@ export function DeckBuilder({
   const hasDeckCards = currentDeck.cards.length > 0 || supplementaryCards.length > 0;
   const saving = isSaving || syncState === "saving";
   const canSave = hasUnsavedChanges || currentDeck.draft;
-  const issueCount = deckValidation.errors.length + unsupportedNames.size;
   const saveStatus = saving
     ? "Saving…"
     : hasUnsavedChanges
@@ -1799,175 +1783,60 @@ export function DeckBuilder({
           </div>
         </div>
       )}
-      <div className="flex flex-1 min-h-0">
+      <div className="flex min-h-0 flex-1">
         <div className="@container relative flex min-h-0 min-w-0 flex-1 flex-col">
           <DeckHero
             onNameCommit={(name) =>
               void handleSave({ ...useDeckStore.getState().currentDeck, name })
             }
             saveStatus={isReadOnly ? undefined : saveStatus}
-            renderActions={(onEditPlaymat) => (
-              <div className="ml-auto flex basis-full flex-wrap items-center justify-between gap-x-3 gap-y-1 @2xl:shrink-0 @2xl:basis-auto @5xl:col-start-3 @5xl:row-start-1 @5xl:justify-end">
-                <div className="flex items-center gap-1" role="group" aria-label="Deck workspace">
-                  {(["build", "stats"] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      aria-pressed={workspace === tab}
-                      onClick={() => setWorkspace(tab)}
-                      className={cn(
-                        "inline-flex min-h-8 items-center gap-1.5 border-b-2 px-2.5 text-ui-label font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring touch:min-h-11 touch:min-w-11",
-                        workspace === tab
-                          ? "border-selection-border text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {tab === "build" ? "Build" : "Deck stats"}
-                      {tab === "stats" && issueCount > 0 && (
-                        <span className="rounded bg-warning/10 px-1.5 text-ui-meta tabular-nums text-warning">
-                          {issueCount}
-                          <span className="sr-only"> {issueCount === 1 ? "issue" : "issues"}</span>
-                        </span>
-                      )}
-                    </button>
-                  ))}
+            renderActions={(onEditPlaymat) =>
+              !isReadOnly && (
+                <div className="ml-auto flex shrink-0 items-center gap-1.5 @4xl:col-start-3 @4xl:row-start-1">
+                  <DeckHistoryControls />
+                  <Button
+                    type="button"
+                    variant={canSave && !saving ? "primary" : "ghost"}
+                    size="sm"
+                    disabled={saving || !canSave}
+                    onClick={() => void handleSave()}
+                  >
+                    {saving ? (
+                      <Loader2 className="size-3.5 motion-safe:animate-spin" />
+                    ) : (
+                      <Save className="hidden size-3.5 @sm:block" />
+                    )}
+                    Save
+                  </Button>
+                  <DeckActionsMenu
+                    hasCards={hasDeckCards}
+                    canPublish={currentDeck.cards.length > 0 || !!currentDeck.commanders?.length}
+                    onEditText={openEditList}
+                    onImport={() => setImportOpen(true)}
+                    onExport={handleExport}
+                    onExactExport={handleExactExport}
+                    onDraft={handleSaveDraft}
+                    onCheckpoints={() => setCheckpointsOpen(true)}
+                    onLabels={() => setLabelsOpen(true)}
+                    onTags={() => setTagManagerOpen(true)}
+                    onPlaymat={onEditPlaymat}
+                    onPrintings={() => {
+                      setBatchPrintingSelectionOnly(false);
+                      setBatchPrintingOpen(true);
+                    }}
+                    onOptimizePrintings={() => setPrintingOptimizerOpen(true)}
+                    onPublish={publishEnabled ? () => setPublishOpen(true) : undefined}
+                    onCommands={() => setCommandPaletteOpen(true)}
+                    onGuide={openDeckEditorWelcome}
+                    onDelete={() => setConfirmClear(true)}
+                  />
                 </div>
-                {!isReadOnly && (
-                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                    {workspace === "build" && <DeckHistoryControls />}
-                    <Button
-                      type="button"
-                      variant={canSave && !saving ? "primary" : "ghost"}
-                      size="sm"
-                      disabled={saving || !canSave}
-                      onClick={() => void handleSave()}
-                    >
-                      {saving ? (
-                        <Loader2 className="size-3.5 motion-safe:animate-spin" />
-                      ) : (
-                        <Save className="hidden size-3.5 @sm:block" />
-                      )}
-                      Save
-                    </Button>
-                    <DeckActionsMenu
-                      hasCards={hasDeckCards}
-                      canPublish={currentDeck.cards.length > 0 || !!currentDeck.commanders?.length}
-                      onEditText={openEditList}
-                      onImport={() => setImportOpen(true)}
-                      onExport={handleExport}
-                      onExactExport={handleExactExport}
-                      onDraft={handleSaveDraft}
-                      onCheckpoints={() => setCheckpointsOpen(true)}
-                      onLabels={() => setLabelsOpen(true)}
-                      onTags={() => setTagManagerOpen(true)}
-                      onPlaymat={onEditPlaymat}
-                      onPrintings={() => {
-                        setBatchPrintingSelectionOnly(false);
-                        setBatchPrintingOpen(true);
-                      }}
-                      onOptimizePrintings={() => setPrintingOptimizerOpen(true)}
-                      onPublish={publishEnabled ? () => setPublishOpen(true) : undefined}
-                      onCommands={() => setCommandPaletteOpen(true)}
-                      onGuide={openDeckEditorWelcome}
-                      onDelete={() => setConfirmClear(true)}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
+              )
+            }
           >
-            {!isReadOnly && (
-              <div className="relative z-40 flex w-full min-w-0 flex-col gap-2.5 @xl:flex-row @xl:items-center @5xl:col-span-2 @5xl:col-start-2 @5xl:row-start-2 @5xl:grid @5xl:grid-cols-subgrid @5xl:self-end">
-                <div className="flex min-w-0 items-center gap-2 @xl:ml-auto @xl:max-w-[34rem] @xl:flex-1 @5xl:col-start-2 @5xl:ml-0 @5xl:max-w-none">
-                  <div className="min-w-0 flex-1">
-                    <DeckQuickAdd
-                      customTags={currentDeck.customTags ?? []}
-                      getCount={(name) =>
-                        currentDeck.cards.filter(
-                          (card) => card.identity.name === frontFaceName(name),
-                        ).length
-                      }
-                      onAdd={(sc, request) => {
-                        if (!chooseImageUrisForCard(sc, { frontOnly: true })) {
-                          toast.error(`This printing has no card image. Choose another printing.`);
-                          return false;
-                        }
-                        const card = scryfallToDeckCard(sc);
-                        const format = getFormat(currentDeck.format ?? "standard");
-                        const existingCount = currentDeck.cards.filter(
-                          (candidate) => candidate.identity.name === card.identity.name,
-                        ).length;
-                        const copyLimit =
-                          request.destination === "main" &&
-                          !allowIllegalDecks &&
-                          !canHaveAnyNumberOf(card)
-                            ? (copyLimitFromText(card.text) ?? format?.deckRules.maxCopies)
-                            : undefined;
-                        const quantity = copyLimit
-                          ? Math.min(request.quantity, Math.max(0, copyLimit - existingCount))
-                          : request.quantity;
-                        if (quantity === 0) {
-                          const formatName = format?.name ?? currentDeck.format ?? `this format`;
-                          toast.error(
-                            `Max ${copyLimit ?? 0} copies of "${sc.name}" allowed in ${formatName}`,
-                          );
-                          return false;
-                        }
-                        executeDeckEdit(
-                          `Add ${quantity} ${sc.name} to ${request.destination}`,
-                          () => {
-                            for (let index = 0; index < quantity; index += 1) {
-                              if (request.destination === "side") addToSide(card);
-                              else if (request.destination === "maybe") addToMaybe(card);
-                              else addToMain(card);
-                            }
-                            for (const tag of request.tags) {
-                              addCustomTag(tag);
-                              tagCard(card.identity.name, tag);
-                            }
-                          },
-                        );
-                        if (quantity < request.quantity) {
-                          const formatName = format?.name ?? currentDeck.format ?? `this format`;
-                          toast.warning(
-                            `Added ${quantity} of ${request.quantity} ${sc.name}; ${formatName} allows ${copyLimit ?? 0}`,
-                          );
-                        } else {
-                          const destination =
-                            request.destination === "side"
-                              ? `sideboard`
-                              : request.destination === "maybe"
-                                ? `maybeboard`
-                                : `main deck`;
-                          toast.success(`Added ${quantity} ${sc.name} to ${destination}`);
-                        }
-                        return true;
-                      }}
-                    />
-                  </div>
-                  {onToggleSearch && (
-                    <Button
-                      ref={searchTriggerRef}
-                      type="button"
-                      variant={searchOpen ? "selected" : "ghost"}
-                      size="sm"
-                      className={cn("shrink-0", !searchOpen && "text-muted-foreground")}
-                      aria-expanded={searchOpen}
-                      onClick={onToggleSearch}
-                    >
-                      <LibraryBig className="size-4" />
-                      Browse cards
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-            <div
-              hidden={workspace !== "build"}
-              className="grid w-full min-w-0 gap-2 @5xl:col-span-full @5xl:grid-cols-subgrid"
-            >
-              <div className="flex flex-wrap items-center gap-2 @5xl:col-span-full @5xl:grid @5xl:grid-cols-subgrid">
-                <div className="relative min-w-0 max-w-64 flex-[1_1_12rem] @5xl:col-span-2">
+            <div className="flex items-start gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <div className="relative min-w-32 max-w-64 flex-[1_1_12rem]">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     ref={filterInputRef}
@@ -1991,62 +1860,77 @@ export function DeckBuilder({
                     </Button>
                   )}
                 </div>
-                <div className="flex max-w-full flex-wrap items-center gap-1.5 @2xl:ml-auto @5xl:col-start-3 @5xl:ml-0">
-                  <DeckLayoutMenu
-                    groupBy={groupBy}
-                    sortBy={sortBy}
-                    cardSize={cardSize}
-                    filter={deckFilter}
-                    viewMode={viewMode}
-                    collectionFilter={collectionFilter}
-                    previewCollapsed={previewCollapsed}
-                    onPreviewCollapsedChange={onPreviewCollapsedChange}
-                    onApply={(
-                      nextGroupBy,
-                      nextSortBy,
-                      nextCardSize,
-                      nextFilter,
-                      nextViewMode,
-                      nextCollectionFilter,
-                    ) => {
-                      setGroupBy(nextGroupBy);
-                      setSortBy(nextSortBy);
-                      setCardSize(nextCardSize);
-                      setDeckFilter(nextFilter);
-                      setViewMode(nextViewMode);
-                      setCollectionFilter(nextCollectionFilter);
-                    }}
-                  />
-                  {!isReadOnly && (
-                    <DeckChangeSummary currentDeck={currentDeck} savedDeck={lastSavedDeck} />
-                  )}
-                </div>
+                <DeckLayoutMenu
+                  groupBy={groupBy}
+                  sortBy={sortBy}
+                  cardSize={cardSize}
+                  filter={deckFilter}
+                  viewMode={viewMode}
+                  collectionFilter={collectionFilter}
+                  previewCollapsed={previewCollapsed}
+                  onPreviewCollapsedChange={onPreviewCollapsedChange}
+                  onApply={(
+                    nextGroupBy,
+                    nextSortBy,
+                    nextCardSize,
+                    nextFilter,
+                    nextViewMode,
+                    nextCollectionFilter,
+                  ) => {
+                    setGroupBy(nextGroupBy);
+                    setSortBy(nextSortBy);
+                    setCardSize(nextCardSize);
+                    setDeckFilter(nextFilter);
+                    setViewMode(nextViewMode);
+                    setCollectionFilter(nextCollectionFilter);
+                  }}
+                />
+                <DeckStatusSummary
+                  legalityErrors={deckValidation.errors.length}
+                  unsupportedCards={unsupportedNames.size}
+                  collectionGaps={collectionGapCount}
+                  budgetTracked={currentDeck.editor?.budgetAmount !== undefined}
+                  onNavigate={navigateToDeckStatus}
+                />
+                {!isReadOnly && (
+                  <DeckChangeSummary currentDeck={currentDeck} savedDeck={lastSavedDeck} />
+                )}
+                {cmcFilter !== null && (
+                  <Button
+                    type="button"
+                    variant="selected"
+                    size="sm"
+                    title="Clear mana value filter"
+                    onClick={() => setCmcFilter(null)}
+                  >
+                    {CMC_BUCKET_LABELS[cmcFilter]} mana <X className="size-3" />
+                  </Button>
+                )}
+                {collectionFilter !== "all" && (
+                  <Button
+                    type="button"
+                    variant="selected"
+                    size="sm"
+                    title="Clear collection filter"
+                    onClick={() => setCollectionFilter("all")}
+                  >
+                    Collection: {collectionFilter.replace("-", " ")} <X className="size-3" />
+                  </Button>
+                )}
               </div>
-              {(cmcFilter !== null || collectionFilter !== "all") && (
-                <div className="flex flex-wrap gap-1.5 @5xl:col-span-full">
-                  {cmcFilter !== null && (
-                    <Button
-                      type="button"
-                      variant="selected"
-                      size="sm"
-                      title="Clear mana value filter"
-                      onClick={() => setCmcFilter(null)}
-                    >
-                      {CMC_BUCKET_LABELS[cmcFilter]} mana <X className="size-3" />
-                    </Button>
-                  )}
-                  {collectionFilter !== "all" && (
-                    <Button
-                      type="button"
-                      variant="selected"
-                      size="sm"
-                      title="Clear collection filter"
-                      onClick={() => setCollectionFilter("all")}
-                    >
-                      Collection: {collectionFilter.replace("-", " ")} <X className="size-3" />
-                    </Button>
-                  )}
-                </div>
+              {onToggleSearch && (
+                <Button
+                  ref={searchTriggerRef}
+                  type="button"
+                  variant={searchOpen ? "selected" : "outline"}
+                  size="sm"
+                  className="shrink-0"
+                  aria-expanded={searchOpen}
+                  onClick={onToggleSearch}
+                >
+                  <Plus className="size-4" />
+                  Add cards
+                </Button>
               )}
             </div>
           </DeckHero>
@@ -2059,24 +1943,18 @@ export function DeckBuilder({
             <div
               ref={editorScrollRef}
               tabIndex={-1}
-              aria-label="Build deck"
-              hidden={workspace !== "build"}
+              aria-label="Deck and analysis"
               className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t"
               onScroll={(event) => setShowBackToTop(event.currentTarget.scrollTop > 120)}
             >
-              <div data-editor-section="build">
+              <div>
                 {!isReadOnly && !hasDeckCards && (
                   <div className="border-b bg-muted/15 px-4 py-5">
                     <h2 className="font-serif text-xl font-bold">Start with a card or a list</h2>
                     <p className="mb-3 text-ui-body text-muted-foreground">
-                      Add a card you know or paste a list with any deck sections.
+                      Use Add cards to browse or paste a list with any deck sections.
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {onOpenSearch && (
-                        <Button type="button" variant="outline" size="sm" onClick={onOpenSearch}>
-                          Browse cards
-                        </Button>
-                      )}
                       <Button
                         type="button"
                         variant="outline"
@@ -2250,24 +2128,15 @@ export function DeckBuilder({
                   />
                 </div>
               </div>
-            </div>
-            {workspace === "stats" && (
               <section
-                ref={statsScrollRef}
+                ref={analysisRef}
                 tabIndex={-1}
-                data-editor-section="analysis"
-                aria-label="Deck stats"
-                className="min-h-0 flex-1 space-y-4 overflow-y-auto border-t px-3 pb-8 pt-3 @lg:px-4"
+                aria-labelledby="deck-analysis-heading"
+                className="space-y-4 border-t px-3 pb-8 pt-3 @lg:px-4"
               >
-                <div className="flex justify-end">
-                  <DeckStatusSummary
-                    legalityErrors={deckValidation.errors.length}
-                    unsupportedCards={unsupportedNames.size}
-                    collectionGaps={collectionGapCount}
-                    budgetTracked={currentDeck.editor?.budgetAmount !== undefined}
-                    onNavigate={navigateToDeckStatus}
-                  />
-                </div>
+                <h2 id="deck-analysis-heading" className="font-serif text-xl font-bold">
+                  Deck analysis
+                </h2>
                 <DeckValidationPanel unsupportedNames={unsupportedNames} />
                 <DeckInsightsPanel
                   key={`insights-${editorSessionId}`}
@@ -2277,7 +2146,7 @@ export function DeckBuilder({
                   activeBucket={cmcFilter}
                   onBucketClick={(bucket) => {
                     setCmcFilter(bucket);
-                    setWorkspace("build");
+                    scrollToDeckCards();
                   }}
                   onShowUnsupported={showUnsupportedCards}
                   onOpenSearch={onOpenSearch}
@@ -2293,7 +2162,7 @@ export function DeckBuilder({
                   }
                 />
               </section>
-            )}
+            </div>
           </CardCollectionOwnershipScope>
         </div>
 
@@ -2311,20 +2180,9 @@ export function DeckBuilder({
           }}
         />
         <SideboardPlansDialog open={sideboardPlansOpen} onOpenChange={setSideboardPlansOpen} />
-        {setPreviewSlot && onPreviewCollapsedChange && (
-          <div className="hidden lg:contents">
-            <CardPreviewRail
-              preview={preview}
-              onSlotChange={setPreviewSlot}
-              collapsed={previewCollapsed ?? false}
-              onCollapsedChange={onPreviewCollapsedChange}
-              renderDetails={(card) => <PreviewCardInfo card={card} />}
-            />
-          </div>
-        )}
       </div>
 
-      {showBackToTop && workspace === "build" && (
+      {showBackToTop && (
         <Button
           type="button"
           variant="secondary"
@@ -2342,7 +2200,7 @@ export function DeckBuilder({
       )}
 
       <fieldset disabled={isReadOnly} className="contents">
-        {workspace === "build" && selectedCards.size > 0 && (
+        {selectedCards.size > 0 && (
           <DeckSelectionTray
             count={selectedCards.size}
             tags={currentDeck.customTags ?? []}

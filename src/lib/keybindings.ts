@@ -63,12 +63,6 @@ export const KEYBINDINGS = defineKeybindings([
     defaultCombo: { key: "f", mod: true },
   },
   {
-    id: "deck-editor-focus-quick-add",
-    label: `Focus quick-add card`,
-    category: "Deck editor",
-    defaultCombo: { key: "a", alt: true },
-  },
-  {
     id: "deck-editor-toggle-search",
     label: `Toggle Browse cards`,
     category: "Deck editor",

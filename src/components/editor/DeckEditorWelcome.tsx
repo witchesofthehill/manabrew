@@ -23,10 +23,10 @@ import {
 import { DECK_EDITOR_WELCOME_EVENT } from "./deckEditorWelcome.actions";
 const STEPS = [
   {
-    title: `Add cards quickly`,
-    description: `Use Quick Add for cards you know. Open Browse cards to search with filters, add a result, or drag it into the deck on a wide screen.`,
+    title: `Add cards`,
+    description: `Choose Add cards to open Browse cards. Search with filters, add a result, or drag it into the deck on a wide screen.`,
     icon: Command,
-    tips: ["Option/Alt+A focuses Quick Add", "Option/Alt+S toggles Browse cards"],
+    tips: ["Press / to focus Browse cards", "Option/Alt+S toggles Browse cards"],
   },
   {
     title: `Search with Scryfall syntax`,
@@ -60,7 +60,7 @@ const STEPS = [
   },
   {
     title: `Preview cards from anywhere`,
-    description: `The Preview rail is the editor's shared card inspector. Hover a card anywhere in the workspace and its image and details appear there without interrupting what you are doing.`,
+    description: `On wide screens the Preview rail stays on the right, beside the deck or Browse cards. Hover a card to see its image and details.`,
     icon: Eye,
     tips: [
       "Works with deck cards, Browse cards, replacements, tokens, and collection coverage",
@@ -90,11 +90,11 @@ const STEPS = [
     ],
   },
   {
-    title: `Read deck stats`,
-    description: `Open Deck stats to check legality, mana, collection coverage, budget, and combos. Select a mana-curve bar to filter Build.`,
+    title: `Read deck analysis`,
+    description: `Scroll past the deck list for legality, mana, collection coverage, budget, and combos. Select a mana-curve bar to filter the deck list.`,
     icon: BarChart3,
     tips: [
-      "Find tokens below Maybeboard in Build",
+      "Find tokens below Maybeboard",
       "Hover cards to inspect them in Preview",
       "Set your preferred budget price provider",
       "Build and save sideboard plans for common matchups",
@@ -114,7 +114,7 @@ const STEPS = [
     description: `Open the command palette with Cmd/Ctrl+Shift+P to find editor actions. Undo, redo, save, search, section navigation, and bulk edits all have shortcuts.`,
     icon: Sparkles,
     tips: [
-      "Alt+3 switches between Build and Deck stats",
+      "Alt+3 jumps between the deck list and analysis",
       "Bulk actions: T tags, M/S/B moves, Delete removes",
       "Cmd/Ctrl+C and Cmd/Ctrl+V copy and paste cards; - and = adjust quantities",
       "Press ? to see every shortcut and customize them in Preferences",

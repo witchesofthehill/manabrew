@@ -1,4 +1,6 @@
 import { DeckBuilder } from "@/components/editor/DeckBuilder";
+import { CardPreviewRail } from "@/components/game/CardPreviewRail";
+import { PreviewCardInfo } from "@/components/editor/PreviewCardInfo";
 import {
   useDeckUnsavedChanges,
   revertDeckToLastSaved,
@@ -210,7 +212,6 @@ export default function DeckEditor() {
   const publishingDeck = selectedPublishingDeck
     ? { deck: selectedPublishingDeck.deck, localDeckId: selectedPublishingDeck.id }
     : routePublishingDeck;
-  const [previewSlot, setPreviewSlot] = useState<HTMLDivElement | null>(null);
   const [previewCollapsed, setPreviewCollapsed] = useState<boolean>(
     () =>
       typeof window !== "undefined" &&
@@ -1017,7 +1018,7 @@ export default function DeckEditor() {
               onSelectionChange={(selectedCards) => {
                 selectedCardsRef.current = selectedCards;
               }}
-              onOpenSearch={isReadOnly ? undefined : () => openCardSearch()}
+              onOpenSearch={isReadOnly ? undefined : openCardSearch}
               onToggleSearch={
                 isReadOnly ? undefined : () => (showSearch ? closeCardSearch() : openCardSearch())
               }
@@ -1028,7 +1029,6 @@ export default function DeckEditor() {
                 setStateView("editor");
                 setSearchParams({ deck: id }, { replace: true, state: { directToEditor: true } });
               }}
-              setPreviewSlot={setPreviewSlot}
               previewController={previewController}
               onDeckDeleted={() => {
                 setCardBrowser(null);
@@ -1052,19 +1052,25 @@ export default function DeckEditor() {
             <aside
               aria-label="Browse cards"
               className={cn(
-                "min-h-0 w-full min-w-0 shrink-0 overflow-hidden xl:w-[40%] xl:border-l",
+                "min-h-0 min-w-0 flex-1 overflow-hidden xl:w-[30%] xl:max-w-lg xl:flex-none xl:border-l",
                 !showSearch && "hidden",
               )}
             >
               <CardSearch
                 key={editorSessionId}
                 onClose={closeCardSearch}
-                previewSlot={previewSlot}
                 previewController={previewController}
                 focusSignal={activeBrowser.focusSignal}
               />
             </aside>
           )}
+          <CardPreviewRail
+            className="max-lg:hidden"
+            preview={previewController}
+            collapsed={previewCollapsed}
+            onCollapsedChange={setPreviewCollapsedValue}
+            renderDetails={(card) => <PreviewCardInfo card={card} />}
+          />
         </div>
 
         {draggedCards.length > 0 && (

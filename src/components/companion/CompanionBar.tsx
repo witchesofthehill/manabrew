@@ -36,6 +36,7 @@ interface CompanionBarProps {
   session: CompanionSession;
   getClockwiseSeats: () => string[];
   onOpenNewSession: () => void;
+  onArrangeSeats: () => void;
   fullscreen: boolean;
   onToggleFullscreen: () => void;
 }
@@ -43,6 +44,7 @@ export function CompanionBar({
   session,
   getClockwiseSeats,
   onOpenNewSession,
+  onArrangeSeats,
   fullscreen,
   onToggleFullscreen,
 }: CompanionBarProps) {
@@ -77,6 +79,7 @@ export function CompanionBar({
         session={session}
         onOpenNewSession={onOpenNewSession}
         onOpenLog={() => setLogOpen(true)}
+        onArrangeSeats={onArrangeSeats}
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -92,7 +95,7 @@ export function CompanionBar({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <LayoutMenuItems session={session} />
+          <LayoutMenuItems session={session} onArrangeSeats={onArrangeSeats} />
         </DropdownMenuContent>
       </DropdownMenu>
 

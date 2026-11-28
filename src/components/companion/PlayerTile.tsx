@@ -27,11 +27,7 @@ interface PlayerTileProps {
   commanderRules: boolean;
   isActive: boolean;
   className?: string;
-  /** Free-layout owner handles pointer events itself, so PlayerTile suppresses
-   *  its own tap zones and press-hold to avoid clashing with body-drag. */
   externalLifeInput?: boolean;
-  /** Counter bumps from the external owner that drive the side-flash animation
-   *  when `externalLifeInput` is on. */
   externalDecTick?: number;
   externalIncTick?: number;
 }
@@ -102,14 +98,20 @@ export function PlayerTile({
           backgroundColor: `color-mix(in oklab, ${accent} 18%, var(--card))`,
           top: "50%",
           left: "50%",
-          width: isPerpendicular ? "100cqh" : "100cqw",
-          height: isPerpendicular ? "100cqw" : "100cqh",
+          width: isPerpendicular && !externalLifeInput ? "100cqh" : "100cqw",
+          height: isPerpendicular && !externalLifeInput ? "100cqw" : "100cqh",
           transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
           boxShadow: activeRing,
         }}
       >
         <CommanderArt refs={player.commanders} />
-        {externalLifeInput && <div className="absolute inset-0 touch-none" aria-hidden />}
+        {externalLifeInput && (
+          <div
+            data-companion-life-surface
+            className="pointer-events-auto absolute inset-0 touch-none"
+            aria-hidden
+          />
+        )}
 
         {hasCommanderImage && (
           <div className="pointer-events-none absolute inset-0 bg-background/80" />
@@ -125,15 +127,10 @@ export function PlayerTile({
           <div
             className={cn(
               "flex min-h-full flex-col gap-1.5 p-2 text-foreground @md:p-3",
-              externalLifeInput
-                ? "pb-14 @md:pb-14 @max-[9rem]:pb-28"
-                : "companion-grid-seat-content",
+              !externalLifeInput && "companion-grid-seat-content",
             )}
           >
-            <div
-              data-companion-no-body-drag
-              className="pointer-events-auto flex shrink-0 items-center gap-1.5"
-            >
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
               <Button
                 type="button"
                 size="icon"

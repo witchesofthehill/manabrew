@@ -19,7 +19,11 @@ export default function Companion() {
   const archive = useCompanionStore((s) => s.archive);
   const restoreFromArchive = useCompanionStore((s) => s.restoreFromArchive);
   const [newOpen, setNewOpen] = useState(false);
+  const [arrangeSessionId, setArrangeSessionId] = useState<string | null>(null);
+  const [seatControlsOpen, setSeatControlsOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const dockRef = useRef<HTMLDivElement>(null);
+  const seatControlsTrigger = useRef<HTMLButtonElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   useTopBarOverride({ hidden: Boolean(session) && fullscreen });
 
@@ -99,6 +103,7 @@ export default function Companion() {
       </div>
     );
   }
+  const arranging = session.layout === "free" && arrangeSessionId === session.id;
   const centerDock =
     session.layout === "1v1" ||
     session.layout === "quad" ||
@@ -117,28 +122,70 @@ export default function Companion() {
         className="companion-table relative size-full"
         data-center-dock={centerDock ? "" : undefined}
       >
-        <div className="companion-dock">
-          <CompanionBar
-            session={session}
-            getClockwiseSeats={() =>
-              readClockwiseSeats(
-                boardRef.current,
-                session.players.map((player) => player.id),
-              )
-            }
-            onOpenNewSession={() => setNewOpen(true)}
-            fullscreen={fullscreen}
-            onToggleFullscreen={toggleFullscreen}
-          />
+        <div ref={dockRef} className="companion-dock" tabIndex={-1}>
+          {arranging ? (
+            <div className="flex min-h-14 min-w-0 items-center gap-2 bg-card px-1.5 py-1 sm:px-3">
+              <div className="min-w-0 grow">
+                <p className="text-ui-label font-semibold">Arrange seats</p>
+                <p className="text-ui-meta text-muted-foreground">Drag, pinch or twist.</p>
+              </div>
+              <Button
+                ref={seatControlsTrigger}
+                variant="outline"
+                size="sm"
+                onClick={() => setSeatControlsOpen(true)}
+              >
+                Seat controls
+              </Button>
+              <Button
+                autoFocus
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setArrangeSessionId(null);
+                  dockRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                Done
+              </Button>
+            </div>
+          ) : (
+            <CompanionBar
+              session={session}
+              getClockwiseSeats={() =>
+                readClockwiseSeats(
+                  boardRef.current,
+                  session.players.map((player) => player.id),
+                )
+              }
+              onOpenNewSession={() => setNewOpen(true)}
+              onArrangeSeats={() => setArrangeSessionId(session.id)}
+              fullscreen={fullscreen}
+              onToggleFullscreen={toggleFullscreen}
+            />
+          )}
         </div>
         {session.phasesEnabled && (
-          <div className="companion-phases">
+          <div className="companion-phases" inert={arranging}>
             <PhaseStrip />
           </div>
         )}
         <div ref={boardRef} className="companion-board relative min-h-0 min-w-0">
-          <CompanionBoard session={session} />
-          <WinBanner session={session} />
+          <CompanionBoard
+            session={session}
+            arrangement={
+              arranging
+                ? {
+                    controlsOpen: seatControlsOpen,
+                    closeControls: () => setSeatControlsOpen(false),
+                    returnFocus: () => seatControlsTrigger.current?.focus({ preventScroll: true }),
+                  }
+                : undefined
+            }
+          />
+          <div hidden={arranging}>
+            <WinBanner session={session} />
+          </div>
         </div>
       </div>
       <NewSessionDialog

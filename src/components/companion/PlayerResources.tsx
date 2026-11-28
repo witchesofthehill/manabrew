@@ -21,10 +21,7 @@ export function PlayerResources({
   className?: string;
 }) {
   return (
-    <div
-      data-companion-no-body-drag
-      className={cn("pointer-events-auto flex flex-wrap items-center gap-2", className)}
-    >
+    <div className={cn("pointer-events-auto flex flex-wrap items-center gap-2", className)}>
       <AddCounterMenu player={player} />
       <StatusChips player={player} />
       <CommanderTaxRail player={player} commanderRules={commanderRules} />

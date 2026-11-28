@@ -28,8 +28,14 @@ interface SetupMenuProps {
   session: CompanionSession;
   onOpenNewSession: () => void;
   onOpenLog: () => void;
+  onArrangeSeats: () => void;
 }
-export function SetupMenu({ session, onOpenNewSession, onOpenLog }: SetupMenuProps) {
+export function SetupMenu({
+  session,
+  onOpenNewSession,
+  onOpenLog,
+  onArrangeSeats,
+}: SetupMenuProps) {
   const setPlayerCount = useCompanionStore((s) => s.setPlayerCount);
   const setStartingLife = useCompanionStore((s) => s.setStartingLife);
   const setCommanderRules = useCompanionStore((s) => s.setCommanderRules);
@@ -63,7 +69,7 @@ export function SetupMenu({ session, onOpenNewSession, onOpenLog }: SetupMenuPro
           </DropdownMenuSubTrigger>
           <DropdownMenuPortal>
             <DropdownMenuSubContent>
-              <LayoutMenuItems session={session} />
+              <LayoutMenuItems session={session} onArrangeSeats={onArrangeSeats} />
             </DropdownMenuSubContent>
           </DropdownMenuPortal>
         </DropdownMenuSub>

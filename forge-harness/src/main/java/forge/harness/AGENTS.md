@@ -23,6 +23,8 @@ Dependency rule (do not violate): `parity → common`, `host → common`, `Main 
 
 RPCs read immutable seat views published on the game thread before prompts, revisions and game over. Never traverse live Forge zones from RPC threads. During replay, defer UI views and checkpoint rows until the verified destination, but retain per-input verification and remembered-hand updates.
 
+Snapshot stack entries read descriptions cached on `SpellAbilityStackInstance`. Formatting a live ability with `SpellAbility.getStackDescription()` can instantiate a token prototype and consume real card IDs. Live play publishes more views than journal reconstruction, so formatting in the projection can assign different IDs to later cards with the same RNG stream.
+
 `MyRandom.getRandom()` returns Forge's draw-counting wrapper, not the RNG installed with `setRandom`. Keep the original session RNG for `ReplayRandom` verification. Cross-version journals remain unsupported.
 
 ### Host payability probes must stay silent

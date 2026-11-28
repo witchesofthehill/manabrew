@@ -1279,18 +1279,19 @@ public final class InteractiveSnapshotExtractor {
             stackItem.put("ownerId", source != null && source.getOwner() != null
                     ? "player-" + SnapshotExtractor.playerIndex(game, source.getOwner())
                     : "");
+            final String text = item.getStackDescription();
             if (visibleSource != null) {
                 stackItem.put("sourceCard", stackSourceCard(game, visibleSource, sa, viewerPlayer));
             } else if (source == null) {
-                stackItem.put("identity", new CardIdentity(item.getStackDescription(), "", "", false, null));
+                stackItem.put("identity", new CardIdentity(text, "", "", false, null));
             }
-            stackItem.put("text", item.getStackDescription());
+            stackItem.put("text", text);
             if (visibleSource != null) {
-                putIfNotBlank(stackItem, "sourceAbilityText", sourceAbilityText(sa));
+                putIfNotBlank(stackItem, "sourceAbilityText", sourceAbilityText(sa, text));
             }
             stackItem.put("isPermanentSpell", source != null && item.isSpell() && source.isPermanent());
             stackItem.put("isCasting", false);
-            stackItem.put("targets", stackTargets(game, item.getSpellAbility()));
+            stackItem.put("targets", stackTargets(game, sa, item, text));
             out.add(stackItem);
             index++;
         }
@@ -1336,13 +1337,14 @@ public final class InteractiveSnapshotExtractor {
         if (visibleSource != null) {
             stackItem.put("sourceCard", stackSourceCard(game, visibleSource, castingAbility, viewerPlayer));
         }
-        stackItem.put("text", castingAbility.getStackDescription());
-        if (visibleSource != null) {
-            putIfNotBlank(stackItem, "sourceAbilityText", sourceAbilityText(castingAbility));
+        final String text = visibleSource == null ? "Casting a spell" : castingAbility.toString();
+        stackItem.put("text", text);
+        if (visibleSource != null && !source.isPermanent()) {
+            putIfNotBlank(stackItem, "sourceAbilityText", text.trim());
         }
         stackItem.put("isPermanentSpell", castingAbility.isSpell() && source.isPermanent());
         stackItem.put("isCasting", true);
-        stackItem.put("targets", stackTargets(game, castingAbility));
+        stackItem.put("targets", stackTargets(game, castingAbility, null, text));
         return stackItem;
     }
 
@@ -1385,6 +1387,10 @@ public final class InteractiveSnapshotExtractor {
     }
 
     static String sourceAbilityText(final SpellAbility ability) {
+        return sourceAbilityText(ability, null);
+    }
+
+    private static String sourceAbilityText(final SpellAbility ability, final String stackText) {
         if (ability == null) {
             return null;
         }
@@ -1392,7 +1398,7 @@ public final class InteractiveSnapshotExtractor {
             final Trigger trigger = ability.getTrigger();
             String text = trigger.toString(true);
             if (text.contains("ABILITY")) {
-                text = trigger.replaceAbilityText(text, ability, true);
+                text = stackText == null ? trigger.replaceAbilityText(text, ability, true) : stackText;
             }
             return text.trim();
         }
@@ -1429,16 +1435,19 @@ public final class InteractiveSnapshotExtractor {
                 || state == CardStateName.Secondary ? 1 : 0;
     }
 
-    private static List<Map<String, Object>> stackTargets(final Game game, final SpellAbility ability) {
+    private static List<Map<String, Object>> stackTargets(final Game game, final SpellAbility ability,
+            final SpellAbilityStackInstance item, final String text) {
         final List<Map<String, Object>> out = new ArrayList<>();
         // Mirror Forge's StackItemView (and the Rust collect_stack_targets): targets
         // live per ability node, so walk the sub-ability chain, not just the root.
-        for (SpellAbility sa = ability; sa != null; sa = sa.getSubAbility()) {
+        SpellAbilityStackInstance node = item;
+        for (SpellAbility sa = ability; sa != null;
+                sa = sa.getSubAbility(), node = node == null ? null : node.getSubInstance()) {
             final TargetChoices targets = sa.getTargets();
-            if (targets == null) {
+            if (targets == null || targets.isEmpty()) {
                 continue;
             }
-            final String oracle = sa.getStackDescription();
+            final String oracle = node == null || node == item ? text : node.getStackDescription();
             for (final Card card : targets.getTargetCards()) {
                 out.add(stackTarget("card", SnapshotExtractor.javaCardId(card), oracle));
             }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ForgeEngine } from "../../packages/forge-wasm/node.js";
@@ -17,7 +18,7 @@ const changes = new EventEmitter();
 const states = new Map();
 const prompts = [];
 let failure;
-const engine = new ForgeEngine({
+const engineOptions = {
   launcherUrl: values.launcher && resolve(values.launcher),
   wasmUrl: values.wasm && resolve(values.wasm),
   onState({ gameView }, seat) {
@@ -48,7 +49,8 @@ const engine = new ForgeEngine({
       changes.emit("update");
     }
   },
-});
+};
+let engine = new ForgeEngine(engineOptions);
 
 async function until(read) {
   const signal = AbortSignal.timeout(120_000);
@@ -143,6 +145,68 @@ try {
   assert.equal(restored.seat, pending.seat);
   assert.deepEqual(board(restored.state), board(pending.state));
   console.log(`PASS: Web Image Forge AI rewind matched ${expected.length + 1} prompts and views`);
+} finally {
+  if (engine.worker) await engine.command("end_game").catch(() => {});
+  engine.dispose();
+}
+
+async function presetDeck(name) {
+  const url = new URL(`../../public/preset_decks/${name}.json`, import.meta.url);
+  const { format, cards } = JSON.parse(await readFile(url, "utf8"));
+  return {
+    format,
+    cards: cards.map(({ name, count, set, cardNumber }) => ({
+      name,
+      count,
+      setCode: set.toUpperCase(),
+      cardNumber,
+    })),
+  };
+}
+
+states.clear();
+prompts.length = 0;
+engine = new ForgeEngine(engineOptions);
+try {
+  await engine.startGame({
+    gameId: "forge-ai-token-rewind",
+    deck: await presetDeck("real_mono_black_sacrifice"),
+    opponentDecks: [await presetDeck("real_jund_wildfire")],
+    forgeAi: true,
+    forgeAiPolicy: "deterministic-v1",
+    seed: 3,
+    startingLife: 40,
+    decisionJournal: true,
+    journalRewind: true,
+    snapshotRecording: false,
+  });
+  let pending = await nextPrompt();
+  let tokenBoundary;
+  for (let i = 0; i < 96 && !tokenBoundary; i++) {
+    if (
+      pending.state.zones.some(
+        (zone) =>
+          zone.zone === "battlefield" &&
+          zone.ownerId === "player-1" &&
+          zone.cards.some((card) => card.identity.name === "Map Token"),
+      )
+    ) {
+      tokenBoundary = pending;
+    }
+    if (pending.prompt.input.type === "chooseAction") {
+      engine.respond(pending.prompt.promptId, { type: "chooseAction", output: { type: "pass" } });
+    } else {
+      answer(pending);
+    }
+    pending = await nextPrompt();
+  }
+  assert(tokenBoundary, "Jund Wildfire did not create a Map token");
+  const checkpointId = pending.state.checkpoints.at(-1).checkpointId;
+  engine.directive({ type: "requestRestore", checkpointId });
+  const restored = await nextPrompt();
+  assert.equal(restored.state.restoreVote?.status.type, "approved");
+  assert.deepEqual(board(restored.state), board(tokenBoundary.state));
+  console.log("PASS: Web Image Forge AI rewind preserved Fanatical Offering's Map token");
 } finally {
   if (engine.worker) await engine.command("end_game").catch(() => {});
   engine.dispose();

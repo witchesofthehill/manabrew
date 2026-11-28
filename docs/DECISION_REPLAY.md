@@ -79,6 +79,11 @@ revisions and game over; they must never traverse live Forge zones. During repla
 UI views and checkpoint rows are deferred until the destination. Per-input
 verification and remembered-hand updates still run.
 
+Stack projections use stored descriptions for spells and abilities already on
+the stack. Reformatting an ability such as Fanatical Offering can allocate a
+token prototype, advancing Forge's card ID counter during live view publication.
+Replay defers those publications, so the next real token would get a different ID.
+
 ## Delivery API
 
 `DecisionJournal` records inputs before dispatch. Version 2 batches contain the
@@ -136,6 +141,8 @@ Web Image test, stage `forgeharness.js` and `forgeharness.js.wasm` in
 outputs directly. It runs the Node package with real workers and SABs, checks bot
 combat and targeting after the rewind target, then compares continued play after
 the supervisor promotes the candidate.
+It also rewinds a solo Jund Wildfire game to the resolution of Fanatical
+Offering and checks that the Map token retains its original ID.
 
 Qualify each runtime before enabling its launcher. A macOS native build uses
 Serial GC and does not qualify the Linux hosted build, which uses G1.

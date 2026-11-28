@@ -19,6 +19,7 @@
 - **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
 - **Life tracker:** Clear removes the picked Companion from the draft.
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
+- **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 
 ## [3.97.0](https://github.com/witchesofthehill/manabrew/compare/v3.96.5...v3.97.0) (2026-11-27)
 

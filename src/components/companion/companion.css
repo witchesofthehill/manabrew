@@ -61,6 +61,12 @@
   display: none;
 }
 
+@container companion-seat (max-height: 11rem) {
+  .companion-grid-seat-content {
+    padding-block: 0.25rem;
+  }
+}
+
 @container companion-seat (min-width: 24rem) and (min-height: 14rem) {
   .companion-seat-controls {
     display: flex;

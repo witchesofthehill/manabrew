@@ -116,11 +116,18 @@ export function PlayerTile({
         )}
         <TapFlash decTick={flashDec} incTick={flashInc} />
 
-        <div className="pointer-events-none absolute inset-0 z-20 overflow-y-auto overscroll-contain">
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-0 z-20",
+            externalLifeInput ? "overflow-y-auto overscroll-contain" : "overflow-clip",
+          )}
+        >
           <div
             className={cn(
               "flex min-h-full flex-col gap-1.5 p-2 text-foreground @md:p-3",
-              externalLifeInput && "pb-14 @md:pb-14 @max-[9rem]:pb-28",
+              externalLifeInput
+                ? "pb-14 @md:pb-14 @max-[9rem]:pb-28"
+                : "companion-grid-seat-content",
             )}
           >
             <div

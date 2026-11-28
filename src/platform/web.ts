@@ -921,8 +921,7 @@ class WebGameApi implements IGameApi {
 
   async startGame(params: StartGameParams): Promise<string> {
     const forgeAi = params.aiController === "forge";
-    const forgeAiRewind = params.engine === "Forge" && forgeAi && params.forgeAiRewind;
-    const journalRewind = params.engine === "Forge" && (!forgeAi || forgeAiRewind === true);
+    const journalRewind = params.engine === "Forge";
     this.bridge.setLocalBotSlots(
       params.engine === "Forge" && !forgeAi
         ? (params.opponentDecks?.length ? params.opponentDecks : [params.deck]).map(
@@ -939,7 +938,7 @@ class WebGameApi implements IGameApi {
       forgeAi,
       decisionJournal: journalRewind,
       journalRewind,
-      ...(forgeAiRewind && FORGE_AI_REWIND_OPTIONS),
+      ...(journalRewind && forgeAi && FORGE_AI_REWIND_OPTIONS),
     });
   }
 
@@ -953,14 +952,9 @@ class WebGameApi implements IGameApi {
       const forgeAi =
         params.engine === "Forge" && usePreferencesStore.getState().aiController === "forge";
       const botSeats = (params.botPlayerSlots ?? []).map(seatIndexOf);
-      const { currentRoom, forgeAiRewindRoomId } = useServerStore.getState();
+      const { currentRoom } = useServerStore.getState();
       const hasForgeBots = forgeAi && botSeats.length > 0;
-      const forgeAiRewind =
-        hasForgeBots &&
-        currentRoom != null &&
-        !currentRoom.hosted &&
-        currentRoom.room_id === forgeAiRewindRoomId;
-      const journalRewind = params.engine === "Forge" && (!hasForgeBots || forgeAiRewind);
+      const journalRewind = params.engine === "Forge" && (!hasForgeBots || !currentRoom?.hosted);
       const limited = useMultiplayerLimitedStore.getState();
       const virtualBotNames = new Set(
         limited.matchReturn
@@ -988,7 +982,7 @@ class WebGameApi implements IGameApi {
         forgeAiSeats: forgeAi ? botSeats : [],
         decisionJournal: journalRewind,
         journalRewind,
-        ...(forgeAiRewind && FORGE_AI_REWIND_OPTIONS),
+        ...(journalRewind && hasForgeBots && FORGE_AI_REWIND_OPTIONS),
         startingLife: params.startingLife,
         engine: params.engine,
       });

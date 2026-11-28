@@ -101,7 +101,7 @@ Call `dispose()` to terminate the worker. A running Forge game is synchronous in
 
 Set both `decisionJournal: true` and `journalRewind: true` to keep the journal private and expose redacted history through `gameView.checkpoints`. Restore votes select a position; a fresh engine replays and verifies it before replacing the source. The 64 MiB / 50,000-entry cap stops recording but preserves retained rewind positions.
 
-For experimental rewind with built-in Forge AI, also set `forgeAiPolicy: "deterministic-v1"`. Use `forgeAi: true` for `startGame`, or pass the built-in bot seat indices in `forgeAiSeats` for `startMultiplayerGame`. Rewind requires the same engine build, assets, and preferences.
+For journal rewind with built-in Forge AI, also set `forgeAiPolicy: "deterministic-v1"`. Use `forgeAi: true` for `startGame`, or pass the built-in bot seat indices in `forgeAiSeats` for `startMultiplayerGame`. Rewind requires the same engine build, assets, and preferences.
 
 ## Types
 

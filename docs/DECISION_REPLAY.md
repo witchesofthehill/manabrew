@@ -2,31 +2,24 @@
 
 PvP and external Manabot games use `decisionJournal` and `journalRewind`.
 The Journal tab shows redacted consumed decisions from `gameView.checkpoints`.
-Built-in Forge AI uses legacy snapshots by default. To opt into journal rewind:
+Browser Play vs AI and browser-hosted multiplayer use journal rewind by default
+with built-in Forge AI, including rematches. Their private engine start request
+sets `forgeAiPolicy: "deterministic-v1"` and disables legacy snapshot recording.
+Native and node-hosted launchers still use legacy snapshots with built-in Forge AI.
+The policy is not sent to the relay.
 
-- Browser Play vs AI: check **Experimental Forge AI rewind** in **Choose your table**.
-- Browser-hosted multiplayer: add a built-in Forge bot and check **Experimental
-  Forge AI rewind** in the table header before starting. Only the engine host
-  sees the checkbox.
-
-The choice carries over to rematches. In multiplayer it stays in the host's tab
-for that room and is not sent to the relay. The toggle is unavailable on
-node-hosted tables and in the native desktop app.
-
-Journal mode rejects built-in Forge AI unless the private start request selects
-`forgeAiPolicy: "deterministic-v1"`.
-
-This opt-in pins a 20,000-unit work limit per Forge AI search, applied through
-`GameRules.setAiWorkLimit` before match creation. It does not change the public
-protocol. An absent policy preserves legacy AI behavior. The engine rejects any
-value other than `"deterministic-v1"`, including null and non-string values.
+The policy pins a 20,000-unit work limit per Forge AI search, applied through
+`GameRules.setAiWorkLimit` before match creation. Journal mode requires the
+policy when a game includes built-in Forge AI. An absent policy preserves legacy
+AI behavior. The engine rejects any value other than `"deterministic-v1"`,
+including null and non-string values.
 Changing the work limit requires a new policy version.
 
 The exact policy remains in the journal's original start request and applies to
 both live play and reconstruction. Replay requires the same harness/Forge artifact,
-assets and effective preferences, with the same seed and policy. This opt-in does
-not support replay across artifacts, versions or runtimes, and does not relax
-prompt, state or RNG verification or the single-game isolation requirement.
+assets and effective preferences, with the same seed and policy. Replay does not
+support crossing artifacts, versions or runtimes. Prompt, state and RNG
+verification and the single-game isolation requirement still apply.
 
 Legacy `GameSnapshot` rewind has a control-restoration limitation. After an
 assimilated permanent returns to its owner through Saga chapter III, restoring

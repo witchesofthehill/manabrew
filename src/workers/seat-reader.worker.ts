@@ -9,7 +9,12 @@
  * go straight from the main thread into the buffer.
  */
 
-import { SAB_SIZE, SIGNAL_PROMPT_READY, SIGNAL_PROMPT_ACKNOWLEDGED } from "@forge-wasm/seat.js";
+import {
+  SAB_SIZE,
+  SIGNAL_PROMPT_READY,
+  SIGNAL_PROMPT_ACKNOWLEDGED,
+  SIGNAL_PROMPT_PART,
+} from "@forge-wasm/seat.js";
 
 const HEADER_BYTES = 8;
 const decoder = new TextDecoder();
@@ -22,18 +27,21 @@ self.onmessage = (event: MessageEvent<{ buffer: SharedArrayBuffer }>) => {
   }
   const signal = new Int32Array(buffer, 0, 2);
   const data = new Uint8Array(buffer, HEADER_BYTES);
+  let json = "";
   // Never returns: the seat lives until the bridge terminates this worker.
   for (;;) {
-    for (;;) {
-      const current = Atomics.load(signal, 0);
-      if (current === SIGNAL_PROMPT_READY) break;
+    let current = Atomics.load(signal, 0);
+    while (current !== SIGNAL_PROMPT_READY && current !== SIGNAL_PROMPT_PART) {
       Atomics.wait(signal, 0, current);
+      current = Atomics.load(signal, 0);
     }
     const length = Atomics.load(signal, 1);
     // A copy: TextDecoder refuses a view on shared memory.
-    const json = decoder.decode(data.slice(0, length));
+    json += decoder.decode(data.slice(0, length), { stream: current === SIGNAL_PROMPT_PART });
     Atomics.store(signal, 0, SIGNAL_PROMPT_ACKNOWLEDGED);
     Atomics.notify(signal, 0);
+    if (current === SIGNAL_PROMPT_PART) continue;
     self.postMessage(json);
+    json = "";
   }
 };

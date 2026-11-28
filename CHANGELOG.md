@@ -21,6 +21,12 @@
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 
+## [3.97.1](https://github.com/witchesofthehill/manabrew/compare/v3.97.0...v3.97.1) (2026-11-28)
+
+### Fixes
+
+* buffer overflow ([#1310](https://github.com/witchesofthehill/manabrew/issues/1310)) ([009fa9f](https://github.com/witchesofthehill/manabrew/commit/009fa9fbf8ba9c2b05182c25c0fef5aa23b90e98))
+
 ## [3.97.0](https://github.com/witchesofthehill/manabrew/compare/v3.96.5...v3.97.0) (2026-11-27)
 
 ### Fixes

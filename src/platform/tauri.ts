@@ -150,9 +150,6 @@ class TauriServerApi implements IServerApi {
   setFormat(params: SetFormatParams): Promise<void> {
     return this.inner.setFormat(params);
   }
-  setAutoStart(enabled: boolean): Promise<void> {
-    return this.inner.setAutoStart(enabled);
-  }
 
   setAllowSpectators(allow: boolean): Promise<void> {
     return this.inner.setAllowSpectators(allow);

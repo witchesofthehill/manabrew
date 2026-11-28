@@ -3,6 +3,8 @@ export const DESKTOP_QUERY = "(min-width: 768px)";
 export const SHORT_SCREEN_MAX_HEIGHT_PX = 520;
 export const SHORT_SCREEN_QUERY = `(max-height: ${SHORT_SCREEN_MAX_HEIGHT_PX}px)`;
 
+export const SIDE_COLUMN_DIALOG_QUERY = "(min-width: 640px) and (min-height: 672px)";
+
 export const COARSE_POINTER_QUERY = "(pointer: coarse)";
 export const TOUCH_CAPABLE_QUERY = "(any-pointer: coarse)";
 

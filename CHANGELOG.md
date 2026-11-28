@@ -4,10 +4,11 @@
 
 ### Features
 
-- **Deck editor:** **Add cards** at the right end of the filter toolbar opens or closes Browse cards, which sits to the left of the Preview rail. On wide panes, the same row holds List, Grid, Stacks, Group, Sort, and other view controls.
+- **Deck editor:** **Add cards** opens Browse cards and changes to **Close search** with an ×. The panel sits to the left of the Preview rail and takes up 35% of the editor on wide screens, up to 36 rem. On wide panes, the filter toolbar also holds List, Grid, Stacks, Group, Sort, and other view controls.
 - **Deck editor:** Edit as text in the three-dot menu shows empty sections, preserves signature spell assignments and requested sets, and applies the reviewed change as one undoable edit. Unresolved cards or printings block replacement.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
-- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Bracket and Combos follow Mana; Collection is last.
+- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Bracket and Combos follow Mana and collapse independently; Collection is last.
+- **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
 - **Life tracker:** Life totals are read-only; Player menu → Set life opens a keypad without the system keyboard. Table tools use one row, and compact seats keep counters, mana, and commander damage in Player tools.
 - **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.
 - **Life tracker:** Choose a deck opens the multiplayer lobby's deck picker. Jump between My Decks, Community, and Presets without moving the search field or confirming the selected deck. Import partners, both Oathbreaker and signature spell pairs, and the deck's separate Companion card.

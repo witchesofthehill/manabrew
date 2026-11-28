@@ -140,6 +140,7 @@ type DeckSyncState = "saved" | "saving" | "local" | "synced" | "failed";
 export function DeckBuilder({
   onToggleSearch,
   onOpenSearch,
+  onReplaceCard,
   searchOpen,
   searchTriggerRef,
   previewCollapsed,
@@ -153,6 +154,7 @@ export function DeckBuilder({
 }: {
   onToggleSearch?: () => void;
   onOpenSearch?: () => void;
+  onReplaceCard?: (card: DeckCard) => void;
   searchOpen?: boolean;
   searchTriggerRef?: RefObject<HTMLButtonElement | null>;
   previewCollapsed?: boolean;
@@ -1928,8 +1930,14 @@ export function DeckBuilder({
                   aria-expanded={searchOpen}
                   onClick={onToggleSearch}
                 >
-                  <Plus className="size-4" />
-                  Add cards
+                  <Plus
+                    aria-hidden="true"
+                    className={cn(
+                      "size-4 motion-safe:transition-transform",
+                      searchOpen && "rotate-45",
+                    )}
+                  />
+                  {searchOpen ? "Close search" : "Add cards"}
                 </Button>
               )}
             </div>
@@ -1999,6 +2007,7 @@ export function DeckBuilder({
                   <DeckListView
                     key={`deck-sections-${editorSessionId}`}
                     canCustomize={!isReadOnly}
+                    onReplaceCard={isReadOnly ? undefined : onReplaceCard}
                     viewMode={viewMode}
                     cardSize={cardSize}
                     commanders={currentDeck.commanders ?? []}

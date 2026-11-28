@@ -186,6 +186,7 @@ export default function DeckEditor() {
     session: string;
     open: boolean;
     focusSignal: number;
+    replacement?: DeckCard;
   } | null>(null);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const activeBrowser = cardBrowser?.session === editorSessionId ? cardBrowser : null;
@@ -491,8 +492,18 @@ export default function DeckEditor() {
       focusSignal: (previous?.session === editorSessionId ? previous.focusSignal : 0) + 1,
     }));
   }
+  function openCardReplacement(card: DeckCard) {
+    setCardBrowser((previous) => ({
+      session: editorSessionId,
+      open: true,
+      focusSignal: (previous?.session === editorSessionId ? previous.focusSignal : 0) + 1,
+      replacement: card,
+    }));
+  }
   function closeCardSearch() {
-    setCardBrowser((browser) => (browser ? { ...browser, open: false } : null));
+    setCardBrowser((browser) =>
+      browser ? { ...browser, open: false, replacement: undefined } : null,
+    );
     requestAnimationFrame(() => searchTriggerRef.current?.focus({ preventScroll: true }));
   }
   useKeybindings({
@@ -1019,6 +1030,7 @@ export default function DeckEditor() {
                 selectedCardsRef.current = selectedCards;
               }}
               onOpenSearch={isReadOnly ? undefined : openCardSearch}
+              onReplaceCard={openCardReplacement}
               onToggleSearch={
                 isReadOnly ? undefined : () => (showSearch ? closeCardSearch() : openCardSearch())
               }
@@ -1052,7 +1064,7 @@ export default function DeckEditor() {
             <aside
               aria-label="Browse cards"
               className={cn(
-                "min-h-0 min-w-0 flex-1 overflow-hidden xl:w-[30%] xl:max-w-lg xl:flex-none xl:border-l",
+                "min-h-0 min-w-0 flex-1 overflow-hidden xl:w-[35%] xl:max-w-xl xl:flex-none xl:border-l",
                 !showSearch && "hidden",
               )}
             >
@@ -1061,6 +1073,8 @@ export default function DeckEditor() {
                 onClose={closeCardSearch}
                 previewController={previewController}
                 focusSignal={activeBrowser.focusSignal}
+                replacement={activeBrowser.replacement}
+                onCancelReplacement={openCardSearch}
               />
             </aside>
           )}

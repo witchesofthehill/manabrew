@@ -382,6 +382,7 @@ interface DeckState {
   addToMain: (card: DeckCard) => void;
   addToSide: (card: DeckCard) => void;
   addToMaybe: (card: DeckCard) => void;
+  replaceCard: (cardId: string, card: DeckCard) => "replaced" | "unavailable" | "copy-limit";
   moveCards: (cardIds: Iterable<string>, destination: "main" | "side" | "maybe") => number;
   removeFromMaybe: (cardId: string) => void;
   removeFromMain: (cardId: string) => void;
@@ -520,6 +521,41 @@ export const useDeckStore = create<DeckState>()(
               maybeboard: [...(state.currentDeck.maybeboard ?? []), createCardOccurrence(card)],
             }),
           })),
+        replaceCard: (cardId, card) => {
+          const { currentDeck: deck, isReadOnly } = get();
+          if (isReadOnly) return "unavailable";
+          const section = (["cards", "sideboard", "maybeboard"] as const).find((key) =>
+            deck[key]?.some((entry) => entry.identity.id === cardId),
+          );
+          if (
+            !section ||
+            isAttractionCard(card) ||
+            isContraptionCard(card) ||
+            isSchemeCard(card) ||
+            isPlaneCard(card)
+          ) {
+            return "unavailable";
+          }
+          if (section === "cards" && !canAddToMain(deck, card)) return "copy-limit";
+          const cards = [...(deck[section] ?? [])];
+          const index = cards.findIndex((entry) => entry.identity.id === cardId);
+          const oldName = cards[index].identity.name.toLowerCase();
+          const newName = card.identity.name.toLowerCase();
+          const tags = deck.cardTags?.[oldName];
+          cards[index] = createCardOccurrence(card);
+          const cardTags = tags?.length
+            ? {
+                ...deck.cardTags,
+                [newName]: [...new Set([...(deck.cardTags?.[newName] ?? []), ...tags])],
+              }
+            : deck.cardTags;
+          set({
+            currentDeck: pruneOrphanedTokens(
+              normalizeDeck({ ...deck, [section]: cards, cardTags }),
+            ),
+          });
+          return "replaced";
+        },
         moveCards: (cardIds, destination) => {
           const ids = new Set(cardIds);
           let moved = 0;

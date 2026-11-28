@@ -10,6 +10,7 @@ import { scryfallToDeckCard, frontFaceName } from "@/lib/scryfall.utils";
 import { ComboDetailModal } from "./ComboDetailModal";
 import type { SpellbookCombo } from "@/api/commanderSpellbook";
 import { EDITOR_PANEL_CLASS } from "./deckEditor.styles";
+import { DeckInsightSection } from "./DeckInsightSection";
 const SUGGESTION_LIMIT = 12;
 const WIN_PATTERN =
   /win the game|wins the game|lose the game|loses the game|each opponent loses|infinite damage/i;
@@ -121,17 +122,18 @@ export function CombosPanel() {
   if (!loading && included.length === 0 && suggestions.length === 0) return null;
   return (
     <>
-      <section className={EDITOR_PANEL_CLASS}>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Sparkles className="h-4 w-4 text-counter-charge shrink-0" />
-          <h3 className="text-ui-label font-semibold">Combos</h3>
-          <div className="ml-auto flex items-center gap-2 text-ui-meta text-muted-foreground/70">
+      <DeckInsightSection
+        id="combos"
+        label="Combos"
+        bodyClassName={EDITOR_PANEL_CLASS}
+        summary={
+          <span className="ml-auto flex items-center gap-2 text-ui-meta font-normal text-muted-foreground/70">
             {loading && <Loader2 className="h-3 w-3 animate-spin" />}
             {included.length > 0 && <span>{included.length} in deck</span>}
-          </div>
-        </div>
-
-        <div className="mt-5 space-y-5">
+          </span>
+        }
+      >
+        <div className="space-y-5">
           {winCombos.length > 0 && (
             <div className="space-y-2">
               <span className="text-ui-label font-semibold uppercase tracking-wider text-warning/80">
@@ -217,7 +219,7 @@ export function CombosPanel() {
             Combo data from Commander Spellbook.
           </p>
         </div>
-      </section>
+      </DeckInsightSection>
       {openCombo && <ComboDetailModal combo={openCombo} onClose={() => setOpenCombo(null)} />}
     </>
   );

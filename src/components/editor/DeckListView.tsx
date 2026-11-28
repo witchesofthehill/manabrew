@@ -32,6 +32,7 @@ import {
   GripVertical,
   ArrowUpToLine,
   ArrowDownToLine,
+  ArrowRightLeft,
   HelpCircle,
   Info,
   Sparkles,
@@ -359,6 +360,7 @@ export interface CardContextActions {
   onAddOne?: () => void;
   onRemoveOne?: () => void;
   onRemoveAll?: () => void;
+  onReplaceCard?: () => void;
   onMoveOneToMain?: () => void;
   onMoveAllToMain?: () => void;
   onMoveOneToSide?: () => void;
@@ -525,6 +527,7 @@ export function CardContextMenu({
   onAddOne,
   onRemoveOne,
   onRemoveAll,
+  onReplaceCard,
   onMoveOneToMain,
   onMoveAllToMain,
   onMoveOneToSide,
@@ -549,7 +552,7 @@ export function CardContextMenu({
   selected,
   onToggleSelection,
 }: CardContextMenuProps) {
-  const customizationOpened = useRef(false);
+  const focusMoved = useRef(false);
   const showTagSubmenu = !!onApplyTag && ((customTags && customTags.length > 0) || !!onCreateTag);
   const commanderHandler = isCommander ? onRemoveCommander : onSetCommander;
   const showAll = count > 1;
@@ -564,8 +567,8 @@ export function CardContextMenu({
         className="w-52"
         aria-label={`${card.identity.name} card actions`}
         onCloseAutoFocus={(event) => {
-          if (customizationOpened.current) event.preventDefault();
-          customizationOpened.current = false;
+          if (focusMoved.current) event.preventDefault();
+          focusMoved.current = false;
         }}
       >
         {onToggleSelection && (
@@ -604,6 +607,16 @@ export function CardContextMenu({
         {onRemoveAll && showAll && (
           <ContextMenuItem onSelect={onRemoveAll} className="text-destructive">
             <Trash2 className="mr-2 h-3.5 w-3.5" /> Remove all ({count})
+          </ContextMenuItem>
+        )}
+        {onReplaceCard && (
+          <ContextMenuItem
+            onSelect={() => {
+              focusMoved.current = true;
+              onReplaceCard();
+            }}
+          >
+            <ArrowRightLeft className="mr-2 h-3.5 w-3.5" /> Replace this card
           </ContextMenuItem>
         )}
         {hasMoveActions && <ContextMenuSeparator />}
@@ -674,7 +687,7 @@ export function CardContextMenu({
             <ContextMenuSeparator />
             <ContextMenuItem
               onSelect={() => {
-                customizationOpened.current = true;
+                focusMoved.current = true;
                 onCustomize();
               }}
             >
@@ -1320,6 +1333,7 @@ interface CardSectionProps {
   onAddOne: (g: CardGroup) => void;
   onRemoveOne: (name: string) => void;
   onRemoveAll: (name: string) => void;
+  onReplaceCard?: (card: DeckCard) => void;
   onSetCommander: (card: DeckCard) => void;
   onRemoveCommander: (card?: DeckCard) => void;
   onMoveOneToSide: (name: string) => void;
@@ -1356,6 +1370,7 @@ function CardSection({
   onAddOne,
   onRemoveOne,
   onRemoveAll,
+  onReplaceCard,
   onSetCommander,
   onRemoveCommander,
   onMoveOneToSide,
@@ -1396,6 +1411,7 @@ function CardSection({
       onAddOne: () => onAddOne(group),
       onRemoveOne: () => effectiveRemoveOne(name),
       onRemoveAll: () => onRemoveAll(name),
+      onReplaceCard: onReplaceCard ? () => onReplaceCard(group.card) : undefined,
       onMoveOneToSide: () => onMoveOneToSide(name),
       onMoveAllToSide: () => onMoveAllToSide(name),
       onMoveOneToMaybe: () => onMoveOneToMaybe(name),
@@ -1654,6 +1670,7 @@ export interface DeckListViewProps {
   onAddOne: (g: CardGroup) => void;
   onRemoveOne: (name: string) => void;
   onRemoveAll: (name: string) => void;
+  onReplaceCard?: (card: DeckCard) => void;
   onSetCommander: (card: DeckCard) => void;
   onRemoveCommander: (card?: DeckCard) => void;
   onMoveOneToSide: (name: string) => void;
@@ -1732,6 +1749,7 @@ export function DeckListView({
   onAddOne,
   onRemoveOne,
   onRemoveAll,
+  onReplaceCard,
   onSetCommander,
   onRemoveCommander,
   onMoveOneToSide,
@@ -1969,6 +1987,7 @@ export function DeckListView({
     onAddOne,
     onRemoveOne,
     onRemoveAll,
+    onReplaceCard,
     onSetCommander,
     onRemoveCommander,
     onMoveOneToSide,
@@ -2122,6 +2141,7 @@ export function DeckListView({
           onAddOne: () => onAddOne(group),
           onRemoveOne: () => onRemoveOne(name),
           onRemoveAll: () => onRemoveAll(name),
+          onReplaceCard: onReplaceCard ? () => onReplaceCard(group.card) : undefined,
           onMoveOneToSide: () => onMoveOneToSide(name),
           onMoveAllToSide: () => onMoveAllToSide(name),
           onMoveOneToMaybe: () => onMoveOneToMaybe(name),
@@ -2194,6 +2214,7 @@ export function DeckListView({
                       identity: { ...g.card.identity, id: crypto.randomUUID() },
                     }),
                   onRemoveOne: () => onRemoveFromSide(g.card.identity.name),
+                  onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                   onMoveOneToMain: () => onMoveOneFromSideToMain(g.card.identity.name),
                   onMoveAllToMain: () => onMoveAllFromSideToMain(g.card.identity.name),
                   onMoveOneToMaybe: () => onMoveOneFromSideToMaybe(g.card.identity.name),
@@ -2260,6 +2281,7 @@ export function DeckListView({
                       identity: { ...g.card.identity, id: crypto.randomUUID() },
                     }),
                   onRemoveOne: () => onRemoveFromMaybe(g.card.identity.name),
+                  onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                   onMoveOneToMain: () => onMoveOneFromMaybeToMain(g.card.identity.name),
                   onMoveAllToMain: () => onMoveAllFromMaybeToMain(g.card.identity.name),
                   onMoveOneToSide: () => onMoveOneFromMaybeToSide(g.card.identity.name),
@@ -2578,6 +2600,7 @@ export function DeckListView({
                         })
                       }
                       onRemoveOne={() => onRemoveFromSide(g.card.identity.name)}
+                      onReplaceCard={onReplaceCard ? () => onReplaceCard(g.card) : undefined}
                       onMoveOneToMain={() => onMoveOneFromSideToMain(g.card.identity.name)}
                       onMoveAllToMain={() => onMoveAllFromSideToMain(g.card.identity.name)}
                       onMoveOneToMaybe={() => onMoveOneFromSideToMaybe(g.card.identity.name)}
@@ -2642,6 +2665,7 @@ export function DeckListView({
                               identity: { ...g.card.identity, id: crypto.randomUUID() },
                             }),
                           onRemoveOne: () => onRemoveFromSide(g.card.identity.name),
+                          onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                           onMoveOneToMain: () => onMoveOneFromSideToMain(g.card.identity.name),
                           onMoveAllToMain: () => onMoveAllFromSideToMain(g.card.identity.name),
                           onMoveOneToMaybe: () => onMoveOneFromSideToMaybe(g.card.identity.name),
@@ -2707,6 +2731,7 @@ export function DeckListView({
                         })
                       }
                       onRemoveOne={() => onRemoveFromMaybe(g.card.identity.name)}
+                      onReplaceCard={onReplaceCard ? () => onReplaceCard(g.card) : undefined}
                       onMoveOneToMain={() => onMoveOneFromMaybeToMain(g.card.identity.name)}
                       onMoveAllToMain={() => onMoveAllFromMaybeToMain(g.card.identity.name)}
                       onMoveOneToSide={() => onMoveOneFromMaybeToSide(g.card.identity.name)}
@@ -2775,6 +2800,7 @@ export function DeckListView({
                               identity: { ...g.card.identity, id: crypto.randomUUID() },
                             }),
                           onRemoveOne: () => onRemoveFromMaybe(g.card.identity.name),
+                          onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                           onMoveOneToMain: () => onMoveOneFromMaybeToMain(g.card.identity.name),
                           onMoveAllToMain: () => onMoveAllFromMaybeToMain(g.card.identity.name),
                           onMoveOneToSide: () => onMoveOneFromMaybeToSide(g.card.identity.name),

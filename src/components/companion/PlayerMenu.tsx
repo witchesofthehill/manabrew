@@ -24,7 +24,7 @@ import { MANA_COLORS } from "@/stores/useCompanionStore.types";
 import { GameIcon } from "./GameIcon";
 interface PlayerMenuProps {
   player: CompanionPlayer;
-  onPickCommander: () => void;
+  onPickCommander: (returnFocus: () => void) => void;
   onOpenTools: (returnFocus: () => void) => void;
 }
 export function PlayerMenu({ player, onPickCommander, onOpenTools }: PlayerMenuProps) {
@@ -102,7 +102,12 @@ export function PlayerMenu({ player, onPickCommander, onOpenTools }: PlayerMenuP
         >
           Counters, mana &amp; damage…
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onPickCommander}>
+        <DropdownMenuItem
+          onSelect={() => {
+            handingOffFocus.current = true;
+            onPickCommander(returnFocus);
+          }}
+        >
           <GameIcon icon="crossed-swords" className="mr-2 size-4" /> Choose commander…
         </DropdownMenuItem>
         <DropdownMenuItem

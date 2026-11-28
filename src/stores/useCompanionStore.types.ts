@@ -34,6 +34,7 @@ export interface CompanionPlayer {
   counters: CompanionCounter[];
   commanders: [CompanionCommanderRef | null, CompanionCommanderRef | null];
   commanderDamage: Record<string, [number, number]>;
+  companion?: CompanionCommanderRef | null;
   commanderCasts?: [number, number];
   isDead: boolean;
   isMonarch?: boolean;
@@ -45,6 +46,12 @@ export interface CompanionPlayer {
   timeMs?: number;
   notes?: string;
   freeLayout?: { x: number; y: number; rotation: number; scale?: number };
+}
+
+export interface CompanionCommanderSetup {
+  commanders: CompanionPlayer["commanders"];
+  companion: CompanionCommanderRef | null;
+  name?: string;
 }
 
 export type CompanionAccentKey =
@@ -114,6 +121,13 @@ export type CompanionEvent =
       slot: CompanionCommanderSlot;
       prev: CompanionCommanderRef | null;
       next: CompanionCommanderRef | null;
+      at: number;
+    }
+  | {
+      type: "commanderSetup";
+      playerId: string;
+      prev: CompanionCommanderSetup;
+      next: CompanionCommanderSetup;
       at: number;
     }
   | { type: "dead"; playerId: string; prev: boolean; next: boolean; at: number };

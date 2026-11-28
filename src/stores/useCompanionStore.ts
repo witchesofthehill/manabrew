@@ -16,6 +16,7 @@ import {
 import type {
   CompanionAccentKey,
   CompanionCommanderRef,
+  CompanionCommanderSetup,
   CompanionCommanderSlot,
   CompanionCounter,
   CompanionCounterKind,
@@ -73,11 +74,7 @@ interface CompanionState {
   setSessionTag: (tag: string) => void;
   restoreFromArchive: (sessionId: string) => void;
   setPlayerAccent: (playerId: string, accent: CompanionAccentKey) => void;
-  setCommander: (
-    playerId: string,
-    slot: CompanionCommanderSlot,
-    ref: CompanionCommanderRef | null,
-  ) => void;
+  setCommanderSetup: (playerId: string, setup: CompanionCommanderSetup) => void;
   setFreePosition: (
     playerId: string,
     pos: { x: number; y: number; rotation: number; scale?: number },
@@ -240,6 +237,8 @@ function revertEvent(session: CompanionSession, event: CompanionEvent): Companio
         commanders[event.slot] = event.prev;
         return { ...p, commanders };
       });
+    case "commanderSetup":
+      return replacePlayer(session, event.playerId, (p) => ({ ...p, ...event.prev }));
     case "dead":
       return replacePlayer(session, event.playerId, (p) => ({ ...p, isDead: event.prev }));
     case "cmdDmg": {
@@ -286,6 +285,8 @@ function replayEvent(session: CompanionSession, event: CompanionEvent): Companio
         commanders[event.slot] = event.next;
         return { ...p, commanders };
       });
+    case "commanderSetup":
+      return replacePlayer(session, event.playerId, (p) => ({ ...p, ...event.next }));
     case "dead":
       return replacePlayer(session, event.playerId, (p) => ({ ...p, isDead: event.next }));
     case "cmdDmg": {
@@ -384,6 +385,7 @@ export const useCompanionStore = create<CompanionState>()(
                 name: carry.name,
                 accentKey: carry.accentKey,
                 commanders: carry.commanders,
+                companion: carry.companion,
               };
             });
           }
@@ -573,26 +575,34 @@ export const useCompanionStore = create<CompanionState>()(
             ),
           ),
 
-        setCommander: (playerId, slot, ref) =>
+        setCommanderSetup: (playerId, setup) =>
           set((state) =>
             withSession(state, (session) => {
               const player = session.players.find((p) => p.id === playerId);
               if (!player) return session;
-              const prev = player.commanders[slot] ?? null;
-              if (sameCommander(prev, ref)) return session;
-              const updated = replacePlayer(session, playerId, (p) => {
-                const next = [...p.commanders] as CompanionPlayer["commanders"];
-                next[slot] = ref;
-                return { ...p, commanders: next };
-              });
-              return pushEvent(updated, {
-                type: "commander",
-                playerId,
-                slot,
-                prev,
-                next: ref,
-                at: Date.now(),
-              });
+              const prev: CompanionCommanderSetup = {
+                commanders: player.commanders,
+                companion: player.companion ?? null,
+              };
+              const next: CompanionCommanderSetup = {
+                commanders: setup.commanders,
+                companion: setup.companion,
+              };
+              if (setup.name !== undefined && setup.name !== player.name) {
+                prev.name = player.name;
+                next.name = setup.name;
+              }
+              if (
+                next.name === undefined &&
+                sameCommander(prev.commanders[0], next.commanders[0]) &&
+                sameCommander(prev.commanders[1], next.commanders[1]) &&
+                sameCommander(prev.companion, next.companion)
+              )
+                return session;
+              return pushEvent(
+                replacePlayer(session, playerId, (p) => ({ ...p, ...next })),
+                { type: "commanderSetup", playerId, prev, next, at: Date.now() },
+              );
             }),
           ),
 

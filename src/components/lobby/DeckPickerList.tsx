@@ -1,13 +1,21 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 interface DeckPickerListProps {
   search: string;
   onSearchChange: (search: string) => void;
+  sections: { id: string; label: string }[];
   children: ReactNode;
 }
 
-export function DeckPickerList({ search, onSearchChange, children }: DeckPickerListProps) {
+export function DeckPickerList({
+  search,
+  onSearchChange,
+  sections,
+  children,
+}: DeckPickerListProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
   return (
     <>
       <div className="shrink-0 bg-background px-4 pb-2 pt-3">
@@ -26,8 +34,31 @@ export function DeckPickerList({ search, onSearchChange, children }: DeckPickerL
             spellCheck={false}
           />
         </div>
+        <nav aria-label="Deck sections" className="mt-1 flex flex-wrap gap-1">
+          {sections.map((section) => (
+            <Button
+              key={section.id}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-controls={section.id}
+              onClick={() => {
+                const target = document.getElementById(section.id);
+                const viewport = scrollRef.current;
+                if (!target || !viewport) return;
+                target.focus({ preventScroll: true });
+                viewport.scrollTop +=
+                  target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+              }}
+            >
+              {section.label}
+            </Button>
+          ))}
+        </nav>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        {children}
+      </div>
     </>
   );
 }

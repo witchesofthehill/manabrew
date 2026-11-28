@@ -52,6 +52,7 @@ export function PlayerTile({
   const accent = COMPANION_ACCENT_COLORS[player.accentKey];
   const [renaming, setRenaming] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const returnPickerFocus = useRef<(() => void) | null>(null);
   const [returnToolsFocus, setReturnToolsFocus] = useState<(() => void) | null>(null);
   const resourcesTrigger = useRef<HTMLButtonElement>(null);
   const [decTick, setDecTick] = useState(0);
@@ -129,7 +130,11 @@ export function PlayerTile({
                 size="icon"
                 variant="outline"
                 className="hidden overflow-hidden rounded-full @min-[12rem]:inline-flex touch:min-h-11 touch:min-w-11"
-                onClick={() => setPickerOpen(true)}
+                onClick={(event) => {
+                  const trigger = event.currentTarget;
+                  returnPickerFocus.current = () => trigger.focus({ preventScroll: true });
+                  setPickerOpen(true);
+                }}
                 aria-label="Choose commander"
               >
                 {player.commanders[0]?.imageUrl ? (
@@ -166,7 +171,10 @@ export function PlayerTile({
               )}
               <PlayerMenu
                 player={player}
-                onPickCommander={() => setPickerOpen(true)}
+                onPickCommander={(returnFocus) => {
+                  returnPickerFocus.current = returnFocus;
+                  setPickerOpen(true);
+                }}
                 onOpenTools={(returnFocus) => setReturnToolsFocus(() => returnFocus)}
               />
             </div>
@@ -289,8 +297,8 @@ export function PlayerTile({
         <CommanderPickerDialog
           open={pickerOpen}
           onOpenChange={setPickerOpen}
-          playerId={player.id}
-          initial={player.commanders}
+          player={player}
+          returnFocus={() => returnPickerFocus.current?.()}
         />
       </div>
     </div>

@@ -125,6 +125,7 @@ export async function searchCards(
   page: number = 1,
   order?: string,
   dir?: string,
+  offlineNameQuery?: string,
 ): Promise<ScryfallListResponse> {
   const orderParam = order || "cmc";
   const dirParam = dir && dir !== "auto" ? `&dir=${dir}` : "";
@@ -138,11 +139,7 @@ export async function searchCards(
     if (error instanceof Error && error.message.endsWith("(HTTP 404)")) {
       return { object: "list", total_cards: 0, has_more: false, data: [] };
     }
-    // A cache is keyed by name, so the only query it can answer is words in a
-    // title. Scryfall's operators (`t:`, `c:`, `cmc>=`) have no offline
-    // equivalent and the search stays failed rather than answering something
-    // narrower than what was asked.
-    const cached = await searchCachedNames(query, page);
+    const cached = await searchCachedNames(offlineNameQuery ?? query, page);
     if (cached) return cached;
     throw error;
   }

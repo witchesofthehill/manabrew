@@ -7,7 +7,7 @@ import {
 import type { Deck, DeckCard } from "@/protocol/deck";
 import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
 
-function toCommanderRef(card: DeckCard): CompanionCommanderRef {
+export function toCommanderRef(card: DeckCard): CompanionCommanderRef {
   return { name: card.identity.name, imageUrl: card.uris.art_crop || card.uris.small || undefined };
 }
 

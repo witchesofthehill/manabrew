@@ -126,6 +126,7 @@ interface ScryfallState {
     page?: number,
     order?: string,
     dir?: string,
+    offlineNameQuery?: string,
   ) => Promise<ScryfallListResponse>;
   fetchCardsBySet: (setCode: string) => Promise<ScryfallCard[]>;
   fetchSets: () => Promise<ScryfallSet[]>;
@@ -1070,12 +1071,14 @@ export const useScryfallStore = create<ScryfallState>()(
         const localized = await localizeScryfallCard(card, locale, "any-printing");
         return get().locale === locale ? localized : get().fetchCardByFuzzyName(name);
       },
-      searchCards: async (query, page, order, dir) => {
+      searchCards: async (query, page, order, dir, offlineNameQuery) => {
         const locale = get().locale;
-        const response = await searchCards(query, page, order, dir);
+        const response = await searchCards(query, page, order, dir, offlineNameQuery);
         if (!shouldLocalizeScryfallSearchResults(query)) return response;
         const localized = await localizeScryfallCards(response.data, locale, () => false);
-        if (get().locale !== locale) return get().searchCards(query, page, order, dir);
+        if (get().locale !== locale) {
+          return get().searchCards(query, page, order, dir, offlineNameQuery);
+        }
         set((state) => {
           for (const card of localized) {
             const uris = chooseImageUrisForCard(card, { frontOnly: true });

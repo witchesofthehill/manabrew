@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
 interface DeckPickerDialogProps {
   open: boolean;
@@ -14,6 +15,7 @@ interface DeckPickerDialogProps {
   trigger?: ReactElement;
   title: string;
   description: string;
+  compact?: boolean;
   selection?: ReactNode;
   confirmLabel: string;
   confirmIcon?: ReactNode;
@@ -28,6 +30,7 @@ export function DeckPickerDialog({
   trigger,
   title,
   description,
+  compact = false,
   selection,
   confirmLabel,
   confirmIcon,
@@ -41,7 +44,7 @@ export function DeckPickerDialog({
       <DialogContent
         className="max-w-6xl h-[min(52rem,calc(var(--visual-viewport-height,100dvh)-2rem-var(--safe-area-inset-top)-var(--safe-area-inset-bottom)))] p-0 gap-0 overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto]"
         onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
+          if (event.key !== "Enter" || !canConfirm) return;
           const target = event.target as HTMLElement;
           if (
             target.closest(
@@ -53,15 +56,17 @@ export function DeckPickerDialog({
           onConfirm();
         }}
       >
-        <div className="px-6 py-4 border-b">
+        <div className={cn("px-4 py-3 sm:px-6 sm:py-4 border-b", compact && "py-2 sm:py-2")}>
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
-          <DialogDescription className="text-ui-body text-muted-foreground mt-0.5">
+          <DialogDescription
+            className={cn("text-ui-body text-muted-foreground mt-0.5", compact && "sr-only")}
+          >
             {description}
           </DialogDescription>
         </div>
         {children}
-        <div className="px-6 py-3 border-t flex flex-col items-stretch justify-between sm:flex-row sm:flex-wrap sm:items-center gap-4 bg-muted/10">
-          <div className="flex flex-wrap items-center gap-2 text-ui-label min-w-0">
+        <div className="max-h-[calc(var(--visual-viewport-height,100dvh)*0.35)] overflow-y-auto px-4 py-2 sm:px-6 sm:py-3 border-t flex flex-wrap items-center justify-between gap-2 bg-muted/10">
+          <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2 text-ui-label">
             {selection ?? (
               <span className="text-muted-foreground italic text-ui-meta">No deck selected</span>
             )}

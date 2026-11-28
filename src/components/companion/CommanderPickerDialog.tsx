@@ -10,15 +10,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCompanionStore } from "@/stores/useCompanionStore";
-import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
+import type { CompanionCommanderRef, CompanionPlayer } from "@/stores/useCompanionStore.types";
 import { CommanderDeckSelect } from "./CommanderDeckSelect";
 import { CommanderSlot } from "./CommanderSlot";
 
 interface CommanderPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  playerId: string;
-  initial: [CompanionCommanderRef | null, CompanionCommanderRef | null];
+  player: CompanionPlayer;
+  returnFocus: () => void;
 }
 interface SlotState {
   query: string;
@@ -27,49 +27,49 @@ interface SlotState {
 export function CommanderPickerDialog({
   open,
   onOpenChange,
-  playerId,
-  initial,
+  player,
+  returnFocus,
 }: CommanderPickerDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md gap-4 overscroll-contain rounded-lg p-4 sm:p-5">
+      <DialogContent
+        className="max-w-md gap-4 overscroll-contain rounded-lg p-4 sm:p-5"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
         <DialogHeader className="text-left">
           <DialogTitle>Choose commander</DialogTitle>
           <DialogDescription className="sr-only">
             Search for a card or choose a deck.
           </DialogDescription>
         </DialogHeader>
-        {open && (
-          <CommanderPickerForm
-            playerId={playerId}
-            initial={initial}
-            onClose={() => onOpenChange(false)}
-          />
-        )}
+        {open && <CommanderPickerForm player={player} onClose={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );
 }
 function CommanderPickerForm({
-  playerId,
-  initial,
+  player,
   onClose,
 }: {
-  playerId: string;
-  initial: [CompanionCommanderRef | null, CompanionCommanderRef | null];
+  player: CompanionPlayer;
   onClose: () => void;
 }) {
-  const setCommander = useCompanionStore((s) => s.setCommander);
-  const renamePlayer = useCompanionStore((s) => s.renamePlayer);
+  const setCommanderSetup = useCompanionStore((s) => s.setCommanderSetup);
   const oathbreaker = useCompanionStore((s) => s.session?.oathbreaker ?? false);
   const slotLabel = oathbreaker ? "Oathbreaker" : "Commander";
   const partnerLabel = oathbreaker ? "Signature spell" : "Partner or background";
-  const [partnerEnabled, setPartnerEnabled] = useState(Boolean(initial[1]));
+  const [partnerEnabled, setPartnerEnabled] = useState(Boolean(player.commanders[1]));
   const [useCommanderName, setUseCommanderName] = useState(false);
   const [slots, setSlots] = useState<[SlotState, SlotState]>([
-    { query: initial[0]?.name ?? "", pick: initial[0] },
-    { query: initial[1]?.name ?? "", pick: initial[1] },
+    { query: player.commanders[0]?.name ?? "", pick: player.commanders[0] },
+    { query: player.commanders[1]?.name ?? "", pick: player.commanders[1] },
   ]);
+  const [companion, setCompanion] = useState<SlotState | null>(() =>
+    player.companion ? { query: player.companion.name, pick: player.companion } : null,
+  );
   const commanderName = (slots[0].pick ?? (partnerEnabled && !oathbreaker ? slots[1].pick : null))
     ?.name;
   const updateSlot = useCallback((index: 0 | 1, patch: Partial<SlotState>) => {
@@ -79,16 +79,24 @@ function CommanderPickerForm({
       return next;
     });
   }, []);
+  const hasCards = Boolean(slots[0].pick || (partnerEnabled && slots[1].pick) || companion?.pick);
+  const hadCards = Boolean(player.commanders[0] || player.commanders[1] || player.companion);
   const confirm = () => {
-    setCommander(playerId, 0, slots[0].pick);
-    setCommander(playerId, 1, partnerEnabled ? slots[1].pick : null);
-    if (useCommanderName && commanderName) renamePlayer(playerId, commanderName);
+    setCommanderSetup(player.id, {
+      commanders: [slots[0].pick, partnerEnabled ? slots[1].pick : null],
+      companion: companion?.pick ?? null,
+      name: useCommanderName ? commanderName : undefined,
+    });
     onClose();
   };
   const clearAll = () => {
-    setCommander(playerId, 0, null);
-    setCommander(playerId, 1, null);
-    onClose();
+    setSlots([
+      { query: "", pick: null },
+      { query: "", pick: null },
+    ]);
+    setPartnerEnabled(false);
+    setCompanion(null);
+    setUseCommanderName(false);
   };
   return (
     <>
@@ -98,12 +106,15 @@ function CommanderPickerForm({
           action={
             <CommanderDeckSelect
               oathbreaker={oathbreaker}
-              onChoose={([primary, secondary]) => {
+              onChoose={([primary, secondary], deckCompanion) => {
                 setSlots([
                   { query: primary.name, pick: primary },
                   { query: secondary?.name ?? "", pick: secondary },
                 ]);
                 setPartnerEnabled(Boolean(secondary));
+                setCompanion(
+                  deckCompanion ? { query: deckCompanion.name, pick: deckCompanion } : null,
+                );
               }}
             />
           }
@@ -112,29 +123,57 @@ function CommanderPickerForm({
           onQueryChange={(query) => updateSlot(0, { query })}
           onPick={(pick) => updateSlot(0, { pick })}
         />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2 w-fit max-w-full justify-start whitespace-normal px-2 text-left text-muted-foreground"
-          aria-expanded={partnerEnabled}
-          onClick={() => setPartnerEnabled(!partnerEnabled)}
-        >
-          {partnerEnabled ? <Minus /> : <Plus />}
-          {partnerEnabled
-            ? oathbreaker
-              ? "Remove signature spell slot"
-              : "Remove partner slot"
-            : oathbreaker
-              ? "Add a signature spell"
-              : "Add a partner or background"}
-        </Button>
-        {partnerEnabled && (
+        {partnerEnabled ? (
           <CommanderSlot
             slotLabel={partnerLabel}
+            action={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => {
+                  updateSlot(1, { query: "", pick: null });
+                  setPartnerEnabled(false);
+                }}
+                aria-label={`Remove ${partnerLabel.toLowerCase()} slot`}
+              >
+                <Minus /> Remove
+              </Button>
+            }
             query={slots[1].query}
             pick={slots[1].pick}
             onQueryChange={(query) => updateSlot(1, { query })}
             onPick={(pick) => updateSlot(1, { pick })}
+          />
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 w-fit max-w-full justify-start whitespace-normal px-2 text-left text-muted-foreground"
+            aria-expanded={false}
+            onClick={() => setPartnerEnabled(true)}
+          >
+            <Plus /> {oathbreaker ? "Add a signature spell" : "Add a partner or background"}
+          </Button>
+        )}
+        {companion && (
+          <CommanderSlot
+            slotLabel="Companion"
+            action={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => setCompanion(null)}
+                aria-label="Remove companion slot"
+              >
+                <Minus /> Remove
+              </Button>
+            }
+            query={companion.query}
+            pick={companion.pick}
+            onQueryChange={(query) => setCompanion({ ...companion, query })}
+            onPick={(pick) => setCompanion({ ...companion, pick })}
           />
         )}
         {commanderName && (
@@ -150,14 +189,17 @@ function CommanderPickerForm({
         )}
       </div>
       <DialogFooter className="flex-row items-center justify-between border-t pt-3 sm:justify-between">
-        <Button variant="ghost" size="sm" onClick={clearAll}>
-          Clear commanders
-        </Button>
+        {hasCards && (
+          <Button variant="ghost" size="sm" onClick={clearAll}>
+            Clear cards
+          </Button>
+        )}
         <Button
           variant="primary"
           size="sm"
+          className="ml-auto"
           onClick={confirm}
-          disabled={!slots[0].pick && !(partnerEnabled && slots[1].pick)}
+          disabled={!hasCards && !hadCards}
         >
           Save
         </Button>

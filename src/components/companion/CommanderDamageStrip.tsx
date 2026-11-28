@@ -18,7 +18,7 @@ interface CommanderDamageStripProps {
 export function CommanderDamageStrip({ target, opponents, className }: CommanderDamageStripProps) {
   if (opponents.length === 0) return null;
   return (
-    <div className={cn("flex flex-col items-center gap-1 @md:gap-1.5", className)}>
+    <div className={cn("flex flex-col items-center gap-2 p-1", className)}>
       <GameIcon icon="crossed-swords" className="size-3 text-white/60 @md:size-3.5" />
       {opponents.map((source) => (
         <CommanderDamageButton key={source.id} target={target} source={source} />

@@ -1,9 +1,16 @@
 import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { Label } from "@/components/ui/label";
 import { PartnerBadge } from "@/components/deck/PartnerBadge";
+import { cn } from "@/lib/utils";
 import type { DeckSelectionModel } from "./useDeckSelection";
 
-export function DeckSelectionCommander({ model }: { model: DeckSelectionModel }) {
+export function DeckSelectionCommander({
+  model,
+  compact = false,
+}: {
+  model: DeckSelectionModel;
+  compact?: boolean;
+}) {
   const {
     needsCommander,
     selectedDeckEntry,
@@ -16,20 +23,25 @@ export function DeckSelectionCommander({ model }: { model: DeckSelectionModel })
   } = model;
   if (!needsCommander || !selectedDeckEntry) return null;
   return (
-    <div>
-      <Label className="text-ui-label font-semibold">Commander</Label>
-      <div className="mt-2 space-y-1.5">
+    <div className={cn(compact && "flex min-w-0 items-center gap-2")}>
+      <Label className={cn("font-semibold", compact ? "shrink-0 text-ui-meta" : "text-ui-label")}>
+        Commander
+      </Label>
+      <div className={cn("min-w-0", compact ? "flex-1" : "mt-2 space-y-1.5")}>
         {selectedPartnerLabel ? (
-          <div className="flex flex-wrap items-center gap-1.5 rounded border border-border bg-background px-2 py-1.5 text-ui-meta">
-            <span className="truncate">{selectedDeckCommanders[0].identity.name}</span>
-            <span className="text-muted-foreground">+</span>
-            <span className="truncate">{selectedDeckCommanders[1].identity.name}</span>
+          <div className="flex min-w-0 items-center gap-1.5 rounded border border-border bg-background px-2 py-1.5 text-ui-meta">
+            <span
+              className="min-w-0 flex-1 truncate"
+              title={selectedDeckCommanders.map((card) => card.identity.name).join(" + ")}
+            >
+              {selectedDeckCommanders.map((card) => card.identity.name).join(" + ")}
+            </span>
             <PartnerBadge label={selectedPartnerLabel} />
           </div>
         ) : (
           <>
             {legendaryCreatures.length === 0 && (
-              <p className="text-ui-meta text-muted-foreground italic">
+              <p className={cn("text-ui-meta text-muted-foreground italic", compact && "sr-only")}>
                 No legendary creatures in this deck. Enter a commander name.
               </p>
             )}
@@ -52,6 +64,7 @@ export function DeckSelectionCommander({ model }: { model: DeckSelectionModel })
               <input
                 className="w-full rounded border border-border bg-background px-2 py-1.5 text-ui-input touch:min-h-11 touch:min-w-11"
                 placeholder={`Card name`}
+                aria-label="Commander"
                 value={selectedCommander}
                 onChange={(event) => chooseCommander(event.target.value)}
                 disabled={disabled}

@@ -3,7 +3,7 @@ import { Layers } from "lucide-react";
 import { CreateGameDialog } from "@/components/lobby/CreateGameDialog";
 import { Button } from "@/components/ui/button";
 import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
-import { commanderSlotsFromDeck } from "./commanderDeck";
+import { commanderSlotsFromDeck, toCommanderRef } from "./commanderDeck";
 
 const COMMANDER_FORMATS = ["commander", "paupercommander", "brawl"] as const;
 const OATHBREAKER_FORMATS = ["oathbreaker"] as const;
@@ -12,7 +12,7 @@ type CommanderPicks = [CompanionCommanderRef, CompanionCommanderRef | null];
 
 interface CommanderDeckSelectProps {
   oathbreaker: boolean;
-  onChoose: (picks: CommanderPicks) => void;
+  onChoose: (picks: CommanderPicks, companion: CompanionCommanderRef | null) => void;
 }
 
 export function CommanderDeckSelect({ oathbreaker, onChoose }: CommanderDeckSelectProps) {
@@ -38,7 +38,7 @@ export function CommanderDeckSelect({ oathbreaker, onChoose }: CommanderDeckSele
       }
       onStart={(deck, _formatId, commanderName) => {
         const picks = commanderSlotsFromDeck(deck, oathbreaker, commanderName);
-        if (picks) onChoose(picks);
+        if (picks) onChoose(picks, deck.companion ? toCommanderRef(deck.companion) : null);
       }}
     />
   );

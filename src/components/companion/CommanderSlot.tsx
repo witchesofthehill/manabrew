@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Loader2, Search, X } from "lucide-react";
 import { ScryfallImg } from "@/components/ScryfallImg";
 import { Button } from "@/components/ui/button";
@@ -29,30 +29,41 @@ export function CommanderSlot({
   onPick,
 }: CommanderSlotProps) {
   const inputId = useId();
-  const [results, setResults] = useState<ScryfallCard[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const request = useMemo(() => ({ query: query.trim(), pick }), [query, pick]);
+  const [search, setSearch] = useState<{
+    request: typeof request;
+    results: ScryfallCard[];
+    failed: boolean;
+  } | null>(null);
+  const currentSearch = search?.request === request ? search : null;
+  const results = currentSearch?.results ?? [];
+  const loading = Boolean(request.query) && !pick && !currentSearch;
+  const needsTypedName = currentSearch && (currentSearch.failed || results.length === 0);
+  const statusId = `${inputId}-status`;
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed || pick) return;
+    if (!request.query || request.pick) return;
+    let active = true;
     const timer = setTimeout(() => {
-      setLoading(true);
-      setError(null);
       useScryfallStore
         .getState()
-        .searchCards(`${trimmed} -is:digital`, 1, "name", "asc")
+        .searchCards(`${request.query} -is:digital`, 1, "name", "asc", request.query)
         .then((response) => {
-          setResults(response.data.slice(0, 12));
-          setLoading(false);
+          if (!active) return;
+          setSearch({
+            request,
+            results: response.data.filter((card) => !card.digital).slice(0, 12),
+            failed: false,
+          });
         })
-        .catch((err: unknown) => {
-          setResults([]);
-          setLoading(false);
-          setError(err instanceof Error ? err.message : "No matches");
+        .catch(() => {
+          if (active) setSearch({ request, results: [], failed: true });
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query, pick]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [request]);
 
   const separator = pick?.name.indexOf(" // ") ?? -1;
   return (
@@ -107,13 +118,36 @@ export function CommanderSlot({
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="Search Scryfall…"
               className="pl-8 pr-8"
+              aria-describedby={request.query ? statusId : undefined}
+              aria-busy={loading}
             />
             {loading && (
               <Loader2 className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
             )}
           </div>
-          {error && <p className="text-ui-meta text-destructive">{error}</p>}
-          {Boolean(query.trim()) && results.length > 0 && (
+          {request.query && (
+            <p id={statusId} role="status" className="text-ui-meta text-muted-foreground">
+              {loading
+                ? "Searching…"
+                : currentSearch?.failed
+                  ? "Search unavailable. Check your connection or use the typed name."
+                  : results.length === 0
+                    ? "No matches found."
+                    : `${results.length} matches. Choose a card.`}
+            </p>
+          )}
+          {needsTypedName && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-auto justify-start whitespace-normal py-1.5 text-left"
+              onClick={() => onPick({ name: request.query })}
+            >
+              Use &quot;{request.query}&quot; without art
+            </Button>
+          )}
+          {results.length > 0 && (
             <ul className="max-h-56 space-y-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1">
               {results.map((card) => {
                 const imageUrl =
@@ -125,7 +159,7 @@ export function CommanderSlot({
                   <li key={card.id}>
                     <button
                       type="button"
-                      className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-ui-label hover:bg-accent touch:min-h-11 touch:min-w-11"
+                      className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-ui-label hover:bg-accent focus-visible:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11 touch:min-w-11"
                       onClick={() => onPick({ scryfallId: card.id, name: card.name, imageUrl })}
                     >
                       {imageUrl && (

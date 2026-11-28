@@ -78,6 +78,7 @@ export function CreateGameDialog({
       open={open}
       onOpenChange={handleOpenChange}
       trigger={trigger}
+      compact={model.denseDecks}
       title={target === "bot" ? "Choose Bot Deck" : isLobbyMode ? "Choose Deck" : "New Game"}
       description={
         commanderImport
@@ -103,8 +104,11 @@ export function CreateGameDialog({
             </span>
           </>
         ) : (
-          <div className="min-w-0">
-            <span className="block break-words text-ui-label text-muted-foreground">
+          <div className="w-full min-w-0">
+            <span
+              className="block truncate text-ui-label text-muted-foreground"
+              title={selectedDeckEntry.name}
+            >
               Selected:{" "}
               <span className="font-medium text-foreground">{selectedDeckEntry.name}</span>
             </span>
@@ -113,17 +117,24 @@ export function CreateGameDialog({
                 {selectedDeckValidation.errors[0] ?? "This deck is not legal in the room format."}
               </span>
             )}
+            {model.needsCommander && (
+              <div className="mt-1">
+                <DeckSelectionCommander model={model} compact />
+              </div>
+            )}
           </div>
         ))
       }
       confirmLabel={
         starting
           ? "Selecting…"
-          : rematch
-            ? "Ready with this deck"
-            : isLobbyMode
-              ? "Select Deck"
-              : "Play"
+          : commanderImport
+            ? "Use deck’s commanders"
+            : rematch
+              ? "Ready with this deck"
+              : isLobbyMode
+                ? "Select Deck"
+                : "Play"
       }
       confirmIcon={
         starting ? (
@@ -135,7 +146,12 @@ export function CreateGameDialog({
       canConfirm={isReady && !starting}
       onConfirm={() => void handleCreate()}
     >
-      <div className="flex min-h-0 flex-col overflow-y-auto sm:flex-row sm:overflow-hidden">
+      <div
+        className={cn(
+          "flex min-h-0 flex-col sm:flex-row sm:overflow-hidden",
+          isLobbyMode ? "overflow-hidden" : "overflow-y-auto",
+        )}
+      >
         {!isLobbyMode && (
           <div className="w-full sm:w-48 border-b sm:border-b-0 sm:border-r flex-shrink-0 p-4 space-y-5 sm:overflow-y-auto bg-muted/20">
             <div>
@@ -223,12 +239,12 @@ export function CreateGameDialog({
           </div>
         )}
 
-        <div className="flex min-h-64 flex-1 flex-col sm:min-h-0">
-          {isLobbyMode && (
-            <div className="px-4 pt-3">
-              <DeckSelectionCommander model={model} />
-            </div>
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col sm:min-h-0",
+            isLobbyMode ? "min-h-0" : "min-h-64",
           )}
+        >
           <DeckSelectionList model={model} />
         </div>
       </div>

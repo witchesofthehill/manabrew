@@ -1,17 +1,25 @@
 import type { ReactNode } from "react";
-import { Label } from "@/components/ui/label";
 
 interface SavedDeckPickerSectionProps {
+  headingId: string;
   emptyMessage?: string;
   children: ReactNode;
 }
 
-export function SavedDeckPickerSection({ emptyMessage, children }: SavedDeckPickerSectionProps) {
+export function SavedDeckPickerSection({
+  headingId,
+  emptyMessage,
+  children,
+}: SavedDeckPickerSectionProps) {
   return (
     <div className="p-4 pt-2">
-      <Label className="text-ui-label uppercase tracking-wider text-muted-foreground font-semibold">
+      <h3
+        id={headingId}
+        tabIndex={-1}
+        className="rounded-sm text-ui-label uppercase tracking-wider text-muted-foreground font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
         My decks
-      </Label>
+      </h3>
       <p className="text-ui-meta text-muted-foreground mt-0.5 mb-3">
         Decks you've built in the editor.
       </p>

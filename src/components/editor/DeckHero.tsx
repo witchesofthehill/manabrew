@@ -81,8 +81,13 @@ export function DeckHero({
             onChange={(event) => setDraftName(event.target.value)}
             onBlur={commitName}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter") event.currentTarget.blur();
-              if (event.key === "Escape") setDraftName(null);
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setDraftName(null);
+              }
             }}
             className="min-h-8 w-full font-serif font-bold @lg:text-xl @5xl:text-2xl"
           />

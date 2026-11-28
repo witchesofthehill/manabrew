@@ -1,4 +1,4 @@
-import { Check, Loader2, Search } from "lucide-react";
+import { Check, Info, Loader2, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import brewy from "@/assets/brewy-combat.webp";
@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useFitsSideColumnDialog, useIsTouch } from "@/hooks/useBreakpoints";
 import { useOwnedDecks } from "@/hooks/useOwnedDecks";
 import { BRACKET_INFO, type Bracket } from "@/lib/brackets";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,8 @@ import { RELAY_FEATURE } from "@/types/server";
 
 const MAX_QUEUED_DECKS = 32;
 const DECK_GRID = "grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]";
+const BOT_FILL_HELP =
+  "Start with at least one other player who allows it, instead of waiting for a full table.";
 const POD_DESCRIPTIONS: Record<PodSize, string> = {
   4: "Classic Commander",
   3: "Faster multiplayer",
@@ -53,12 +56,11 @@ export function FindGameDialog({
     RELAY_FEATURE.Matchmaking,
   );
   const phase = useMatchmakingStore((state) => state.phase);
-  const shortScreen = useIsShortScreen();
+  const sideColumn = useFitsSideColumnDialog();
   const isTouch = useIsTouch();
   const [sizes, setSizes] = useState<PodSize[]>([4, 3]);
   const [botFill, setBotFill] = useState(false);
-  const [excluded, setExcluded] = useState<string[]>([]);
-  const [starters, setStarters] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
   const [search, setSearch] = useState("");
 
   const owned: DeckOption[] = ownedDecks
@@ -67,17 +69,14 @@ export function FindGameDialog({
   const presets: DeckOption[] = presetDecks
     .filter(isCommanderDeck)
     .map((deck) => ({ id: `preset__${deck.id ?? deck.name}`, deck, isPreset: true }));
-  const selected = [
-    ...owned.filter(({ id }) => !excluded.includes(id)),
-    ...presets.filter(({ id }) => starters.includes(id)),
-  ];
-  const selectedIds = selected.map(({ id }) => id);
+  const selected = [...owned, ...presets].filter(({ id }) => picked.includes(id));
   const query = search.trim().toLowerCase();
   const matches = ({ deck }: DeckOption) =>
     !query ||
     deck.name.toLowerCase().includes(query) ||
     (deck.commanders ?? []).some((card) => card.identity.name.toLowerCase().includes(query));
-  const allOwnedSelected = owned.every(({ id }) => !excluded.includes(id));
+  const ownedIds = owned.map(({ id }) => id);
+  const allOwnedSelected = ownedIds.every((id) => picked.includes(id));
   const tooMany = selected.length > MAX_QUEUED_DECKS;
   const podSizes = POD_SIZES.filter((podSize) => sizes.includes(podSize));
   const canBotFill = podSizes.some((podSize) => podSize > 2);
@@ -95,11 +94,15 @@ export function FindGameDialog({
 
   if (!connected || !supported || phase !== "idle") return null;
 
-  function toggle({ id, isPreset }: DeckOption) {
-    const update = (ids: string[]) =>
-      ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
-    if (isPreset) setStarters(update);
-    else setExcluded(update);
+  function toggle(id: string) {
+    setPicked((ids) => (ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]));
+  }
+
+  function toggleAllOwned() {
+    setPicked((ids) => {
+      const others = ids.filter((id) => !ownedIds.includes(id));
+      return allOwnedSelected ? others : [...others, ...ownedIds];
+    });
   }
 
   async function find() {
@@ -140,11 +143,11 @@ export function FindGameDialog({
                   cards={[...option.deck.cards, ...(option.deck.commanders ?? [])]}
                   cover={resolveCoverCard(option.deck)}
                   isPreset={option.isPreset}
-                  isSelected={selectedIds.includes(option.id)}
+                  isSelected={picked.includes(option.id)}
                   dense
                   isTouch={isTouch}
                   disabled={disabled}
-                  onSelect={() => toggle(option)}
+                  onSelect={() => toggle(option.id)}
                 />
               ))}
             </div>
@@ -160,8 +163,18 @@ export function FindGameDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-6xl h-[min(52rem,calc(var(--visual-viewport-height,100dvh)-2rem-var(--safe-area-inset-top)-var(--safe-area-inset-bottom)))] p-0 gap-0 overflow-hidden grid-rows-[minmax(0,1fr)_auto] [&>button]:top-7 [&>button]:right-6 touch:[&>button]:top-6">
-        <div className="flex min-h-0 flex-col overflow-y-auto sm:flex-row sm:overflow-hidden">
-          <div className="flex w-full shrink-0 flex-col border-b bg-card px-8 pt-8 pb-6 sm:w-[22rem] sm:overflow-y-auto sm:border-r sm:border-b-0">
+        <div
+          className={cn(
+            "flex min-h-0",
+            sideColumn ? "overflow-hidden" : "flex-col overflow-y-auto",
+          )}
+        >
+          <div
+            className={cn(
+              "flex shrink-0 flex-col bg-card px-8 pt-8 pb-6",
+              sideColumn ? "w-[22rem] overflow-hidden border-r" : "w-full border-b",
+            )}
+          >
             <DialogTitle className="font-serif text-4xl font-semibold leading-tight">
               Find a Commander game
             </DialogTitle>
@@ -204,34 +217,24 @@ export function FindGameDialog({
                 </button>
               ))}
             </div>
-            <div className="mt-4 flex items-start gap-3 px-1">
-              <Checkbox
-                id="find-game-bot-fill"
-                checked={botFill && canBotFill}
-                disabled={disabled || !canBotFill}
-                onCheckedChange={(checked) => setBotFill(checked === true)}
-                className="mt-0.5"
-              />
-              <Label htmlFor="find-game-bot-fill" className="space-y-1 font-normal">
-                <span className="block text-ui-label font-medium">
-                  Fill empty seats with Manabot
-                </span>
-                <span className="block text-ui-meta text-muted-foreground">
-                  Start with at least one other player who allows it, instead of waiting for a full
-                  table.
-                </span>
-              </Label>
-            </div>
-            {!shortScreen && (
-              <img
-                src={brewy}
-                alt=""
-                className="pointer-events-none mx-auto mt-auto hidden h-60 shrink-0 translate-x-[9%] select-none sm:block"
-              />
+            {sideColumn && (
+              // A wrapping column: when the space left is shorter than the mascot, it wraps
+              // into a second column past the settings column's clipped padding edge (px-8),
+              // so it shows at full size or not at all.
+              <div className="flex min-h-0 flex-1 flex-col flex-wrap content-start justify-end">
+                <span className="w-[calc(100%+2rem)]" />
+                <div className="flex w-full shrink-0 justify-center">
+                  <img
+                    src={brewy}
+                    alt=""
+                    className="pointer-events-none h-60 translate-x-[9%] select-none"
+                  />
+                </div>
+              </div>
             )}
           </div>
 
-          <div className="flex min-h-64 flex-1 flex-col sm:min-h-0">
+          <div className={cn("flex flex-1 flex-col", sideColumn ? "min-h-0" : "min-h-64")}>
             <div className="pt-6 pr-20 pb-4 pl-6">
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -250,17 +253,14 @@ export function FindGameDialog({
               </div>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-8 px-6 pb-8 sm:overflow-y-auto">
+            <div
+              className={cn("min-h-0 flex-1 space-y-8 px-6 pb-8", sideColumn && "overflow-y-auto")}
+            >
               <DeckSection
                 title="Your Commander decks"
                 action={
                   owned.length > 1 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={disabled}
-                      onClick={() => setExcluded(allOwnedSelected ? owned.map(({ id }) => id) : [])}
-                    >
+                    <Button variant="ghost" size="sm" disabled={disabled} onClick={toggleAllOwned}>
                       {allOwnedSelected ? "Clear" : "Select all"}
                     </Button>
                   )
@@ -294,7 +294,14 @@ export function FindGameDialog({
           </div>
         </div>
 
-        <div className="flex flex-col items-stretch gap-4 border-t px-8 py-5 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className={cn(
+            "flex gap-4 border-t px-8 py-5",
+            sideColumn
+              ? "max-h-24 items-center justify-between overflow-hidden"
+              : "flex-col items-stretch",
+          )}
+        >
           {podSizes.length === 0 || selected.length === 0 || tooMany ? (
             <p className={cn("text-ui-label", tooMany ? "text-warning" : "text-muted-foreground")}>
               {podSizes.length === 0
@@ -304,31 +311,66 @@ export function FindGameDialog({
                   : `Choose up to ${MAX_QUEUED_DECKS} decks.`}
             </p>
           ) : (
-            <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+            <div
+              className={cn(
+                "flex min-w-0 items-center gap-x-6 gap-y-1",
+                !sideColumn && "max-h-12 flex-wrap overflow-hidden",
+              )}
+            >
               {bracketGroups.map(({ bracket, names }) => (
-                <p key={bracket} className="min-w-0 text-ui-label">
-                  <span className="font-semibold">
+                <div key={bracket} className="flex min-w-0 items-center gap-1.5 text-ui-label">
+                  <span className="min-w-0 truncate font-semibold">
                     Bracket {bracket} · {BRACKET_INFO[bracket as Bracket].name}
                   </span>
-                  <span className="ml-2 text-muted-foreground">{names.join(" or ")}</span>
-                </p>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`Decks in bracket ${bracket}`}
+                        className="shrink-0 rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                      >
+                        <Info className="h-4 w-4" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{names.join(", ")}</TooltipContent>
+                  </Tooltip>
+                </div>
               ))}
               {checkingBrackets && (
-                <p className="flex items-center gap-2 text-ui-label text-muted-foreground">
+                <p className="flex shrink-0 items-center gap-2 text-ui-label text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   Checking brackets…
                 </p>
               )}
             </div>
           )}
-          <div className="flex shrink-0 justify-end">
-            <Button
-              variant="primary"
-              disabled={disabled || podSizes.length === 0 || selected.length === 0 || tooMany}
-              onClick={() => void find()}
-            >
-              <Search /> Find game
-            </Button>
+          <div className={cn("flex shrink-0 gap-4", sideColumn ? "items-center" : "flex-col")}>
+            <div className="flex items-start gap-3" title={sideColumn ? BOT_FILL_HELP : undefined}>
+              <Checkbox
+                id="find-game-bot-fill"
+                checked={botFill && canBotFill}
+                disabled={disabled || !canBotFill}
+                onCheckedChange={(checked) => setBotFill(checked === true)}
+                className="mt-0.5"
+              />
+              <Label htmlFor="find-game-bot-fill" className="space-y-1 font-normal">
+                <span className="block text-ui-label font-medium">
+                  Fill empty seats with Manabot
+                </span>
+                {!sideColumn && (
+                  <span className="block text-ui-meta text-muted-foreground">{BOT_FILL_HELP}</span>
+                )}
+              </Label>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                disabled={disabled || podSizes.length === 0 || selected.length === 0 || tooMany}
+                onClick={() => void find()}
+              >
+                <Search /> Find game
+              </Button>
+            </div>
           </div>
         </div>
       </DialogContent>

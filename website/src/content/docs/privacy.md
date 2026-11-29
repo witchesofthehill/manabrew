@@ -49,6 +49,20 @@ communities send new players.
 A self-hosted relay records none of this. Game recording is off unless the
 operator turns it on.
 
+A relay also gives a room directory to anyone who asks, without signing in. For
+a Manabrew table that has no password, the directory shows the room name, the
+format, the seat counts and whether the game has started. It never shows a
+player's address.
+
+The Forge desktop and mobile apps can list their own games in the same
+directory. When a Forge host chooses to do that, the relay keeps the host's
+player name, the address and port they entered, the format, the seat counts,
+the Forge version and the description, and gives them to anyone who asks for
+the list. It also keeps the address the listing was sent from, to limit how
+many listings one address can hold. These listings stay in memory only and are
+removed when the host stops hosting, or five minutes after the last update.
+Manabrew does not show Forge games.
+
 ## Accounts
 
 Accounts are optional. You never need one to play, build local decks, or join

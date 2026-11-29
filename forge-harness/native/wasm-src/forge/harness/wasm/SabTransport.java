@@ -13,7 +13,9 @@ import org.graalvm.webimage.api.JS;
  * against the Rust engine drives Forge without changes.
  *
  * Layout: slot 0 signal, slot 1 payload length, bytes from offset 8.
- * Signals: 0 idle, 1 prompt ready, 2 response ready, 3 prompt acknowledged.
+ * Signals: 0 idle, 1 prompt ready, 2 response ready, 3 prompt acknowledged,
+ * 4 one part of a message larger than the buffer, more follow (seat.js
+ * SIGNAL_PROMPT_PART; the Rust transport never writes it).
  *
  * Atomics.wait parks the whole wasm stack, which is legal here because this
  * only ever runs on a worker.
@@ -54,19 +56,22 @@ public final class SabTransport implements InteractiveBridge {
     @JS.Coerce
     @JS("const s = globalThis.__mbSeats[globalThis.__mbSeatOf(seat)];"
         + "const sig = s.sig, data = s.data;"
-        + "for (;;) {"
-        + "  const cur = Atomics.load(sig, 0);"
-        + "  if (cur === 0 || cur === 2 || cur === 3) break;"
-        + "  Atomics.wait(sig, 0, cur);"
-        + "}"
         + "const bytes = new TextEncoder().encode(json);"
-        + "if (bytes.length > data.length) return false;"
-        + "data.set(bytes, 0);"
-        + "Atomics.store(sig, 1, bytes.length);"
-        + "Atomics.store(sig, 0, 1);"
-        + "Atomics.notify(sig, 0);"
-        + "return true;")
-    static native boolean send(int seat, String json);
+        + "let sent = 0;"
+        + "do {"
+        + "  for (;;) {"
+        + "    const cur = Atomics.load(sig, 0);"
+        + "    if (cur === 0 || cur === 2 || cur === 3) break;"
+        + "    Atomics.wait(sig, 0, cur);"
+        + "  }"
+        + "  const part = bytes.subarray(sent, sent + data.length);"
+        + "  data.set(part, 0);"
+        + "  sent += part.length;"
+        + "  Atomics.store(sig, 1, part.length);"
+        + "  Atomics.store(sig, 0, sent < bytes.length ? 4 : 1);"
+        + "  Atomics.notify(sig, 0);"
+        + "} while (sent < bytes.length);")
+    static native void send(int seat, String json);
 
     @JS.Coerce
     @JS("const s = globalThis.__mbSeats[globalThis.__mbSeatOf(seat)];"
@@ -490,10 +495,6 @@ public final class SabTransport implements InteractiveBridge {
 
     private static void sendTagged(
             final int seat, final String kind, final String field, final String body) {
-        final String framed = "{\"kind\":\"" + kind + "\",\"" + field + "\":" + body + "}";
-        if (!send(seat, framed)) {
-            System.err.println("[wasm] " + kind + " payload is " + (framed.length() / 1024)
-                    + " KiB and does not fit the shared buffer, dropping it");
-        }
+        send(seat, "{\"kind\":\"" + kind + "\",\"" + field + "\":" + body + "}");
     }
 }

@@ -1,8 +1,9 @@
 # Decision journal and rewind
 
 PvP and external Manabot games use `decisionJournal` and `journalRewind`.
-The Journal tab shows redacted consumed decisions from `gameView.checkpoints`.
-Browser Play vs AI and browser-hosted multiplayer use journal rewind by default
+The Journal tab shows redacted consumed decisions in journal games and snapshots
+in legacy games. Both come from `gameView.checkpoints`.
+Browser Play vs AI and browser-hosted tables use journal rewind by default
 with built-in Forge AI, including rematches. Their private engine start request
 sets `forgeAiPolicy: "deterministic-v1"` and disables legacy snapshot recording.
 Native and node-hosted launchers still use legacy snapshots with built-in Forge AI.
@@ -79,9 +80,9 @@ revisions and game over; they must never traverse live Forge zones. During repla
 UI views and checkpoint rows are deferred until the destination. Per-input
 verification and remembered-hand updates still run.
 
-Stack projections use stored descriptions for spells and abilities already on
-the stack. Reformatting an ability such as Fanatical Offering can allocate a
-token prototype, advancing Forge's card ID counter during live view publication.
+Snapshot stack entries read descriptions cached on `SpellAbilityStackInstance`.
+Calling `SpellAbility.getStackDescription()` for Fanatical Offering can allocate
+a token prototype and advance Forge's card ID counter during live publication.
 Replay defers those publications, so the next real token would get a different ID.
 
 ## Delivery API
@@ -143,6 +144,10 @@ combat and targeting after the rewind target, then compares continued play after
 the supervisor promotes the candidate.
 It also rewinds a solo Jund Wildfire game to the resolution of Fanatical
 Offering and checks that the Map token retains its original ID.
+
+Web Image forwards Java stderr as `forge:log` at error level. The rewind test
+allows only the known nonfatal ID-reset and future-edition notices; other error
+logs and worker failures remain fatal.
 
 Qualify each runtime before enabling its launcher. A macOS native build uses
 Serial GC and does not qualify the Linux hosted build, which uses G1.

@@ -212,9 +212,7 @@ export function TableRoomHeader({
           </div>
         )}
       </dl>
-      <div className="basis-full">
-        <TableMatchmakingSettings room={room} isController={isController} />
-      </div>
+      <TableMatchmakingSettings room={room} />
     </header>
   );
 }

@@ -11,6 +11,8 @@ import forge.harness.common.HarnessPlayPlumbing;
 import forge.harness.common.ParityOrder;
 import forge.harness.common.SnapshotExtractor;
 import forge.harness.protocol.SelectionOption;
+import forge.harness.protocol.TargetKind;
+import forge.harness.protocol.TargetRef;
 
 import com.google.common.collect.ListMultimap;
 import com.google.common.collect.Lists;
@@ -59,6 +61,7 @@ import forge.item.PaperCard;
 import forge.util.Aggregates;
 import forge.util.ITriggerEvent;
 import forge.util.Lang;
+import forge.util.Localizer;
 import forge.util.MessageUtil;
 import forge.util.collect.FCollectionView;
 import org.apache.commons.lang3.tuple.ImmutablePair;
@@ -1123,11 +1126,38 @@ public final class ManaBrewInteractiveController extends PlayerController implem
         if (spells == null || spells.isEmpty() || num <= 0) {
             return new ArrayList<>();
         }
-        final List<String> labels = new ArrayList<>();
+        final List<SelectionOption> options = new ArrayList<>();
         for (final SpellAbility spell : spells) {
-            labels.add(spell == null ? "Ability" : spell.toString());
+            final String label = spell == null ? null : spell.toUnsuppressedString();
+            options.add(new SelectionOption(label == null || label.isBlank() ? "Ability" : label, 1, false));
         }
-        final List<Integer> chosen = session.awaitModeChoice(me(), labels, num, num, sourceName(sa));
+        String description = title != null && !title.isBlank() ? sourceNamePrompt(title, sa) : null;
+        if (sa != null && sa.getHostCard() != null && sa.hasParam("ShowCurrentCard")) {
+            final CardCollection currentCards =
+                    AbilityUtils.getDefinedCards(sa.getHostCard(), sa.getParam("ShowCurrentCard"), sa);
+            if (!currentCards.isEmpty()) {
+                final String promptCurrent =
+                        Localizer.getInstance().getMessage("lblCurrentCard") + ": " + currentCards.get(0);
+                description = description == null ? promptCurrent : description + "\n" + promptCurrent;
+            }
+        }
+        final List<TargetRef> targets = new ArrayList<>();
+        final Object affected = params != null ? params.get("Affected") : null;
+        if (affected instanceof Player) {
+            targets.add(new TargetRef(
+                    TargetKind.PLAYER,
+                    "player-" + SnapshotExtractor.playerIndex(getGame(), (Player) affected),
+                    null,
+                    null));
+        } else if (affected instanceof Card) {
+            targets.add(new TargetRef(
+                    TargetKind.CARD,
+                    SnapshotExtractor.javaCardId((Card) affected),
+                    null,
+                    null));
+        }
+        final List<Integer> chosen =
+                session.awaitModeChoice(me(), options, num, num, sourceName(sa), description, sourceCardId(sa), targets);
         final List<SpellAbility> selected = new ArrayList<>();
         for (final Integer index : chosen) {
             if (index != null && index >= 0 && index < spells.size()) {

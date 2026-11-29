@@ -1366,6 +1366,19 @@ public final class ManaBrewInteractiveSession {
             final String description,
             final String sourceCardId
     ) {
+        return awaitModeChoice(playerId, options, min, max, sourceName, description, sourceCardId, null);
+    }
+
+    List<Integer> awaitModeChoice(
+            final int playerId,
+            final List<SelectionOption> options,
+            final int min,
+            final int max,
+            final String sourceName,
+            final String description,
+            final String sourceCardId,
+            final List<TargetRef> targets
+    ) {
         requireAttached();
         if (options.isEmpty() && min > 0) {
             throw new IllegalArgumentException("unsatisfiable mode prompt: min " + min + " with no options");
@@ -1375,8 +1388,9 @@ public final class ManaBrewInteractiveSession {
         final int clampedMin = anyRepeatable ? min : Math.min(min, totalWeight);
         final int clampedMax = anyRepeatable ? max : Math.min(max, totalWeight);
         final String title = sourceName != null ? sourceName : "Choose";
+        final List<TargetRef> resolvedTargets = targets != null ? targets : java.util.List.of();
         final PromptPresentation presentation =
-                new PromptPresentation(title, description, null, java.util.List.of());
+                new PromptPresentation(title, description, null, resolvedTargets);
         publishAgentPrompt("player-" + playerId, sourceCardId,
                 new ChooseFromSelectionInput(presentation, options, clampedMin, clampedMax));
         while (!closed && !game.isGameOver()) {

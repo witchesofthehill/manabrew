@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
 } from "react";
 import { ChevronLeft, ChevronRight, GripVertical, Image as ImageIcon } from "lucide-react";
 
@@ -33,6 +34,8 @@ export interface CardPreviewRailProps {
   minWidth?: number;
   maxWidth?: number;
   className?: string;
+  expandedRef?: Ref<HTMLElement>;
+  expandedInert?: boolean;
 }
 
 export function CardPreviewRail({
@@ -48,6 +51,8 @@ export function CardPreviewRail({
   minWidth = DEFAULT_MIN_WIDTH,
   maxWidth = DEFAULT_MAX_WIDTH,
   className,
+  expandedRef,
+  expandedInert,
 }: CardPreviewRailProps) {
   const snapshot = useSyncExternalStore(preview.subscribe, preview.getSnapshot);
   const previewSize = usePreferencesStore((state) => state.inGameCardPreviewSize);
@@ -109,7 +114,7 @@ export function CardPreviewRail({
       <button
         type="button"
         className={cn(
-          "flex h-full w-8 touch:min-w-11 shrink-0 flex-col items-center border-l bg-muted/30 pt-2 text-muted-foreground transition-colors hover:bg-muted/50",
+          "flex h-full w-[var(--deck-editor-preview-tab-width,2rem)] touch:min-w-[var(--deck-editor-preview-tab-width,2.75rem)] shrink-0 flex-col items-center border-l bg-muted/30 pt-2 text-muted-foreground transition-colors hover:bg-muted/50",
           className,
         )}
         onClick={() => setCollapsed(false)}
@@ -130,6 +135,8 @@ export function CardPreviewRail({
 
   return (
     <aside
+      ref={expandedRef}
+      inert={expandedInert}
       className={cn("relative flex h-full shrink-0 border-l bg-muted/20", className)}
       style={{ width }}
       aria-label={title}

@@ -4,8 +4,6 @@ import {
   useContext,
   useState,
   useCallback,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useMemo,
 } from "react";
@@ -1728,6 +1726,10 @@ export interface DeckListViewProps {
   locale?: ScryfallLanguage;
   onOpenSideboardPlans?: () => void;
 }
+
+const LIST_COLUMNS_CLASS =
+  "gap-4 [column-count:var(--deck-list-column-limit,auto)] [column-width:17rem]";
+
 export function DeckListView({
   viewMode,
   cardSize,
@@ -1870,37 +1872,8 @@ export function DeckListView({
     },
     [onLeave],
   );
-  const COLUMN_MIN_PX = 18 * 16;
-  const COLUMNS_PADDING_PX = 24;
   const GAP = 20;
   const STACK_COLUMN_EXTRA_PX = 8;
-  const [containerWidth, setContainerWidth] = useState(0);
-  const measureContainer = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const w = el.clientWidth;
-    setContainerWidth((prev) => (prev === w ? prev : w));
-  }, []);
-  useLayoutEffect(() => {
-    measureContainer();
-  }, [cardSize, measureContainer, viewMode]);
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(measureContainer);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [measureContainer]);
-  const listColumnCount = Math.max(
-    1,
-    Math.floor((containerWidth - COLUMNS_PADDING_PX) / COLUMN_MIN_PX),
-  );
-  const stackColumnCount = Math.max(
-    1,
-    Math.floor(
-      (containerWidth - COLUMNS_PADDING_PX + GAP) / (cardWidth + STACK_COLUMN_EXTRA_PX + GAP),
-    ),
-  );
   const handleMarqueeComplete = useCallback(
     (
       rect: {
@@ -2401,7 +2374,7 @@ export function DeckListView({
             <div
               className="grid items-start"
               style={{
-                gridTemplateColumns: `repeat(${stackColumnCount}, minmax(${cardWidth + STACK_COLUMN_EXTRA_PX}px, 1fr))`,
+                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${cardWidth + STACK_COLUMN_EXTRA_PX}px), 1fr))`,
                 gap: GAP,
               }}
             >
@@ -2463,10 +2436,7 @@ export function DeckListView({
 
           {viewMode === "list" ? (
             <>
-              <div
-                className="w-full gap-4"
-                style={{ columnCount: listColumnCount, columnGap: "1rem" }}
-              >
+              <div data-deck-list-columns="" className={LIST_COLUMNS_CLASS}>
                 {commandZone}
                 {mainSections.map((s) => (
                   <div key={s.id} className="break-inside-avoid">
@@ -2493,7 +2463,7 @@ export function DeckListView({
               {customTags && customTags.length > 0 && allMainCards && (
                 <>
                   <div className="border-t border-border/30 my-3" />
-                  <div style={{ columnCount: listColumnCount, columnGap: "1rem" }}>
+                  <div className={LIST_COLUMNS_CLASS}>
                     {customTags.map((tag) => {
                       const tagGroups = getTaggedGroups(tag, allMainCards, cardTags);
                       return (

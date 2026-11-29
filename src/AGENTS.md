@@ -376,6 +376,8 @@ Multiplayer ownership, targeted snapshots and retained paired rooms are document
 
 The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. View options owns saved views and secondary settings; the three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.
 
+On wide screens, animate the dock slots' widths so the pane border and deck layout share one moving edge. Keep the pane contents laid out at full width inside the clipped slot. Cap List columns at the narrower layout during motion; do not measure or update React state on animation frames. Compact Browse cards still replaces the deck rather than squeezing it.
+
 Edit as text in the three-dot menu replaces the command zone, main deck, sideboard, and maybeboard as one undoable edit. Empty sections are intentional. The editable export includes them; ordinary exports do not. Resolve every new entry before changing the deck. Reuse exact printing and finish matches in their old zone before taking copies from another zone so unchanged occurrences keep their IDs and appearance. Leave supplementary zones out of the replacement.
 
 ## Deck analysis — combos & bracket

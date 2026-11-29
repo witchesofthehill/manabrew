@@ -6,10 +6,13 @@ import {
   revertDeckToLastSaved,
 } from "@/components/editor/deckBuilder.unsavedChanges";
 import { CardSearch } from "@/components/editor/CardSearch";
+import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { useTopBarOverride } from "@/components/layout/TopBarOverride";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { DECK_EDITOR_DOCK_QUERY, REDUCED_MOTION_QUERY } from "@/lib/responsive";
 import {
   DndContext,
   DragOverlay,
@@ -24,7 +27,7 @@ import type { CollisionDetection, DragEndEvent, DragStartEvent } from "@dnd-kit/
 import { useDeckStore } from "@/stores/useDeckStore";
 import { isFeatureEnabled } from "@/featureFlags";
 import { DROP_ZONE, DEFAULT_DECK_NAME, ROUTES } from "@/lib/constants";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DeckCard, DeckFormat } from "@/protocol/deck";
 import type { Deck as DeckType } from "@/protocol/deck";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
@@ -189,6 +192,7 @@ export default function DeckEditor() {
     replacement?: DeckCard;
   } | null>(null);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
+  const restoreSearchFocus = useRef(false);
   const activeBrowser = cardBrowser?.session === editorSessionId ? cardBrowser : null;
   const showSearch = !isReadOnly && (activeBrowser?.open ?? false);
   const [importDialogOpen, setImportDialogOpen] = useState(() =>
@@ -243,6 +247,76 @@ export default function DeckEditor() {
       : "list";
   });
   const view = isReadOnly ? "editor" : stateView;
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const docked = useMediaQuery(DECK_EDITOR_DOCK_QUERY);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const {
+    ref: searchRef,
+    dockRef: searchDockRef,
+    visible: searchPresent,
+  } = useDeckEditorPane(view === "editor" && showSearch, reducedMotion, docked);
+  const {
+    ref: previewRef,
+    dockRef: previewDockRef,
+    visible: previewPresent,
+    closing: previewClosing,
+  } = useDeckEditorPane(
+    view === "editor" && !previewCollapsed,
+    reducedMotion,
+    docked,
+    "var(--deck-editor-preview-tab-width)",
+  );
+  const searchVisible = searchPresent && activeBrowser !== null && !isReadOnly;
+  useLayoutEffect(() => {
+    if (searchVisible || !restoreSearchFocus.current) return;
+    restoreSearchFocus.current = false;
+    searchTriggerRef.current?.focus({ preventScroll: true });
+  }, [searchVisible]);
+  useLayoutEffect(() => {
+    if (!docked || reducedMotion) return;
+    const workspace = workspaceRef.current;
+    const list = workspace?.querySelector<HTMLElement>("[data-deck-list-columns]");
+    if (!workspace || !list) return;
+
+    const searchDock = searchDockRef.current;
+    const previewDock = previewDockRef.current;
+    const animations = [
+      ...(searchDock?.getAnimations() ?? []),
+      ...(previewDock?.getAnimations() ?? []),
+    ];
+    if (animations.length === 0) return;
+
+    const reservedWidth =
+      Math.max(0, (searchRef.current?.offsetWidth ?? 0) - (searchDock?.offsetWidth ?? 0)) +
+      Math.max(0, (previewRef.current?.offsetWidth ?? 0) - (previewDock?.offsetWidth ?? 0));
+    const style = getComputedStyle(list);
+    const gap = Number.parseFloat(style.columnGap);
+    const columnWidth = Number.parseFloat(style.columnWidth);
+    const limit = Math.max(
+      1,
+      Math.floor((list.clientWidth - reservedWidth + gap) / (columnWidth + gap)),
+    );
+    const property = "--deck-list-column-limit";
+    workspace.style.setProperty(property, String(limit));
+    let listening = true;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (listening) workspace.style.removeProperty(property);
+    });
+    return () => {
+      listening = false;
+      workspace.style.removeProperty(property);
+    };
+  }, [
+    docked,
+    previewCollapsed,
+    previewDockRef,
+    previewRef,
+    reducedMotion,
+    searchDockRef,
+    searchRef,
+    showSearch,
+    view,
+  ]);
   const setView = setStateView;
   const [showBackConfirm, setShowBackConfirm] = useState(false);
   const [deletingAccountDeck, setDeletingAccountDeck] = useState<SavedDeck | null>(null);
@@ -486,6 +560,7 @@ export default function DeckEditor() {
   });
   function openCardSearch() {
     if (view !== "editor" || isReadOnly) return false;
+    restoreSearchFocus.current = false;
     setCardBrowser((previous) => ({
       session: editorSessionId,
       open: true,
@@ -493,6 +568,7 @@ export default function DeckEditor() {
     }));
   }
   function openCardReplacement(card: DeckCard) {
+    restoreSearchFocus.current = false;
     setCardBrowser((previous) => ({
       session: editorSessionId,
       open: true,
@@ -501,10 +577,8 @@ export default function DeckEditor() {
     }));
   }
   function closeCardSearch() {
-    setCardBrowser((browser) =>
-      browser ? { ...browser, open: false, replacement: undefined } : null,
-    );
-    requestAnimationFrame(() => searchTriggerRef.current?.focus({ preventScroll: true }));
+    restoreSearchFocus.current = true;
+    setCardBrowser((browser) => (browser ? { ...browser, open: false } : null));
   }
   useKeybindings({
     "card-search-focus": openCardSearch,
@@ -1022,8 +1096,16 @@ export default function DeckEditor() {
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDraggedCards([])}
       >
-        <div className="flex h-full min-h-0 w-full min-w-0 overflow-hidden">
-          <div className={cn("min-h-0 min-w-0 flex-1", showSearch && "hidden xl:block")}>
+        <div
+          ref={workspaceRef}
+          className="@container grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem] xl:grid-cols-[minmax(0,1fr)_auto_auto]"
+        >
+          <div
+            className={cn(
+              "col-start-1 row-start-1 min-h-0 min-w-0",
+              searchVisible && "hidden xl:block",
+            )}
+          >
             <DeckBuilder
               key={editorSessionId}
               onSelectionChange={(selectedCards) => {
@@ -1061,30 +1143,43 @@ export default function DeckEditor() {
             />
           </div>
           {activeBrowser && !isReadOnly && (
-            <aside
-              aria-label="Browse cards"
+            <div
+              ref={searchDockRef}
               className={cn(
-                "min-h-0 min-w-0 flex-1 overflow-hidden xl:w-[35%] xl:max-w-xl xl:flex-none xl:border-l",
-                !showSearch && "hidden",
+                "col-start-1 row-start-1 min-h-0 min-w-0 xl:col-start-2 xl:w-max xl:overflow-clip",
+                !searchVisible && "hidden",
               )}
             >
-              <CardSearch
-                key={editorSessionId}
-                onClose={closeCardSearch}
-                previewController={previewController}
-                focusSignal={activeBrowser.focusSignal}
-                replacement={activeBrowser.replacement}
-                onCancelReplacement={openCardSearch}
-              />
-            </aside>
+              <aside
+                ref={searchRef}
+                inert={!showSearch}
+                aria-label="Browse cards"
+                className="h-full min-h-0 w-full min-w-0 overflow-hidden xl:w-[min(35cqw,36rem)] xl:border-l"
+              >
+                <CardSearch
+                  key={editorSessionId}
+                  onClose={closeCardSearch}
+                  previewController={previewController}
+                  focusSignal={activeBrowser.focusSignal}
+                  replacement={activeBrowser.replacement}
+                  onCancelReplacement={openCardSearch}
+                />
+              </aside>
+            </div>
           )}
-          <CardPreviewRail
-            className="max-lg:hidden"
-            preview={previewController}
-            collapsed={previewCollapsed}
-            onCollapsedChange={setPreviewCollapsedValue}
-            renderDetails={(card) => <PreviewCardInfo card={card} />}
-          />
+          <div
+            ref={previewDockRef}
+            className="col-start-2 row-start-1 min-h-0 min-w-0 max-lg:hidden xl:col-start-3 xl:w-max xl:overflow-clip"
+          >
+            <CardPreviewRail
+              expandedRef={previewRef}
+              expandedInert={previewClosing}
+              preview={previewController}
+              collapsed={!previewPresent}
+              onCollapsedChange={setPreviewCollapsedValue}
+              renderDetails={(card) => <PreviewCardInfo card={card} />}
+            />
+          </div>
         </div>
 
         {draggedCards.length > 0 && (

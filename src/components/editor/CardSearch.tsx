@@ -966,7 +966,7 @@ export function CardSearch({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cancelReplacementRef = useRef<HTMLButtonElement>(null);
   const focusSearchInput = () => {
-    searchInputRef.current?.focus();
+    searchInputRef.current?.focus({ preventScroll: !standalone });
     searchInputRef.current?.select();
   };
   // On the standalone search page CardSearch owns the `/` shortcut. As the
@@ -974,7 +974,7 @@ export function CardSearch({
   // and drives focus through `focusSignal`.
   useKeybindings(standalone ? { "card-search-focus": focusSearchInput } : {});
   useEffect(() => {
-    if (replacement) cancelReplacementRef.current?.focus();
+    if (replacement) cancelReplacementRef.current?.focus({ preventScroll: true });
     else if (focusSignal) focusSearchInput();
   }, [focusSignal, replacement]);
   const suggestedQuery = replacement ? replacementSearchQuery(replacement, replacementFormat) : "";

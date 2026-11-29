@@ -5,6 +5,7 @@
 ### Features
 
 - **Deck editor:** **Add cards** opens Browse cards and changes to **Close search** with an ×. The panel sits to the left of the Preview rail and takes up 35% of the editor on wide screens, up to 36 rem. On wide panes, the filter toolbar also holds List, Grid, Stacks, Group, Sort, and other view controls.
+- **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. List mode holds its column count during the slide.
 - **Deck editor:** Edit as text in the three-dot menu shows empty sections, preserves signature spell assignments and requested sets, and applies the reviewed change as one undoable edit. Unresolved cards or printings block replacement.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
 - **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Bracket and Combos follow Mana and collapse independently; Collection is last.

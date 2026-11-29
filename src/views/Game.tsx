@@ -2458,6 +2458,9 @@ export default function Game({ exitTo }: GameProps = {}) {
     currentPrompt: activePrompt,
     localPlayerId: me.id,
     gameView,
+    playerAvatars: Object.fromEntries(
+      gameView.players.map((player) => [player.id, seatAvatarUrl(player)]),
+    ),
     turnColor: playerColorMap.get(gameView.activePlayerId) ?? themeColors.playerColors.self,
     turnHandoff:
       activeFlash?.kind === "turn" && turnHandoffPlayer

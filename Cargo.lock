@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew"
-version = "3.97.1"
+version = "3.97.2"
 dependencies = [
  "flate2",
  "forge-carddb",
@@ -7101,7 +7101,7 @@ dependencies = [
 
 [[package]]
 name = "self-hosted-node"
-version = "0.55.1"
+version = "0.55.2"
 dependencies = [
  "forge-carddb",
  "forge-foundation",

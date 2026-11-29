@@ -4,7 +4,7 @@ import { useKeybindings } from "@/hooks/useKeybindings";
 import { Input } from "@/components/ui/input";
 import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { ManaSymbols } from "@/components/game/ManaSymbols";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { CardBrowsePanel } from "@/components/deck/CardBrowsePanel";
 import {
   Loader2,
   LayoutGrid,
@@ -976,13 +976,8 @@ export function CardSearch({
     }
   }, [detailIndex, rawCards.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
   return (
-    <div className="flex flex-col h-full w-full">
-      <div
-        className={cn(
-          "max-h-[60%] shrink-0 space-y-3 overflow-y-auto border-b py-3",
-          standalone ? "px-4 sm:px-6 lg:px-8" : "px-3",
-        )}
-      >
+    <CardBrowsePanel>
+      <CardBrowsePanel.Toolbar standalone={standalone}>
         {standalone && (
           <SetStudyToolbar
             setCode={advanced.set}
@@ -1423,65 +1418,46 @@ export function CardSearch({
             </FilterRow>
           </div>
         )}
-      </div>
+      </CardBrowsePanel.Toolbar>
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className={cn("py-3", standalone ? "px-4 sm:px-6 lg:px-8" : "px-3")}>
-          {data && (
-            <p className="mb-3 text-ui-meta text-muted-foreground">
-              {rawCards.length} of {data.pages[0].total_cards} cards
-            </p>
-          )}
-          {status === "pending" && effectiveQuery && (
-            <div className="flex justify-center p-8">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
-          )}
-          {status === "error" && (
-            <div className="text-center p-8 text-destructive">
-              Error fetching cards. Please try again.
-            </div>
-          )}
-          {!effectiveQuery && (
-            <p className="text-center text-ui-body text-muted-foreground py-12">
-              {standalone
-                ? "Choose a set to start studying, or search for any card."
-                : "Enter a card name or select filters to search."}
-            </p>
-          )}
-          {status === "success" && effectiveQuery && rawCards.length === 0 && (
-            <p className="py-12 text-center text-ui-body text-muted-foreground">
-              No cards match these filters. Try another color or reset your filters.
-            </p>
-          )}
+      <CardBrowsePanel.Body standalone={standalone}>
+        {data && (
+          <p className="mb-3 text-ui-meta text-muted-foreground">
+            {rawCards.length} of {data.pages[0].total_cards} cards
+          </p>
+        )}
+        {status === "pending" && effectiveQuery && (
+          <div className="flex justify-center p-8">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {status === "error" && (
+          <div className="text-center p-8 text-destructive">
+            Error fetching cards. Please try again.
+          </div>
+        )}
+        {!effectiveQuery && (
+          <p className="text-center text-ui-body text-muted-foreground py-12">
+            {standalone
+              ? "Choose a set to start studying, or search for any card."
+              : "Enter a card name or select filters to search."}
+          </p>
+        )}
+        {status === "success" && effectiveQuery && rawCards.length === 0 && (
+          <p className="py-12 text-center text-ui-body text-muted-foreground">
+            No cards match these filters. Try another color or reset your filters.
+          </p>
+        )}
 
-          {viewMode === "grid" ? (
-            <div className="flex flex-wrap justify-center gap-3 pb-4 sm:justify-start">
-              {allCards.map((card, i) => (
-                <div
-                  key={card.identity.id}
-                  className="max-w-full shrink-0"
-                  style={{ width: standalone ? CARD_WIDTH_MAP[cardSize] : 110 }}
-                >
-                  <DraggableCardGrid
-                    card={card}
-                    displayName={searchResults[i].displayName}
-                    onMoreInfo={() => setDetailCard(rawCards[i])}
-                    onAdd={standalone ? undefined : () => addCard(card)}
-                    standalone={standalone}
-                    onHover={(c, e) =>
-                      preview.handleMouseEnter(deckCardToPreviewDto(c), e, { useDelay: true })
-                    }
-                    onLeave={preview.handleMouseLeave}
-                  />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="pb-4">
-              {allCards.map((card, i) => (
-                <DraggableCardRow
-                  key={card.identity.id}
+        {viewMode === "grid" ? (
+          <div className="flex flex-wrap justify-center gap-3 pb-4 sm:justify-start">
+            {allCards.map((card, i) => (
+              <div
+                key={card.identity.id}
+                className="max-w-full shrink-0"
+                style={{ width: standalone ? CARD_WIDTH_MAP[cardSize] : 110 }}
+              >
+                <DraggableCardGrid
                   card={card}
                   displayName={searchResults[i].displayName}
                   onMoreInfo={() => setDetailCard(rawCards[i])}
@@ -1492,17 +1468,32 @@ export function CardSearch({
                   }
                   onLeave={preview.handleMouseLeave}
                 />
-              ))}
-            </div>
-          )}
-
-          <div ref={observerTarget} className="h-10 flex justify-center items-center">
-            {isFetchingNextPage && (
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            )}
+              </div>
+            ))}
           </div>
+        ) : (
+          <div className="pb-4">
+            {allCards.map((card, i) => (
+              <DraggableCardRow
+                key={card.identity.id}
+                card={card}
+                displayName={searchResults[i].displayName}
+                onMoreInfo={() => setDetailCard(rawCards[i])}
+                onAdd={standalone ? undefined : () => addCard(card)}
+                standalone={standalone}
+                onHover={(c, e) =>
+                  preview.handleMouseEnter(deckCardToPreviewDto(c), e, { useDelay: true })
+                }
+                onLeave={preview.handleMouseLeave}
+              />
+            ))}
+          </div>
+        )}
+
+        <div ref={observerTarget} className="h-10 flex justify-center items-center">
+          {isFetchingNextPage && <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />}
         </div>
-      </ScrollArea>
+      </CardBrowsePanel.Body>
 
       {detailCard && (
         <CardDetailModal
@@ -1527,6 +1518,6 @@ export function CardSearch({
       {!previewController && (
         <HoverCardPreview preview={preview} slot={previewSlot} pinned imageSize="normal" />
       )}
-    </div>
+    </CardBrowsePanel>
   );
 }

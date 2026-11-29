@@ -1,7 +1,8 @@
 import { ArrowLeft, Minus, Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { ScryfallImg } from "@/components/ScryfallImg";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CardPreview } from "@/components/game/CardPreview";
 import { Button } from "@/components/ui/button";
+import { deckCardToPreviewDto, scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { chooseImageUrisForCard } from "@/stores/useScryfallStore";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { ScannerEntry } from "./CollectionScannerCard";
@@ -24,13 +25,21 @@ export function CollectionScannerInspect({
   onBack: () => void;
 }) {
   const [changing, setChanging] = useState(false);
+  const [previewSlot, setPreviewSlot] = useState<HTMLDivElement | null>(null);
+  const [backPrintingId, setBackPrintingId] = useState<string>();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
   const row = entry !== "manual" && "card" in entry ? entry : undefined;
   const review = entry !== "manual" && "review" in entry ? entry.review : undefined;
   const lookingUp = !row || changing;
-  const images = row && !lookingUp && chooseImageUrisForCard(row.card, { frontOnly: true });
-  const src = images && (images.normal ?? images.small);
+  const printing = row?.card;
+  const preview = useMemo(
+    () =>
+      printing && chooseImageUrisForCard(printing, { frontOnly: true })
+        ? deckCardToPreviewDto(scryfallToDeckCard(printing))
+        : null,
+    [printing],
+  );
 
   return (
     <div className="grid min-w-0 gap-3">
@@ -70,7 +79,24 @@ export function CollectionScannerInspect({
         />
       ) : (
         <div className="flex flex-wrap items-start gap-3">
-          {src && <ScryfallImg src={src} alt={row.card.name} className="w-28 rounded-md" />}
+          {preview && (
+            <div ref={setPreviewSlot} className="aspect-[5/7] w-48 max-w-full shrink-0">
+              {previewSlot && (
+                <CardPreview
+                  card={preview}
+                  mouseX={0}
+                  mouseY={0}
+                  placement="pinned"
+                  slot={previewSlot}
+                  imageSize="normal"
+                  showBackFace={backPrintingId === preview.id}
+                  onFlip={() =>
+                    setBackPrintingId((id) => (id === preview.id ? undefined : preview.id))
+                  }
+                />
+              )}
+            </div>
+          )}
           <div className="grid min-w-32 flex-1 justify-items-start gap-3">
             <div>
               <p className="text-ui-label font-semibold">{row.card.set_name}</p>

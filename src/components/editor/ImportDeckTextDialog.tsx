@@ -1,8 +1,8 @@
-import { useCallback, useId, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, ClipboardPaste, Download } from "lucide-react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
+import { FormatDropdown } from "@/components/FormatDropdown";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +23,9 @@ import {
   type ParsedDeckEntry,
 } from "@/lib/deckImport";
 import type { DeckFormat } from "@/protocol/deck";
+import { DeckTextInput } from "./DeckTextInput";
+import type { DeckTextEditorHandle } from "./DeckTextEditor";
+
 interface ImportDeckTextDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -58,9 +61,10 @@ const GUIDE_STEPS = [
   `Click the ••• menu, then Export.`,
   `Choose "Copy Plain Text" and copy it to your clipboard.`,
 ];
-const IMPORT_FORMATS = GAME_FORMATS.filter(
-  (format) => format.id !== "oathbreaker" && !format.deckFormat,
-);
+const IMPORT_FORMATS = [
+  { id: "", name: "Auto-detect" },
+  ...GAME_FORMATS.filter((format) => format.id !== "oathbreaker" && !format.deckFormat),
+];
 export function ImportDeckTextDialog({
   open,
   onOpenChange,
@@ -68,8 +72,9 @@ export function ImportDeckTextDialog({
   mode = "create",
   initialText = "",
 }: ImportDeckTextDialogProps) {
-  const textId = useId();
-  const [text, setText] = useState(initialText);
+  const editor = useRef<DeckTextEditorHandle>(null);
+  const restoreEditorFocus = useRef(false);
+  const [text, setText] = useState(() => initialText.replace(/\r\n?/g, "\n"));
   const [source, setSource] = useState<"text" | "clipboard">("text");
   const [customName, setCustomName] = useState<string | null>(null);
   const [formatId, setFormatId] = useState<DeckFormat | "">("");
@@ -86,7 +91,7 @@ export function ImportDeckTextDialog({
     setReviewing(false);
     onOpenChange(false);
   }, [onOpenChange]);
-  const parsed = useMemo(() => parseDeckListTextReview(text), [text]);
+  const parsed = useMemo(() => parseDeckListTextReview(text, open), [open, text]);
   const { entries, unrecognizedLines } = parsed;
   const name = customName ?? suggestedDeckName(entries);
   const mainCount = entries.reduce(
@@ -117,17 +122,25 @@ export function ImportDeckTextDialog({
   );
   const addedCount = reviewRows.reduce((s, row) => (row.delta > 0 ? s + row.delta : s), 0);
   const removedCount = reviewRows.reduce((s, row) => (row.delta < 0 ? s - row.delta : s), 0);
+  const recordClipboard = useCallback(() => setSource("clipboard"), []);
+  useLayoutEffect(() => {
+    if (!open || reviewing || !restoreEditorFocus.current) return;
+    restoreEditorFocus.current = false;
+    editor.current?.focus();
+  }, [open, reviewing]);
+
   const pasteFromClipboard = useCallback(async () => {
     try {
       const clip = await navigator.clipboard.readText();
       if (clip.trim()) {
-        setText(clip);
-        setSource("clipboard");
+        setText(clip.replace(/\r\n?/g, "\n"));
+        recordClipboard();
+        editor.current?.focus();
       }
     } catch {
       toast.error(`Couldn't read the clipboard. Paste manually instead.`);
     }
-  }, []);
+  }, [recordClipboard]);
   const handleImportClick = useCallback(async () => {
     if (!valid || importing || (mode === "edit" && reviewRows.length === 0)) return;
     setImporting(true);
@@ -164,7 +177,7 @@ export function ImportDeckTextDialog({
     create: {
       title: `Import a deck`,
       busy: `Building "${name.trim() || DEFAULT_IMPORT_NAME}"…`,
-      hint: `Copy your deck as text from Moxfield, then paste it below.`,
+      hint: null,
       review: `Review import`,
       confirm: `Confirm import`,
     },
@@ -183,6 +196,7 @@ export function ImportDeckTextDialog({
       confirm: `Apply changes`,
     },
   }[mode];
+  const description = importing ? copy.busy : copy.hint;
   return (
     <Dialog
       open={open}
@@ -195,10 +209,18 @@ export function ImportDeckTextDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        className="grid-cols-[minmax(0,1fr)] max-w-2xl"
+        {...(!description && { "aria-describedby": undefined })}
+        onOpenAutoFocus={(event) => {
+          if (!editor.current) return;
+          event.preventDefault();
+          editor.current.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{copy.title}</DialogTitle>
-          <DialogDescription>{importing ? copy.busy : copy.hint}</DialogDescription>
+          {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
 
         {importing ? (
@@ -221,7 +243,11 @@ export function ImportDeckTextDialog({
                   variant="ghost"
                   size="sm"
                   className="touch:min-w-11 touch:min-h-11 gap-1"
-                  onClick={() => setReviewing(false)}
+                  autoFocus
+                  onClick={() => {
+                    restoreEditorFocus.current = true;
+                    setReviewing(false);
+                  }}
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Edit list
                 </Button>
@@ -324,26 +350,23 @@ export function ImportDeckTextDialog({
               </Button>
             </div>
           </>
-        ) : (
-          <>
+        ) : null}
+        {open && (
+          <div hidden={importing || reviewing} className="space-y-4">
             <div className="space-y-4">
               {mode === "create" && (
-                <ol className="space-y-1.5">
-                  {GUIDE_STEPS.map((label, i) => (
-                    <li key={label} className="flex items-start gap-2.5">
-                      <span className="flex min-h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-ui-meta font-semibold text-primary">
-                        {i + 1}
-                      </span>
-                      <span className="text-ui-body leading-relaxed text-muted-foreground">
-                        {label}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                <details className="text-ui-meta text-muted-foreground">
+                  <summary className="cursor-pointer">How to export from Moxfield</summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-5">
+                    {GUIDE_STEPS.map((label) => (
+                      <li key={label}>{label}</li>
+                    ))}
+                  </ol>
+                </details>
               )}
 
               {mode === "create" && (
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_12rem]">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
                   <div className="space-y-1.5">
                     <label className="touch:min-h-11 text-ui-label font-medium">Deck name</label>
                     <Input
@@ -353,98 +376,46 @@ export function ImportDeckTextDialog({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="import-deck-format"
-                      className="touch:min-h-11 text-ui-label font-medium"
-                    >
-                      Format
-                    </label>
-                    <AppSelect
-                      id="import-deck-format"
+                    <span className="block text-ui-label font-medium">Format</span>
+                    <FormatDropdown
                       value={formatId}
-                      onValueChange={(value) =>
-                        setFormatId(
-                          (IMPORT_FORMATS.find((format) => format.id === value)?.id as
-                            | DeckFormat
-                            | undefined) ?? "",
-                        )
-                      }
-                      className="touch:min-h-11 min-h-9 w-full cursor-pointer rounded-md border bg-background px-2 text-ui-label"
-                    >
-                      <AppSelectOption value="">Auto-detect</AppSelectOption>
-                      {IMPORT_FORMATS.map((format) => (
-                        <AppSelectOption key={format.id} value={format.id}>
-                          {format.name}
-                        </AppSelectOption>
-                      ))}
-                    </AppSelect>
+                      formats={IMPORT_FORMATS}
+                      onValueChange={(value) => setFormatId(value as DeckFormat | "")}
+                      triggerClassName="min-h-9 w-full justify-start [&>svg:last-child]:ml-auto"
+                      triggerLabel="Format"
+                    />
                   </div>
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label htmlFor={textId} className="touch:min-h-11 text-ui-label font-medium">
-                    Deck list
-                  </label>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="touch:min-w-11 touch:min-h-11 min-h-6 gap-1 px-2 text-ui-label"
-                    onClick={pasteFromClipboard}
-                  >
-                    <ClipboardPaste className="h-3 w-3" /> Paste
-                  </Button>
-                </div>
-                <textarea
-                  id={textId}
-                  autoFocus
-                  value={text}
-                  onPaste={() => setSource("clipboard")}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    setReviewing(false);
-                  }}
-                  placeholder={"4 Lightning Bolt\n2 Counterspell\n…"}
-                  className={cn(
-                    "touch:min-h-11 flex min-h-[176px] w-full resize-none rounded-md border bg-transparent px-3 py-2 font-mono text-ui-input shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                    mode === "edit" && "min-h-[40dvh]",
-                    valid ? "border-legality-legal/60" : "border-input",
-                  )}
-                />
-              </div>
+              <DeckTextInput
+                ref={editor}
+                text={text}
+                syntax={parsed.syntax}
+                issues={unrecognizedLines}
+                editing={mode === "edit"}
+                onChange={setText}
+                onNativePaste={recordClipboard}
+                onPaste={pasteFromClipboard}
+              />
 
               {valid ? (
-                <div
-                  key={mainCount + sideCount + maybeCount + commanderCount}
-                  className="flex items-center gap-2 rounded-md border border-legality-legal/40 bg-legality-legal/10 px-3 py-2 text-legality-legal"
-                >
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span className="text-ui-label font-medium">
-                    {mode === "edit" && entries.length === 0 ? `Empty list` : `Ready to review`}
-                  </span>
-                  <span className="text-ui-meta text-muted-foreground">
-                    {commanderCount > 0 ? `${commanderCount} commander · ` : ""}
-                    {mainCount} main
-                    {mode === "edit" || sideCount > 0 ? ` · ${sideCount} sideboard` : ""}
-                    {mode === "edit" || maybeCount > 0 ? ` · ${maybeCount} maybeboard` : ""}
-                    {" · "}
-                    {entries.length} entries
-                  </span>
-                </div>
-              ) : mode === "edit" && unrecognizedLines.length > 0 ? (
-                <div role="alert" className="space-y-1 text-ui-meta text-destructive">
-                  <p>
-                    Fix these lines before applying changes. Use a quantity followed by a card name.
-                  </p>
-                  <ul className="max-h-24 list-inside list-disc overflow-auto font-mono">
-                    {unrecognizedLines.map((line, index) => (
-                      <li key={`${index}-${line}`}>{line}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : dirty ? (
-                <p className="text-ui-meta text-destructive">No recognizable card entries yet</p>
+                <p className="text-ui-meta text-muted-foreground">
+                  {mode === "edit" && entries.length === 0 ? (
+                    "Empty list"
+                  ) : (
+                    <>
+                      {commanderCount > 0 ? `${commanderCount} command zone · ` : ""}
+                      {mainCount} main
+                      {mode === "edit" || sideCount > 0 ? ` · ${sideCount} sideboard` : ""}
+                      {mode === "edit" || maybeCount > 0 ? ` · ${maybeCount} maybeboard` : ""}
+                    </>
+                  )}
+                </p>
+              ) : dirty && unrecognizedLines.length === 0 ? (
+                <p className="text-ui-meta text-muted-foreground">
+                  No recognizable card entries yet
+                </p>
               ) : null}
               {mode === "add" && commanderCount > 0 && (
                 <p className="text-ui-body text-muted-foreground">
@@ -461,12 +432,12 @@ export function ImportDeckTextDialog({
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setReviewing(true)}
+                onClick={() => {
+                  editor.current?.rememberScroll();
+                  setReviewing(true);
+                }}
                 disabled={!valid}
-                className={cn(
-                  "touch:min-w-11 touch:min-h-11 gap-1 transition-all",
-                  valid && "ring-2 ring-primary/40",
-                )}
+                className="touch:min-w-11 touch:min-h-11 gap-1"
               >
                 <Download className="h-3.5 w-3.5" />
                 {copy.review}
@@ -475,7 +446,7 @@ export function ImportDeckTextDialog({
                   : ""}
               </Button>
             </div>
-          </>
+          </div>
         )}
       </DialogContent>
     </Dialog>

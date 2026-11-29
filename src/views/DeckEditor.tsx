@@ -12,7 +12,7 @@ import { useKeybindings } from "@/hooks/useKeybindings";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { DECK_EDITOR_DOCK_QUERY, REDUCED_MOTION_QUERY } from "@/lib/responsive";
+import { DECK_EDITOR_DOCK_QUERY, REDUCED_MOTION_QUERY, TOUCH_MOVE_SLOP_PX } from "@/lib/responsive";
 import {
   DndContext,
   DragOverlay,
@@ -77,6 +77,33 @@ const DRAG_TRAY_SIDE = "drag-tray-side";
 const DRAG_TRAY_MAYBE = "drag-tray-maybe";
 const DRAG_TRAY_TAG_PREFIX = "drag-tray-tag:";
 const DRAG_TRAY_NEW_TAG = "drag-tray-new-tag";
+const TOUCH_DRAG_HOLD_MS = 250;
+
+class DeckTouchSensor extends TouchSensor {
+  constructor(props: ConstructorParameters<typeof TouchSensor>[0]) {
+    const card = props.activeNode.node.current;
+    if (card?.getAttribute("aria-haspopup") !== "menu") {
+      super(props);
+      return;
+    }
+    const readyAt = performance.now() + TOUCH_DRAG_HOLD_MS;
+    super({
+      ...props,
+      options: {
+        ...props.options,
+        activationConstraint: {
+          distance: TOUCH_MOVE_SLOP_PX,
+          get tolerance() {
+            return performance.now() < readyAt || card.dataset.state === "open"
+              ? TOUCH_MOVE_SLOP_PX
+              : undefined;
+          },
+        },
+      },
+    });
+  }
+}
+
 const detectDeckCollision: CollisionDetection = (args) => {
   const collisions = pointerWithin(args);
   const command = collisions.find(({ id }) => id === DROP_ZONE.COMMAND);
@@ -330,7 +357,9 @@ export default function DeckEditor() {
   const blocker = useBlocker(hasUnsavedChanges && view === "editor" && !isReadOnly);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(DeckTouchSensor, {
+      activationConstraint: { delay: TOUCH_DRAG_HOLD_MS, tolerance: 8 },
+    }),
   );
   useEffect(() => {
     return () => {

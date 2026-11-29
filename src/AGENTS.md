@@ -376,9 +376,15 @@ Multiplayer ownership, targeted snapshots and retained paired rooms are document
 
 The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. View options owns saved views and secondary settings; the three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.
 
+Grid and Stacks card faces open their actions on right-click, stationary touch hold, or Shift+F10. Touch dragging requires movement beyond the long-press slop after the short hold; a stationary hold must never activate dnd-kit or consume an inspection tap before the menu opens. List rows retain inline actions and token thumbnails retain long-press preview.
+
 On wide screens, animate the dock slots' widths so the pane border and deck layout share one moving edge. Keep the pane contents laid out at full width inside the clipped slot. Cap List columns at the narrower layout during motion; do not measure or update React state on animation frames. Compact Browse cards still replaces the deck rather than squeezing it.
 
 Edit as text in the three-dot menu replaces the command zone, main deck, sideboard, and maybeboard as one undoable edit. Empty sections are intentional. The editable export includes them; ordinary exports do not. Resolve every new entry before changing the deck. Reuse exact printing and finish matches in their old zone before taking copies from another zone so unchanged occurrences keep their IDs and appearance. Leave supplementary zones out of the replacement.
+
+Import, Add from list, and Edit as text share `ImportDeckTextDialog`. `parseDeckListTextReview` owns syntax spans and line diagnostics; keep CodeMirror as a lazy editor adapter, not a second parser. Syntax diagnostics can block replacement but do not resolve card names or printings.
+
+The deck list accepts native paste in the loading textarea and in CodeMirror. Keep the Paste button's full-list replacement separate from keyboard paste, and keep the background deck's paste shortcut inactive while its deck text dialogs are open.
 
 ## Deck analysis — combos & bracket
 

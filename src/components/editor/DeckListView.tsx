@@ -6,6 +6,7 @@ import {
   useCallback,
   useRef,
   useMemo,
+  useEffect,
 } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useDeckSectionExpansionEffect, useDeckSectionOpen } from "./deckSectionExpansion";
@@ -55,6 +56,7 @@ import { CARD_WIDTH_MAP, DEFAULT_CARD_SIZE, getTaggedGroups } from "./deckBuilde
 import { CARD_RING } from "@/components/game/game.styles";
 import { DROP_ZONE } from "@/lib/constants";
 import { useMarquee } from "@/hooks/useMarqueeSelection";
+import { LongPressTimer } from "@/lib/longPress";
 import {
   CardThumbnail,
   CardHoverOverlay,
@@ -99,19 +101,16 @@ function LocalizedCardName({ card }: { card: DeckCard }) {
   const details = useLocalizedCardDetails(card);
   return <>{details?.name ?? card.identity.name}</>;
 }
+function dispatchCardContextMenu(target: HTMLElement | null, clientX: number, clientY: number) {
+  target?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX, clientY }));
+}
 function openCardContextMenu(event: React.MouseEvent<HTMLButtonElement>) {
   event.preventDefault();
   event.stopPropagation();
   const bounds = event.currentTarget.getBoundingClientRect();
   const clientX = event.clientX || bounds.left + bounds.width / 2;
   const clientY = event.clientY || bounds.top + bounds.height / 2;
-  event.currentTarget.parentElement?.dispatchEvent(
-    new MouseEvent("contextmenu", {
-      bubbles: true,
-      clientX,
-      clientY,
-    }),
-  );
+  dispatchCardContextMenu(event.currentTarget.parentElement, clientX, clientY);
 }
 export function CardMenuButton({
   className,
@@ -551,6 +550,9 @@ export function CardContextMenu({
   onToggleSelection,
 }: CardContextMenuProps) {
   const focusMoved = useRef(false);
+  const menuPress = useRef<LongPressTimer | null>(null);
+  const menuOpenedOnPress = useRef(false);
+  useEffect(() => () => menuPress.current?.cancel(), []);
   const showTagSubmenu = !!onApplyTag && ((customTags && customTags.length > 0) || !!onCreateTag);
   const commanderHandler = isCommander ? onRemoveCommander : onSetCommander;
   const showAll = count > 1;
@@ -560,7 +562,45 @@ export function CardContextMenu({
     (location !== "maybe" && (onMoveOneToMaybe || onMoveAllToMaybe));
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger
+        asChild
+        onPointerDown={(event) => {
+          menuOpenedOnPress.current = false;
+          const card = event.currentTarget;
+          if (
+            event.pointerType !== "touch" ||
+            !event.isPrimary ||
+            card.getAttribute("aria-haspopup") !== "menu" ||
+            (event.target instanceof Element && event.target.closest("button"))
+          )
+            return;
+          const { clientX, clientY } = event;
+          (menuPress.current ??= new LongPressTimer()).start(clientX, clientY, () => {
+            menuOpenedOnPress.current = true;
+            if (card.dataset.state !== "open") dispatchCardContextMenu(card, clientX, clientY);
+          });
+        }}
+        onPointerMove={(event) => {
+          if (event.isPrimary) menuPress.current?.move(event.clientX, event.clientY);
+        }}
+        onPointerUp={() => menuPress.current?.cancel()}
+        onPointerCancel={() => menuPress.current?.cancel()}
+        onClickCapture={(event) => {
+          if (!menuOpenedOnPress.current) return;
+          menuOpenedOnPress.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+          event.preventDefault();
+          const { left, top } = event.currentTarget.getBoundingClientRect();
+          dispatchCardContextMenu(event.currentTarget, left, top);
+        }}
+      >
+        {children}
+      </ContextMenuTrigger>
       <ContextMenuContent
         className="w-52"
         aria-label={`${card.identity.name} card actions`}
@@ -765,6 +805,8 @@ function DraggableStackCard({
       data-card-supported={unsupported ? "false" : undefined}
       data-card-ownership={ownership}
       aria-label={group.count === 1 ? `${name}, one copy` : `${name}, ${group.count} copies`}
+      aria-haspopup={contextActions && contextLocation ? "menu" : undefined}
+      aria-keyshortcuts={contextActions && contextLocation ? "Shift+F10" : undefined}
       aria-pressed={isSelected}
       onMouseEnter={() => onCardHover(index)}
       onMouseLeave={onCardLeave}
@@ -817,9 +859,6 @@ function DraggableStackCard({
       />
       {!contextActions && onCustomize && (
         <CardCustomizeButton inMenu={false} onCustomize={() => onCustomize(group.card)} />
-      )}
-      {contextActions && (
-        <CardMenuButton alwaysVisible className="absolute top-0 right-0 z-40 bg-background/95" />
       )}
     </div>
   );
@@ -1060,6 +1099,8 @@ function CardVisual({
       data-card-supported={unsupported ? "false" : undefined}
       data-card-ownership={ownership}
       aria-label={group.count === 1 ? `${name}, one copy` : `${name}, ${group.count} copies`}
+      aria-haspopup={contextActions && contextLocation ? "menu" : undefined}
+      aria-keyshortcuts={contextActions && contextLocation ? "Shift+F10" : undefined}
       aria-pressed={isSelected}
       onClick={(e) => handleCardClick(e, name, onSelect, onShowInfo)}
       onKeyDown={(event) => {
@@ -1110,9 +1151,6 @@ function CardVisual({
         onSelect={onSelect}
         inMenu={!!contextActions}
       />
-      {contextActions && (
-        <CardMenuButton alwaysVisible className="absolute bottom-1 right-1 z-40 bg-background/95" />
-      )}
     </div>
   );
   if (!contextActions || !contextLocation) return visualContent;

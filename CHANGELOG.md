@@ -7,6 +7,9 @@
 - **Deck editor:** **Add cards** opens Browse cards and changes to **Close search** with an ×. The panel sits to the left of the Preview rail and takes up 35% of the editor on wide screens, up to 36 rem. On wide panes, the filter toolbar also holds List, Grid, Stacks, Group, Sort, and other view controls.
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. List mode holds its column count during the slide.
 - **Deck editor:** Edit as text in the three-dot menu shows empty sections, preserves signature spell assignments and requested sets, and applies the reviewed change as one undoable edit. Unresolved cards or printings block replacement.
+- **Deck editor:** Importing, adding from a list, and editing as text now show syntax colors, line numbers, and clickable diagnostics for unrecognized lines.
+- **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
+- **Deck editor:** Set symbols appear just before the set code in the text editor and in Change deck printings. Copied deck text stays plain.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
 - **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Bracket and Combos follow Mana and collapse independently; Collection is last.
 - **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
@@ -17,6 +20,11 @@
 
 ### Fixes
 
+- **Deck editor:** Cmd+V and Ctrl+V paste at the cursor in deck text dialogs without adding cards to the deck behind the dialog.
+- **Deck editor:** Grid and Stacks leave card faces clear of the three-dot button. Right-click or long-press a card for its actions.
+- **Deck editor:** The Deck checks button and its menu use green for healthy checks, yellow for warnings, and red for format errors.
+- **Deck editor:** A purple card-size slider directly in View options resizes Grid and Stacks as you drag.
+- **Deck editor:** Removed the divider above Deck analysis.
 - **Life tracker:** Fullscreen hides app navigation and keeps the Game strip and enabled phase controls visible. Use More → Exit fullscreen to return.
 - **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
 - **Life tracker:** Clear removes the picked Companion from the draft.

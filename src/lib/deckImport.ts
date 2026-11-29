@@ -66,7 +66,7 @@ const SIDEBOARD_LINE_REGEX = /^(side\s*board|side)\s*:?$/i;
 const MAYBEBOARD_LINE_REGEX = /^(maybe\s*board|maybe|considering)\s*:?$/i;
 const COMMANDER_LINE_REGEX = /^(commanders?|command(?:\s+zone)?)\s*:?$/i;
 const MAIN_SECTION_LINE_REGEX = /^(main\s*(?:board|deck)?|deck|companion)\s*:?$/i;
-const DECK_LINE_REGEX = /^(\d+)x?\s+(.+)$/i;
+const DECK_LINE_REGEX = /^(\d+)(x?)\s+(.+)$/i;
 const SET_SUFFIX_REGEX = /\s+\(([A-Za-z0-9]{2,6})\)(?:\s+(\S+))?(?:\s+(\*F\*|F))?$/i;
 // Archidekt text exports decorate lines with `[Category]` and `^Label,#hex^`
 // suffixes; the category is also how they mark the commander.
@@ -74,8 +74,11 @@ const LABEL_SUFFIX_REGEX = /\s+\^[^^]*\^$/;
 const CATEGORY_SUFFIX_REGEX = /\s+\[([^\]]*)\]$/;
 // Deckstats: `//Main` section headers, `[DKM#4] Card` set prefixes, and
 // ` #!Commander` (or ` # comment`) line trailers.
-const DECKSTATS_SET_PREFIX_REGEX = /^\[[^\]]*\]\s+/;
+const DECKSTATS_SET_PREFIX_REGEX = /^\[([^#\]]*)(?:#[^\]]*)?\]\s+/;
 const COMMENT_SUFFIX_REGEX = /\s+#(.*)$/;
+const FOIL_SUFFIX_REGEX = /\s+(\*F\*)$/i;
+const BRACKETED_LINE_REGEX = /^\[([^\]]+)\]\s*:?$/;
+const COMMENT_PREFIX_REGEX = /^\/\/\s*/;
 // Headerless exports put the commander in an isolated first or trailing block.
 // Only trust that shape for commander-sized lists.
 const HEADERLESS_COMMANDER_MIN_MAIN = 90;
@@ -84,20 +87,39 @@ export function parseDeckListText(text: string): ParsedDeckEntry[] {
   return parseDeckListTextReview(text).entries;
 }
 
-export function parseDeckListTextReview(text: string): {
-  entries: ParsedDeckEntry[];
-  unrecognizedLines: string[];
-  hasSections: boolean;
-} {
-  const lines = text.split("\n").map((l) => l.trim());
-  let section: "main" | "side" | "maybe" | "commander" = "main";
+export interface DeckListSpan {
+  kind: "section" | "quantity" | "printing" | "foil" | "annotation";
+  from: number;
+  to: number;
+  setCode?: string;
+}
+
+export interface DeckListIssue {
+  line: number;
+  from: number;
+  to: number;
+  problem: "entry" | "quantity";
+}
+
+type DeckListSection = "main" | "side" | "maybe" | "commander";
+
+export function parseDeckListTextReview(text: string, includeSyntax = false) {
+  let section: DeckListSection = "main";
   let explicitCommandZone = false;
   let sawHeader = false;
   let block = 0;
+  let offset = 0;
+  let lineNumber = 0;
   const blockOf: number[] = [];
   const entries: ParsedDeckEntry[] = [];
-  const unrecognizedLines: string[] = [];
-  for (const rawLine of lines) {
+  const unrecognizedLines: DeckListIssue[] = [];
+  const syntax: DeckListSpan[] | undefined = includeSyntax ? [] : undefined;
+  for (const sourceLine of text.split("\n")) {
+    lineNumber += 1;
+    const textFromStart = sourceLine.trimStart();
+    const from = offset + sourceLine.length - textFromStart.length;
+    offset += sourceLine.length + 1;
+    const rawLine = textFromStart.trimEnd();
     if (!rawLine) {
       if (blockOf.length > 0 && blockOf[blockOf.length - 1] === block) block += 1;
       // Exports separate the commander block from the deck with a blank line
@@ -106,74 +128,120 @@ export function parseDeckListTextReview(text: string): {
       if (section === "commander" && !explicitCommandZone) section = "main";
       continue;
     }
-    const isComment = rawLine.startsWith("//") && !DECK_LINE_REGEX.test(rawLine);
-    const line = (isComment ? rawLine.replace(/^\/\/\s*/, "") : rawLine).replace(
-      /^\[([^\]]+)\]\s*:?$/,
-      "$1",
-    );
-    if (SIDEBOARD_LINE_REGEX.test(line)) {
-      section = "side";
+    const comment = COMMENT_PREFIX_REGEX.exec(rawLine);
+    const uncommented = comment ? rawLine.slice(comment[0].length) : rawLine;
+    const bracketed = BRACKETED_LINE_REGEX.exec(uncommented);
+    const line = bracketed?.[1] ?? uncommented;
+    let header: DeckListSection | undefined;
+    if (SIDEBOARD_LINE_REGEX.test(line)) header = "side";
+    else if (MAYBEBOARD_LINE_REGEX.test(line)) header = "maybe";
+    else if (COMMANDER_LINE_REGEX.test(line)) header = "commander";
+    else if (MAIN_SECTION_LINE_REGEX.test(line)) header = "main";
+    if (header) {
+      section = header;
+      explicitCommandZone = header === "commander" && /^command\s+zone\s*:?$/i.test(line);
       sawHeader = true;
+    }
+    if (header || comment) {
+      syntax?.push({ kind: header ? "section" : "annotation", from, to: from + rawLine.length });
       continue;
     }
-    if (MAYBEBOARD_LINE_REGEX.test(line)) {
-      section = "maybe";
-      sawHeader = true;
+
+    const entry = parseDeckEntry(line, section, from + (bracketed ? 1 : 0), syntax);
+    if (typeof entry === "string") {
+      unrecognizedLines.push({
+        line: lineNumber,
+        from,
+        to: from + rawLine.length,
+        problem: entry,
+      });
       continue;
     }
-    if (COMMANDER_LINE_REGEX.test(line)) {
-      section = "commander";
-      explicitCommandZone = /^command\s+zone\s*:?$/i.test(line);
-      sawHeader = true;
-      continue;
-    }
-    if (MAIN_SECTION_LINE_REGEX.test(line)) {
-      section = "main";
-      sawHeader = true;
-      continue;
-    }
-    if (isComment) continue;
-    const match = line.match(DECK_LINE_REGEX);
-    if (!match) {
-      unrecognizedLines.push(rawLine);
-      continue;
-    }
-    let rest = match[2].trim();
-    const commentMatch = rest.match(COMMENT_SUFFIX_REGEX);
-    const commanderHint = /^!?\s*commander/i.test(commentMatch?.[1]?.trim() ?? "");
-    if (commentMatch) rest = rest.replace(COMMENT_SUFFIX_REGEX, "");
-    rest = rest.replace(DECKSTATS_SET_PREFIX_REGEX, "").replace(LABEL_SUFFIX_REGEX, "");
-    const categoryMatch = rest.match(CATEGORY_SUFFIX_REGEX);
-    const categories = (categoryMatch?.[1] ?? "")
-      .toLowerCase()
-      .split(",")
-      .map((c) => c.trim());
-    if (categoryMatch) rest = rest.replace(CATEGORY_SUFFIX_REGEX, "");
-    rest = rest.trim();
-    const foilSuffix = /\s+\*F\*$/i.test(rest);
-    if (foilSuffix) rest = rest.replace(/\s+\*F\*$/i, "");
-    const setMatch = rest.match(SET_SUFFIX_REGEX);
-    const name = rest.replace(SET_SUFFIX_REGEX, "").trim();
-    const count = Number(match[1]);
-    if (!name || !Number.isSafeInteger(count) || count <= 0) {
-      unrecognizedLines.push(rawLine);
-      continue;
-    }
-    const inCategory = (prefix: string) => categories.some((c) => c.startsWith(prefix));
     blockOf.push(block);
-    entries.push({
-      count,
-      name,
-      side: section === "side" || inCategory("sideboard"),
-      maybe: section === "maybe" || inCategory("maybeboard") || inCategory("considering"),
-      commander: section === "commander" || inCategory("commander") || commanderHint,
-      setCode: setMatch?.[1]?.toLowerCase(),
-      collectorNumber: setMatch?.[2],
-      foil: foilSuffix || setMatch?.[3] ? true : undefined,
-    });
+    entries.push(entry);
   }
   markHeaderlessCommanderBlock(entries, blockOf, sawHeader);
-  return { entries, unrecognizedLines, hasSections: sawHeader };
+  return { entries, unrecognizedLines, hasSections: sawHeader, syntax };
+}
+
+function parseDeckEntry(
+  line: string,
+  section: DeckListSection,
+  from: number,
+  syntax: DeckListSpan[] | undefined,
+): ParsedDeckEntry | DeckListIssue["problem"] {
+  const match = DECK_LINE_REGEX.exec(line);
+  if (!match) return "entry";
+  const count = Number(match[1]);
+  if (!Number.isSafeInteger(count) || count <= 0) return "quantity";
+
+  const body = match[3].trimStart();
+  const bodyFrom = from + line.length - body.length;
+  let rest = body.trimEnd();
+  const comment = COMMENT_SUFFIX_REGEX.exec(rest);
+  if (comment) rest = rest.slice(0, comment.index);
+  const prefix = DECKSTATS_SET_PREFIX_REGEX.exec(rest);
+  const restFrom = bodyFrom + (prefix?.[0].length ?? 0);
+  if (prefix) rest = rest.slice(prefix[0].length);
+  const label = LABEL_SUFFIX_REGEX.exec(rest);
+  if (label) rest = rest.slice(0, label.index);
+  const category = CATEGORY_SUFFIX_REGEX.exec(rest);
+  if (category) rest = rest.slice(0, category.index);
+  rest = rest.trimEnd();
+  const foilSuffix = FOIL_SUFFIX_REGEX.exec(rest);
+  if (foilSuffix) rest = rest.slice(0, foilSuffix.index);
+  const printing = SET_SUFFIX_REGEX.exec(rest);
+  const name = (printing ? rest.slice(0, printing.index) : rest).trim();
+  if (!name) return "entry";
+
+  if (syntax) {
+    syntax.push({ kind: "quantity", from, to: from + match[1].length + match[2].length });
+    if (prefix) appendDeckSpan(syntax, "printing", bodyFrom, prefix);
+    if (printing) appendDeckSpan(syntax, "printing", restFrom, printing, printing[3]);
+    if (printing?.[3]) {
+      const to = restFrom + printing.index + printing[0].length;
+      syntax.push({ kind: "foil", from: to - printing[3].length, to });
+    }
+    if (foilSuffix) appendDeckSpan(syntax, "foil", restFrom, foilSuffix);
+    if (category) appendDeckSpan(syntax, "annotation", restFrom, category);
+    if (label) appendDeckSpan(syntax, "annotation", restFrom, label);
+    if (comment) appendDeckSpan(syntax, "annotation", bodyFrom, comment);
+  }
+
+  const categories = (category?.[1] ?? "").toLowerCase().split(",");
+  const inCategory = (prefix: string) =>
+    categories.some((value) => value.trimStart().startsWith(prefix));
+  return {
+    count,
+    name,
+    side: section === "side" || inCategory("sideboard"),
+    maybe: section === "maybe" || inCategory("maybeboard") || inCategory("considering"),
+    commander:
+      section === "commander" ||
+      inCategory("commander") ||
+      /^!?\s*commander/i.test(comment?.[1].trim() ?? ""),
+    setCode: printing?.[1]?.toLowerCase(),
+    collectorNumber: printing?.[2],
+    foil: foilSuffix || printing?.[3] ? true : undefined,
+  };
+}
+
+function appendDeckSpan(
+  syntax: DeckListSpan[],
+  kind: DeckListSpan["kind"],
+  from: number,
+  match: RegExpExecArray,
+  omitSuffix = "",
+) {
+  const token = match[0];
+  const start = from + match.index;
+  const span: DeckListSpan = {
+    kind,
+    from: start + token.length - token.trimStart().length,
+    to: start + token.slice(0, token.length - omitSuffix.length).trimEnd().length,
+  };
+  if (kind === "printing" && match[1]) span.setCode = match[1].toLowerCase();
+  syntax.push(span);
 }
 
 function markHeaderlessCommanderBlock(

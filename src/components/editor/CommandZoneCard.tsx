@@ -76,6 +76,8 @@ export function CommandZoneCard({
       tabIndex={0}
       role="button"
       aria-label={`${name}, ${label}`}
+      aria-haspopup={!list && menuActions ? "menu" : undefined}
+      aria-keyshortcuts={!list && menuActions ? "Shift+F10" : undefined}
       data-card-id={card.identity.id}
       data-card-ownership={ownership}
       onPointerEnter={(event) => {
@@ -126,15 +128,7 @@ export function CommandZoneCard({
           </span>
         </>
       )}
-      {menuActions && (
-        <CardMenuButton
-          alwaysVisible
-          className={cn(
-            !list && "absolute right-0 bg-background/95",
-            stack ? "top-0" : !list && "bottom-0",
-          )}
-        />
-      )}
+      {list && menuActions && <CardMenuButton alwaysVisible />}
     </div>
   );
   return menuActions ? (

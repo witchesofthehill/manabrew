@@ -215,29 +215,37 @@ export function DeckLayoutMenu({
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuLabel>Deck layout</DropdownMenuLabel>
           {viewMode !== "list" && (
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Card size</DropdownMenuSubTrigger>
-              <DropdownMenuPortal>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={String(cardSize)}
-                    onValueChange={(size) =>
-                      onApply(groupBy, sortBy, Number(size), filter, viewMode, collectionFilter)
-                    }
-                  >
-                    {Array.from({ length: MAX_CARD_SIZE }, (_, index) => index + 1).map((size) => (
-                      <DropdownMenuRadioItem key={size} value={String(size)}>
-                        {size === 1
-                          ? "1 (smallest)"
-                          : size === MAX_CARD_SIZE
-                            ? `${size} (largest)`
-                            : size}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuPortal>
-            </DropdownMenuSub>
+            <label className="block px-2 pt-1.5 text-ui-label">
+              Card size
+              <DropdownMenuItem
+                asChild
+                textValue="Card size"
+                onSelect={(event) => event.preventDefault()}
+                className="block min-h-8 w-full touch-none cursor-pointer p-0 accent-selection-border focus:bg-transparent focus-visible:ring-1 focus-visible:ring-ring touch:py-0"
+              >
+                <input
+                  type="range"
+                  role="slider"
+                  min={1}
+                  max={MAX_CARD_SIZE}
+                  step={1}
+                  value={cardSize}
+                  onChange={(event) =>
+                    onApply(
+                      groupBy,
+                      sortBy,
+                      Number(event.target.value),
+                      filter,
+                      viewMode,
+                      collectionFilter,
+                    )
+                  }
+                  onKeyDownCapture={(event) => {
+                    if (event.key === "Home" || event.key === "End") event.stopPropagation();
+                  }}
+                />
+              </DropdownMenuItem>
+            </label>
           )}
           <DropdownMenuItem onSelect={() => setAllDeckSectionsExpanded(true)}>
             Expand all sections

@@ -1,4 +1,12 @@
-import { AlertTriangle, ChevronDown, CircleDollarSign, LibraryBig, Wrench } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  CircleDollarSign,
+  LibraryBig,
+  Wrench,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +16,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+
+const CHECK_TONE = {
+  healthy: "text-legality-legal",
+  warning: "text-warning",
+  error: "text-destructive",
+  neutral: "text-muted-foreground",
+} as const;
+
 interface DeckStatusSummaryProps {
   legalityErrors: number;
   unsupportedCards: number;
@@ -22,38 +38,53 @@ export function DeckStatusSummary({
   budgetTracked,
   onNavigate,
 }: DeckStatusSummaryProps) {
+  const issueCount = legalityErrors + unsupportedCards;
+  const severity = legalityErrors > 0 ? "error" : unsupportedCards > 0 ? "warning" : "healthy";
+  const StatusIcon =
+    severity === "error" ? CircleAlert : severity === "warning" ? AlertTriangle : CheckCircle2;
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground">
-          Deck checks <ChevronDown className="size-3" />
+        <Button variant="ghost" size="sm" className="shrink-0" title="Deck checks">
+          <span className={cn("inline-flex items-center gap-1.5", CHECK_TONE[severity])}>
+            <StatusIcon className="size-3.5" aria-hidden="true" />
+            {issueCount > 0 ? `${issueCount} to review` : "Deck healthy"}
+          </span>
+          <ChevronDown className="size-3" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
         <StatusItem
           icon={<AlertTriangle className="h-3.5 w-3.5" />}
-          label={`Format legality`}
-          value={legalityErrors > 0 ? `${legalityErrors} issues` : "Legal"}
-          warning={legalityErrors > 0}
+          label="Format legality"
+          value={
+            legalityErrors > 0
+              ? `${legalityErrors} ${legalityErrors === 1 ? "error" : "errors"}`
+              : "Legal"
+          }
+          tone={legalityErrors > 0 ? "error" : "healthy"}
           onSelect={() => onNavigate("validation")}
         />
         <StatusItem
           icon={<Wrench className="h-3.5 w-3.5" />}
-          label={`Engine support`}
+          label="Engine support"
           value={unsupportedCards > 0 ? `${unsupportedCards} unsupported` : "None flagged"}
-          warning={unsupportedCards > 0}
+          tone={unsupportedCards > 0 ? "warning" : "healthy"}
           onSelect={() => onNavigate(unsupportedCards > 0 ? "unsupported" : "validation")}
         />
         <StatusItem
           icon={<LibraryBig className="h-3.5 w-3.5" />}
-          label={`Collection`}
+          label="Collection"
           value={collectionGaps > 0 ? `${collectionGaps} gaps` : "Complete"}
+          tone={collectionGaps > 0 ? "warning" : "healthy"}
           onSelect={() => onNavigate("collection")}
         />
         <StatusItem
           icon={<CircleDollarSign className="h-3.5 w-3.5" />}
-          label={`Budget`}
+          label="Budget"
           value={budgetTracked ? "Tracked" : "Not set"}
+          tone={budgetTracked ? "healthy" : "neutral"}
           onSelect={() => onNavigate("budget")}
         />
       </DropdownMenuContent>
@@ -64,13 +95,13 @@ function StatusItem({
   icon,
   label,
   value,
-  warning = false,
+  tone,
   onSelect,
 }: {
   icon: ReactNode;
   label: string;
   value: string;
-  warning?: boolean;
+  tone: keyof typeof CHECK_TONE;
   onSelect: () => void;
 }) {
   return (
@@ -78,11 +109,11 @@ function StatusItem({
       className="flex-wrap gap-2 text-ui-label touch:min-h-11 touch:min-w-11"
       onSelect={onSelect}
     >
-      <span className={cn(warning ? "text-warning" : "text-muted-foreground")}>{icon}</span>
-      <span className="min-w-0 flex-1">{label}</span>
-      <span className={cn("text-ui-meta", warning ? "text-warning" : "text-muted-foreground")}>
-        {value}
+      <span className={CHECK_TONE[tone]} aria-hidden="true">
+        {icon}
       </span>
+      <span className="min-w-0 flex-1">{label}</span>
+      <span className={cn("text-ui-meta", CHECK_TONE[tone])}>{value}</span>
     </DropdownMenuItem>
   );
 }

@@ -345,7 +345,10 @@ export function DeckBuilder({
     ...(selectedCards.size > 0
       ? { "deck-editor-copy-selection": () => void copySelectedCards() }
       : {}),
-    "deck-editor-paste-cards": () => void pasteCards(),
+    "deck-editor-paste-cards": () => {
+      if (importOpen || editListText !== null) return false;
+      void pasteCards();
+    },
     "deck-editor-remove-selection": () => {
       if (selectedCards.size > 0 && !isReadOnly) handleRemoveSelected();
     },
@@ -2141,7 +2144,7 @@ export function DeckBuilder({
                 ref={analysisRef}
                 tabIndex={-1}
                 aria-labelledby="deck-analysis-heading"
-                className="space-y-4 border-t px-3 pb-8 pt-3 @lg:px-4"
+                className="space-y-4 px-3 pb-8 pt-3 @lg:px-4"
               >
                 <h2 id="deck-analysis-heading" className="font-serif text-xl font-bold">
                   Deck analysis

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.98.0](https://github.com/witchesofthehill/manabrew/compare/v3.97.2...v3.98.0) (2026-11-29)
+
+### Features
+
+* **relay:** community listings ([#1313](https://github.com/witchesofthehill/manabrew/issues/1313)) ([01b24f1](https://github.com/witchesofthehill/manabrew/commit/01b24f113a27f2b347fda5dcabf1a5daf5e4c340))
+
 ## [3.97.2](https://github.com/witchesofthehill/manabrew/compare/v3.97.1...v3.97.2) (2026-11-29)
 
 ### Fixes

@@ -2,6 +2,7 @@
 //! Field names are camelCase, unlike the WebSocket messages, because the
 //! publish calls follow Forge's room directory (Card-Forge/forge#13115).
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::{RoomInfo, RoomStatus};
 
@@ -18,7 +19,8 @@ pub const MIN_CAPACITY: u8 = 2;
 pub const MAX_CAPACITY: u8 = 16;
 
 /// The app that can join a listing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "directory/index.ts")]
 #[serde(rename_all = "lowercase")]
 pub enum DirectoryClient {
     Forge,
@@ -26,7 +28,8 @@ pub enum DirectoryClient {
 }
 
 /// How a joiner reaches the game.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "directory/index.ts")]
 #[serde(tag = "connection", rename_all = "lowercase")]
 pub enum ListingConnection {
     /// The host listens here and the joiner connects to it.
@@ -36,7 +39,8 @@ pub enum ListingConnection {
     Relay,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "directory/index.ts")]
 #[serde(rename_all = "lowercase")]
 pub enum ListingStatus {
     Open,
@@ -44,7 +48,8 @@ pub enum ListingStatus {
     Started,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "directory/index.ts")]
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
     pub id: String,
@@ -56,6 +61,7 @@ pub struct Listing {
     pub players: u8,
     pub available_slots: u8,
     #[serde(flatten)]
+    #[ts(flatten)]
     pub connection: ListingConnection,
     pub version: String,
     pub description: String,
@@ -169,7 +175,8 @@ pub struct ListingsQuery {
 }
 
 /// Response of `GET`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "directory/index.ts")]
 pub struct Listings {
     pub rooms: Vec<Listing>,
 }

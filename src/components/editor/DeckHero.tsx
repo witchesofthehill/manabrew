@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, Pencil } from "lucide-react";
+import { ChevronDown, Image as ImageIcon, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { FormatDropdown } from "@/components/FormatDropdown";
 import { ScryfallImg } from "@/components/ScryfallImg";
@@ -8,7 +8,6 @@ import { FormatBadge } from "@/components/game/FormatBadge";
 import { DeckLabelBadge } from "@/components/deck/DeckLabelBadge";
 import { resolveCoverCard } from "@/components/deck/deckCover.utils";
 import { GAME_FORMATS, getFormat } from "@/lib/formats";
-import { cn } from "@/lib/utils";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { PlaymatEditorModal } from "./PlaymatEditorModal";
 import type { DeckFormat } from "@/protocol/deck";
@@ -19,11 +18,13 @@ export function DeckHero({
   children,
   onNameCommit,
   saveStatus,
+  deckStatus,
   renderActions,
 }: {
   children: ReactNode;
   onNameCommit: (name: string) => void;
   saveStatus?: string;
+  deckStatus: ReactNode;
   renderActions: (onEditPlaymat: () => void) => ReactNode;
 }) {
   const currentDeck = useDeckStore((state) => state.currentDeck);
@@ -52,22 +53,16 @@ export function DeckHero({
 
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2.5 bg-card px-3 pb-3 pt-2.5 @lg:px-4 @4xl:grid @4xl:grid-cols-[auto_minmax(0,1fr)_auto]">
-      {coverArt && (
-        <ScryfallImg
-          src={coverArt}
-          alt=""
-          draggable={false}
-          className="hidden size-14 shrink-0 rounded-md border object-cover object-center @lg:block @4xl:col-start-1 @4xl:row-start-1 @4xl:row-span-2 @4xl:h-28 @4xl:w-26"
-        />
-      )}
-      <div
-        className={cn(
-          "min-w-0 flex-1 basis-40 @4xl:row-start-1",
-          coverArt ? "@4xl:col-start-2" : "@4xl:col-span-2 @4xl:col-start-1",
+      <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted @4xl/deck-workspace:size-26 @4xl:col-start-1 @4xl:row-start-1 @4xl:row-span-2">
+        {coverArt ? (
+          <ScryfallImg src={coverArt} alt="" draggable={false} className="size-full object-cover" />
+        ) : (
+          <ImageIcon className="size-5 text-muted-foreground" aria-hidden="true" />
         )}
-      >
+      </div>
+      <div className="min-w-0 flex-1 basis-40 @4xl:col-start-2 @4xl:row-start-1">
         {isReadOnly ? (
-          <h1 className="truncate font-serif text-xl font-bold @lg:text-2xl @4xl:text-3xl">
+          <h1 className="truncate font-serif text-xl font-bold @lg/deck-workspace:text-2xl @4xl/deck-workspace:text-3xl">
             {currentDeck.name}
           </h1>
         ) : draftName !== null ? (
@@ -86,10 +81,10 @@ export function DeckHero({
                 setDraftName(null);
               }
             }}
-            className="min-h-8 w-full font-serif font-bold @lg:text-xl @4xl:text-2xl"
+            className="min-h-8 w-full font-serif font-bold @lg/deck-workspace:text-xl @4xl/deck-workspace:text-2xl"
           />
         ) : (
-          <h1 className="min-w-0 font-serif text-xl font-bold leading-tight @lg:text-2xl @4xl:text-3xl">
+          <h1 className="min-w-0 font-serif text-xl font-bold leading-tight @lg/deck-workspace:text-2xl @4xl/deck-workspace:text-3xl">
             <button
               type="button"
               title="Rename deck"
@@ -126,7 +121,14 @@ export function DeckHero({
           </span>
           {sideCount > 0 && <span className="hidden @xl:inline">{sideCount} sideboard</span>}
           {maybeCount > 0 && <span className="hidden @xl:inline">{maybeCount} maybeboard</span>}
-          {saveStatus && <span role="status">{saveStatus}</span>}
+          <div className="inline-flex items-center gap-1">
+            {saveStatus && (
+              <span role="status" className="whitespace-nowrap">
+                {saveStatus}
+              </span>
+            )}
+            {deckStatus}
+          </div>
           {(currentDeck.labels ?? []).map((label) => (
             <span key={label.name} className="hidden @xl:inline">
               <DeckLabelBadge label={label} size="md" />
@@ -135,12 +137,7 @@ export function DeckHero({
         </div>
       </div>
       {renderActions(() => setPlaymatOpen(true))}
-      <div
-        className={cn(
-          "w-full min-w-0 @4xl:row-start-2 @4xl:self-end",
-          coverArt ? "@4xl:col-span-2 @4xl:col-start-2" : "@4xl:col-span-full",
-        )}
-      >
+      <div className="w-full min-w-0 @4xl:col-span-2 @4xl:col-start-2 @4xl:row-start-2 @4xl:self-end">
         {children}
       </div>
       {playmatOpen && (

@@ -90,7 +90,7 @@ import {
   undoDeckEdit,
 } from "./deckEditor.history";
 import { DeckHistoryControls } from "./DeckHistoryControls";
-import { DeckLayoutMenu } from "./DeckLayoutMenu";
+import { DeckViewControls } from "./DeckViewControls";
 import { setAllDeckSectionsExpanded } from "./deckSectionExpansion";
 import { DeckCommandPalette } from "./DeckCommandPalette";
 import type { DeckEditorCommand } from "./deckEditor.commands";
@@ -143,8 +143,7 @@ export function DeckBuilder({
   onReplaceCard,
   searchOpen,
   searchTriggerRef,
-  previewCollapsed,
-  onPreviewCollapsedChange,
+  onTogglePreview,
   resumedPublication,
   onResumedPublicationClose,
   onSelectionChange,
@@ -157,8 +156,7 @@ export function DeckBuilder({
   onReplaceCard?: (card: DeckCard) => void;
   searchOpen?: boolean;
   searchTriggerRef?: RefObject<HTMLButtonElement | null>;
-  previewCollapsed?: boolean;
-  onPreviewCollapsedChange?: (collapsed: boolean) => void;
+  onTogglePreview?: () => void;
   resumedPublication?: {
     deck: EditorDeck;
     localDeckId: string | null;
@@ -260,7 +258,6 @@ export function DeckBuilder({
   const [announcement, setAnnouncement] = useState({ id: 0, message: "" });
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
   const [groupBy, setGroupBy] = useState<GroupByMode>("type");
   const [sortBy, setSortBy] = useState<SortMode>("mana-value");
   const [collectionFilter, setCollectionFilter] = useState<"all" | DeckOwnershipStatus>("all");
@@ -285,7 +282,6 @@ export function DeckBuilder({
         string,
         Partial<{
           viewMode: ViewMode;
-          cardSize: number;
           groupBy: GroupByMode;
           sortBy: SortMode;
           collectionFilter: "all" | DeckOwnershipStatus;
@@ -293,14 +289,12 @@ export function DeckBuilder({
       >;
       const saved = all[presentationKey];
       setViewMode(saved?.viewMode ?? "list");
-      setCardSize(saved?.cardSize ?? DEFAULT_CARD_SIZE);
       setGroupBy(saved?.groupBy ?? "type");
       setSortBy(saved?.sortBy ?? "mana-value");
       setCollectionFilter(saved?.collectionFilter ?? "all");
     } catch {
       localStorage.removeItem(STORAGE_KEYS.DECK_EDITOR_PRESENTATION);
       setViewMode("list");
-      setCardSize(DEFAULT_CARD_SIZE);
       setGroupBy("type");
       setSortBy("mana-value");
       setCollectionFilter("all");
@@ -316,13 +310,12 @@ export function DeckBuilder({
     ) as Record<string, unknown>;
     all[presentationKey] = {
       viewMode,
-      cardSize,
       groupBy,
       sortBy,
       collectionFilter,
     };
     localStorage.setItem(STORAGE_KEYS.DECK_EDITOR_PRESENTATION, JSON.stringify(all));
-  }, [cardSize, collectionFilter, groupBy, presentationKey, sortBy, viewMode]);
+  }, [collectionFilter, groupBy, presentationKey, sortBy, viewMode]);
   useKeybindings({
     "deck-editor-focus-filter": () => {
       if (!editorRootRef.current?.getClientRects().length) return false;
@@ -1531,8 +1524,8 @@ export function DeckBuilder({
       id: "toggle-preview",
       label: `Toggle card preview panel`,
       keywords: ["inspector", "details"],
-      disabled: !onPreviewCollapsedChange,
-      run: () => onPreviewCollapsedChange?.(!(previewCollapsed ?? false)),
+      disabled: !onTogglePreview,
+      run: () => onTogglePreview?.(),
     },
     {
       id: "export",
@@ -1670,7 +1663,7 @@ export function DeckBuilder({
       cards={currentDeck.cards}
       commanders={currentDeck.commanders ?? []}
       format={currentDeck.format ?? "standard"}
-      cardSize={cardSize}
+      cardSize={DEFAULT_CARD_SIZE}
       viewMode={viewMode}
       readOnly={isReadOnly}
       onBrowseCommanders={onOpenSearch}
@@ -1795,6 +1788,15 @@ export function DeckBuilder({
               void handleSave({ ...useDeckStore.getState().currentDeck, name })
             }
             saveStatus={isReadOnly ? undefined : saveStatus}
+            deckStatus={
+              <DeckStatusSummary
+                legalityErrors={deckValidation.errors.length}
+                unsupportedCards={unsupportedNames.size}
+                collectionGaps={collectionGapCount}
+                budgetTracked={currentDeck.editor?.budgetAmount !== undefined}
+                onNavigate={navigateToDeckStatus}
+              />
+            }
             renderActions={(onEditPlaymat) =>
               !isReadOnly && (
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 @4xl:col-start-3 @4xl:row-start-1">
@@ -1841,7 +1843,7 @@ export function DeckBuilder({
           >
             <div className="flex items-start gap-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <div className="relative min-w-32 max-w-64 flex-[1_1_12rem]">
+                <div className="relative min-w-32 max-w-64 flex-[1_1_12rem] xl:@deck-browse-dock/deck-panes:w-48 xl:@deck-browse-dock/deck-panes:flex-none">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     ref={filterInputRef}
@@ -1865,37 +1867,13 @@ export function DeckBuilder({
                     </Button>
                   )}
                 </div>
-                <DeckLayoutMenu
+                <DeckViewControls
                   groupBy={groupBy}
                   sortBy={sortBy}
-                  cardSize={cardSize}
-                  filter={deckFilter}
                   viewMode={viewMode}
-                  collectionFilter={collectionFilter}
-                  previewCollapsed={previewCollapsed}
-                  onPreviewCollapsedChange={onPreviewCollapsedChange}
-                  onApply={(
-                    nextGroupBy,
-                    nextSortBy,
-                    nextCardSize,
-                    nextFilter,
-                    nextViewMode,
-                    nextCollectionFilter,
-                  ) => {
-                    setGroupBy(nextGroupBy);
-                    setSortBy(nextSortBy);
-                    setCardSize(nextCardSize);
-                    setDeckFilter(nextFilter);
-                    setViewMode(nextViewMode);
-                    setCollectionFilter(nextCollectionFilter);
-                  }}
-                />
-                <DeckStatusSummary
-                  legalityErrors={deckValidation.errors.length}
-                  unsupportedCards={unsupportedNames.size}
-                  collectionGaps={collectionGapCount}
-                  budgetTracked={currentDeck.editor?.budgetAmount !== undefined}
-                  onNavigate={navigateToDeckStatus}
+                  onGroupByChange={setGroupBy}
+                  onSortByChange={setSortBy}
+                  onViewModeChange={setViewMode}
                 />
                 {!isReadOnly && (
                   <DeckChangeSummary currentDeck={currentDeck} savedDeck={lastSavedDeck} />
@@ -2012,7 +1990,7 @@ export function DeckBuilder({
                     canCustomize={!isReadOnly}
                     onReplaceCard={isReadOnly ? undefined : onReplaceCard}
                     viewMode={viewMode}
-                    cardSize={cardSize}
+                    cardSize={DEFAULT_CARD_SIZE}
                     commanders={currentDeck.commanders ?? []}
                     commandZone={commandZone}
                     tokensSection={
@@ -2020,7 +1998,7 @@ export function DeckBuilder({
                         <TokenSection
                           tokens={mergedTokens}
                           customizedTokens={currentDeck.tokens}
-                          cardSize={cardSize}
+                          cardSize={DEFAULT_CARD_SIZE}
                           compact={viewMode === "stack"}
                           canCustomize={!isReadOnly}
                           onShowInfo={handleShowTokenInfo}
@@ -2162,7 +2140,7 @@ export function DeckBuilder({
                   }}
                   onShowUnsupported={showUnsupportedCards}
                   onOpenSearch={onOpenSearch}
-                  cardSize={cardSize}
+                  cardSize={DEFAULT_CARD_SIZE}
                   onCardHover={(card, event) =>
                     preview.handleMouseEnter(deckCardToPreviewDto(card), event, {
                       useDelay: true,

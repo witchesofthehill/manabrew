@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import {
+  autocompleteCardNames,
   fetchCardsBySet,
   fetchCardByFuzzyName,
   fetchCardCollection,
@@ -122,6 +123,7 @@ interface ScryfallState {
   ) => Promise<Map<string, LocalizedCardDetails | null>>;
   setActiveLocalizedCards: (cards: LocalizedCardLookup[], locale?: ScryfallLanguage) => void;
   fetchCardByFuzzyName: (name: string) => Promise<ScryfallCard>;
+  autocompleteCardNames: (query: string, signal: AbortSignal) => Promise<string[]>;
   searchCards: (
     query: string,
     page?: number,
@@ -1067,6 +1069,7 @@ export const useScryfallStore = create<ScryfallState>()(
         const localized = await localizeScryfallCard(card, locale, "any-printing");
         return get().locale === locale ? localized : get().fetchCardByFuzzyName(name);
       },
+      autocompleteCardNames: (query, signal) => autocompleteCardNames(query, signal),
       searchCards: async (query, page, order, dir, offlineNameQuery) => {
         const locale = get().locale;
         const response = await searchCards(query, page, order, dir, offlineNameQuery);

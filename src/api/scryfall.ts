@@ -120,6 +120,22 @@ export async function scryfallFetch<T>(
   throw new Error(errorMsg);
 }
 
+export async function autocompleteCardNames(query: string, signal: AbortSignal): Promise<string[]> {
+  try {
+    const { data } = await scryfallFetch<{ data: string[] }>(
+      `${SCRYFALL_API}/cards/autocomplete?q=${encodeURIComponent(query)}`,
+      "Failed to autocomplete card names",
+      { signal },
+    );
+    return data;
+  } catch {
+    signal.throwIfAborted();
+    const names = await localCardNames();
+    signal.throwIfAborted();
+    return names ? (cachedNameMatches(query, names, true) ?? []) : [];
+  }
+}
+
 export async function searchCards(
   query: string,
   page: number = 1,

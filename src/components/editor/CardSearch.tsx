@@ -1114,7 +1114,7 @@ export function CardSearch({
             type="button"
             size="sm"
             variant="selected"
-            className="ml-auto flex xl:hidden"
+            className="ml-auto flex xl:@deck-browse-dock/deck-panes:hidden"
             aria-expanded={true}
             onClick={onClose}
           >

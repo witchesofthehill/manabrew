@@ -49,6 +49,9 @@ export function DeckTextInput({
       rememberScroll() {
         editor.current?.rememberScroll();
       },
+      dismissCompletion() {
+        return editor.current?.dismissCompletion() ?? false;
+      },
     }),
     [],
   );

@@ -281,7 +281,7 @@ export default function DeckEditor() {
     ref: searchRef,
     dockRef: searchDockRef,
     visible: searchPresent,
-  } = useDeckEditorPane(view === "editor" && showSearch, reducedMotion, docked);
+  } = useDeckEditorPane(view === "editor" && showSearch, reducedMotion);
   const {
     ref: previewRef,
     dockRef: previewDockRef,
@@ -1127,78 +1127,79 @@ export default function DeckEditor() {
       >
         <div
           ref={workspaceRef}
-          className="@container grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem] xl:grid-cols-[minmax(0,1fr)_auto_auto]"
+          className="@container/deck-workspace grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]"
         >
-          <div
-            className={cn(
-              "col-start-1 row-start-1 min-h-0 min-w-0",
-              searchVisible && "hidden xl:block",
-            )}
-          >
-            <DeckBuilder
-              key={editorSessionId}
-              onSelectionChange={(selectedCards) => {
-                selectedCardsRef.current = selectedCards;
-              }}
-              onOpenSearch={isReadOnly ? undefined : openCardSearch}
-              onReplaceCard={openCardReplacement}
-              onToggleSearch={
-                isReadOnly ? undefined : () => (showSearch ? closeCardSearch() : openCardSearch())
-              }
-              searchOpen={showSearch}
-              searchTriggerRef={searchTriggerRef}
-              onReadOnlyDeckImported={(id) => {
-                restoredParamRef.current = id;
-                setStateView("editor");
-                setSearchParams({ deck: id }, { replace: true, state: { directToEditor: true } });
-              }}
-              previewController={previewController}
-              onDeckDeleted={() => {
-                setCardBrowser(null);
-                setStateView("list");
-                navigate(ROUTES.DECK_EDITOR, { replace: true, state: null });
-              }}
-              previewCollapsed={previewCollapsed}
-              onPreviewCollapsedChange={setPreviewCollapsedValue}
-              resumedPublication={
-                publishEnabled && routeState?.resumeCurrentPublish ? routePublishingDeck : null
-              }
-              onResumedPublicationClose={() =>
-                navigate(`${location.pathname}${location.search}`, {
-                  replace: true,
-                  state: { directToEditor: true },
-                })
-              }
-            />
-          </div>
-          {activeBrowser && !isReadOnly && (
+          <div className="@container/deck-panes grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
             <div
-              ref={searchDockRef}
               className={cn(
-                "col-start-1 row-start-1 min-h-0 min-w-0 xl:col-start-2 xl:w-max xl:overflow-clip",
-                !searchVisible && "hidden",
+                "col-start-1 row-start-1 min-h-0 min-w-0",
+                searchVisible && "hidden xl:@deck-browse-dock/deck-panes:block",
               )}
             >
-              <aside
-                ref={searchRef}
-                inert={!showSearch}
-                aria-label="Browse cards"
-                className="h-full min-h-0 w-full min-w-0 overflow-hidden xl:w-[min(35cqw,36rem)] xl:border-l"
-              >
-                <CardSearch
-                  key={editorSessionId}
-                  onClose={closeCardSearch}
-                  previewController={previewController}
-                  focusSignal={activeBrowser.focusSignal}
-                  replacement={activeBrowser.replacement}
-                  onCancelReplacement={openCardSearch}
-                />
-              </aside>
+              <DeckBuilder
+                key={editorSessionId}
+                onSelectionChange={(selectedCards) => {
+                  selectedCardsRef.current = selectedCards;
+                }}
+                onOpenSearch={isReadOnly ? undefined : openCardSearch}
+                onReplaceCard={openCardReplacement}
+                onToggleSearch={
+                  isReadOnly ? undefined : () => (showSearch ? closeCardSearch() : openCardSearch())
+                }
+                searchOpen={showSearch}
+                searchTriggerRef={searchTriggerRef}
+                onReadOnlyDeckImported={(id) => {
+                  restoredParamRef.current = id;
+                  setStateView("editor");
+                  setSearchParams({ deck: id }, { replace: true, state: { directToEditor: true } });
+                }}
+                previewController={previewController}
+                onTogglePreview={togglePreview}
+                onDeckDeleted={() => {
+                  setCardBrowser(null);
+                  setStateView("list");
+                  navigate(ROUTES.DECK_EDITOR, { replace: true, state: null });
+                }}
+                resumedPublication={
+                  publishEnabled && routeState?.resumeCurrentPublish ? routePublishingDeck : null
+                }
+                onResumedPublicationClose={() =>
+                  navigate(`${location.pathname}${location.search}`, {
+                    replace: true,
+                    state: { directToEditor: true },
+                  })
+                }
+              />
             </div>
-          )}
+            {activeBrowser && !isReadOnly && (
+              <div
+                ref={searchDockRef}
+                className={cn(
+                  "col-start-1 row-start-1 min-h-0 min-w-full xl:@deck-browse-dock/deck-panes:col-start-2 xl:@deck-browse-dock/deck-panes:w-max xl:@deck-browse-dock/deck-panes:min-w-0 xl:@deck-browse-dock/deck-panes:max-w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:overflow-clip",
+                  !searchVisible && "hidden",
+                )}
+              >
+                <aside
+                  ref={searchRef}
+                  inert={!showSearch}
+                  aria-label="Browse cards"
+                  className="h-full min-h-0 w-full min-w-0 overflow-hidden xl:@deck-browse-dock/deck-panes:w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:border-l"
+                >
+                  <CardSearch
+                    key={editorSessionId}
+                    onClose={closeCardSearch}
+                    previewController={previewController}
+                    focusSignal={activeBrowser.focusSignal}
+                    replacement={activeBrowser.replacement}
+                    onCancelReplacement={openCardSearch}
+                  />
+                </aside>
+              </div>
+            )}
+          </div>
           <div
             ref={previewDockRef}
-            className="col-start-2 row-start-1 min-h-0 min-w-0 max-lg:hidden xl:col-start-3 xl:w-max xl:overflow-clip"
+            className="col-start-2 row-start-1 min-h-0 min-w-0 max-lg:hidden xl:w-max xl:overflow-clip"
           >
             <CardPreviewRail
               expandedRef={previewRef}

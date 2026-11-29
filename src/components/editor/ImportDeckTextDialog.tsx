@@ -212,6 +212,11 @@ export function ImportDeckTextDialog({
       <DialogContent
         className="grid-cols-[minmax(0,1fr)] max-w-2xl"
         {...(!description && { "aria-describedby": undefined })}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing || event.repeat || editor.current?.dismissCompletion()) {
+            event.preventDefault();
+          }
+        }}
         onOpenAutoFocus={(event) => {
           if (!editor.current) return;
           event.preventDefault();

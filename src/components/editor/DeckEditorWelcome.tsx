@@ -42,7 +42,7 @@ const STEPS = [
   },
   {
     title: `Organize your way`,
-    description: `Switch between List, Grid, and Stacks with the view icons. Use Group and Sort to arrange cards, and View options to save a view.`,
+    description: `Switch between List, Grid, and Stacks with the view icons. Use Group and Sort to arrange cards.`,
     icon: Layers,
     tips: [
       "Collapse sections you do not need",

@@ -1,3 +1,4 @@
+import { closeCompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { StateEffect, StateField } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
@@ -6,7 +7,6 @@ import {
   EditorView,
   highlightActiveLine,
   keymap,
-  lineNumbers,
   placeholder,
   WidgetType,
 } from "@codemirror/view";
@@ -15,10 +15,12 @@ import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { Ref, RefObject } from "react";
 import type { DeckListIssue, DeckListSpan } from "@/lib/deckImport";
 import { useScryfallStore } from "@/stores/useScryfallStore";
+import { deckTextCompletion } from "./deckTextCompletion";
 
 export interface DeckTextEditorHandle {
   focus: (issue?: DeckListIssue) => void;
   rememberScroll: () => void;
+  dismissCompletion: () => boolean;
 }
 
 interface DeckTextEditorProps {
@@ -87,13 +89,6 @@ const deckTheme = EditorView.theme({
   ".cm-scroller": { fontFamily: "inherit", overflow: "auto" },
   ".cm-content": { padding: "0.5rem 0", caretColor: "var(--foreground)" },
   ".cm-line": { padding: "0 0.75rem" },
-  ".cm-gutters": {
-    backgroundColor: "var(--muted)",
-    borderColor: "var(--border)",
-    color: "var(--muted-foreground)",
-    fontVariantNumeric: "tabular-nums",
-  },
-  ".cm-lineNumbers .cm-gutterElement": { minWidth: "2.5rem", padding: "0 0.5rem" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--muted) 40%, transparent)" },
   ".cm-content ::selection": {
     backgroundColor: "var(--selection)",
@@ -153,6 +148,10 @@ export default function DeckTextEditor({
       rememberScroll() {
         savedScroll.current = viewRef.current?.scrollSnapshot();
       },
+      dismissCompletion() {
+        const view = viewRef.current;
+        return view?.hasFocus ? closeCompletion(view) : false;
+      },
     }),
     [],
   );
@@ -166,7 +165,7 @@ export default function DeckTextEditor({
       extensions: [
         deckTheme,
         deckMarks,
-        lineNumbers(),
+        deckTextCompletion(host.closest<HTMLElement>('[role="dialog"]')),
         highlightActiveLine(),
         EditorView.lineWrapping,
         history(),

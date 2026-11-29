@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   CircleAlert,
   CircleDollarSign,
   LibraryBig,
@@ -38,7 +37,6 @@ export function DeckStatusSummary({
   budgetTracked,
   onNavigate,
 }: DeckStatusSummaryProps) {
-  const issueCount = legalityErrors + unsupportedCards;
   const severity = legalityErrors > 0 ? "error" : unsupportedCards > 0 ? "warning" : "healthy";
   const StatusIcon =
     severity === "error" ? CircleAlert : severity === "warning" ? AlertTriangle : CheckCircle2;
@@ -49,12 +47,10 @@ export function DeckStatusSummary({
         <Button variant="ghost" size="sm" className="shrink-0" title="Deck checks">
           <span className={cn("inline-flex items-center gap-1.5", CHECK_TONE[severity])}>
             <StatusIcon className="size-3.5" aria-hidden="true" />
-            {issueCount > 0 ? `${issueCount} to review` : "Deck healthy"}
           </span>
-          <ChevronDown className="size-3" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+      <DropdownMenuContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
         <StatusItem
           icon={<AlertTriangle className="h-3.5 w-3.5" />}
           label="Format legality"

@@ -6,7 +6,7 @@ const OFFSCREEN_PANE = { translate: "100%", clipPath: "inset(0 100% 0 0)" };
 export function useDeckEditorPane(
   open: boolean,
   reducedMotion: boolean,
-  docked: boolean,
+  docked?: boolean,
   collapsedWidth = "0px",
 ) {
   const ref = useRef<HTMLElement>(null);
@@ -24,7 +24,9 @@ export function useDeckEditorPane(
     const previous = animationRef.current;
     animationRef.current = null;
     const pane = ref.current;
-    const target = docked ? dockRef.current : pane;
+    const dock = dockRef.current;
+    const animateWidth = docked ?? (dock && getComputedStyle(dock).gridColumnStart === "2");
+    const target = animateWidth ? dock : pane;
     if (!visible || reducedMotion || !pane || !target?.animate || !target.getClientRects().length) {
       previous?.animation.cancel();
       if (!open && visible) {
@@ -44,8 +46,8 @@ export function useDeckEditorPane(
       return;
     }
 
-    const expandedWidth = docked ? getComputedStyle(pane).inlineSize : "";
-    const frames = docked
+    const expandedWidth = animateWidth ? getComputedStyle(pane).inlineSize : "";
+    const frames = animateWidth
       ? [
           { inlineSize: current?.inlineSize ?? (open ? collapsedWidth : expandedWidth) },
           { inlineSize: open ? expandedWidth : collapsedWidth },

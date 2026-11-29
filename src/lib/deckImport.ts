@@ -164,11 +164,21 @@ export function parseDeckListTextReview(text: string, includeSyntax = false) {
   return { entries, unrecognizedLines, hasSections: sawHeader, syntax };
 }
 
+export function deckListCardNameRange(source: string, cursor: number) {
+  const line = source.trimStart();
+  const bracketed = BRACKETED_LINE_REGEX.exec(line);
+  const from = source.length - line.length + (bracketed ? 1 : 0);
+  const range = { from: 0, to: 0 };
+  parseDeckEntry(bracketed?.[1] ?? line, "main", from, undefined, range);
+  return cursor > range.from && cursor <= range.to ? range : null;
+}
+
 function parseDeckEntry(
   line: string,
   section: DeckListSection,
   from: number,
   syntax: DeckListSpan[] | undefined,
+  nameRange?: { from: number; to: number },
 ): ParsedDeckEntry | DeckListIssue["problem"] {
   const match = DECK_LINE_REGEX.exec(line);
   if (!match) return "entry";
@@ -193,6 +203,10 @@ function parseDeckEntry(
   const printing = SET_SUFFIX_REGEX.exec(rest);
   const name = (printing ? rest.slice(0, printing.index) : rest).trim();
   if (!name) return "entry";
+  if (nameRange) {
+    nameRange.from = restFrom;
+    nameRange.to = restFrom + name.length;
+  }
 
   if (syntax) {
     syntax.push({ kind: "quantity", from, to: from + match[1].length + match[2].length });

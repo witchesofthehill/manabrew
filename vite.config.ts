@@ -1,5 +1,5 @@
 import path from "path";
-import { readFileSync } from "fs";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -105,6 +105,28 @@ function cardGlintAssets(): Plugin {
   };
 }
 
+function publicAssets(): Plugin {
+  let publicDir: string;
+  return {
+    name: "public-assets",
+    apply: "build",
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    writeBundle({ dir }) {
+      if (!dir || !publicDir || !existsSync(publicDir)) return;
+      const privatePack = path.join(publicDir, "collection-scanner");
+      const includePack = process.env.MANABREW_PRIVATE_SCANNER_PACK === "1";
+      cpSync(publicDir, dir, {
+        recursive: true,
+        dereference: true,
+        force: false,
+        filter: (source) => includePack || source !== privatePack,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -120,6 +142,7 @@ export default defineConfig({
     crossOriginIsolation(),
     cardGlintAssets(),
     privateSourceMaps(),
+    publicAssets(),
   ],
   resolve: {
     alias: {
@@ -206,6 +229,7 @@ export default defineConfig({
   },
   assetsInclude: ["**/*.wasm"],
   build: {
+    copyPublicDir: false,
     target: "esnext",
     sourcemap: "hidden",
     rollupOptions: {

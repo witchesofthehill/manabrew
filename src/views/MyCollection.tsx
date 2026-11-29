@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Download,
   LayoutGrid,
   LibraryBig,
   List,
   MoreHorizontal,
+  ScanLine,
   Search,
   Trash2,
   Upload,
 } from "lucide-react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CollectionCard } from "@/components/collection/CollectionCard";
 import { CollectionDeleteDialog } from "@/components/collection/CollectionDeleteDialog";
@@ -25,6 +27,7 @@ import {
 import { CollectionImportDialog } from "@/components/collection/CollectionImportDialog";
 import { CardPreviewDetails } from "@/components/game/CardPreviewDetails";
 import { CardPreviewRail } from "@/components/game/CardPreviewRail";
+import { isFeatureEnabled } from "@/featureFlags";
 import { useCardCollection } from "@/hooks/useCardCollection";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
@@ -39,12 +42,68 @@ import { deckCardToPreviewDto, scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useCollectionStore } from "@/stores/useCollectionStore";
 import { chooseImageUrisForCard } from "@/stores/useScryfallStore";
+
+const CollectionScanner = lazy(() => import("@/components/collection/CollectionScanner"));
+
 export default function MyCollection() {
   useCardCollection();
+  const authStatus = useAuthStore((state) => state.status);
+  const accountId = useAuthStore((state) => state.account?.id);
+  const [searchParams] = useSearchParams();
+  if (authStatus === "unknown") return null;
+  if (authStatus !== "signedIn") return <Navigate to={ROUTES.SETTINGS} replace />;
+
+  const scannerEnabled = isFeatureEnabled("collectionScanner") && accountId;
+  const showScanner = scannerEnabled && searchParams.get("tab") === "scan";
+  const inventoryParams = new URLSearchParams(searchParams);
+  inventoryParams.delete("tab");
+  const scanParams = new URLSearchParams(inventoryParams);
+  scanParams.set("tab", "scan");
+  const tabs = scannerEnabled && (
+    <nav aria-label="My Collection" className="mb-5 flex shrink-0 gap-2 border-b pb-3">
+      <Button asChild variant={showScanner ? "ghost" : "selected"}>
+        <Link
+          to={{ search: inventoryParams.toString() }}
+          aria-current={showScanner ? undefined : "page"}
+        >
+          <LibraryBig aria-hidden="true" /> Collection
+        </Link>
+      </Button>
+      <Button asChild variant={showScanner ? "selected" : "ghost"}>
+        <Link
+          to={{ search: scanParams.toString() }}
+          aria-current={showScanner ? "page" : undefined}
+        >
+          <ScanLine aria-hidden="true" /> Scan cards
+        </Link>
+      </Button>
+    </nav>
+  );
+
+  if (showScanner && accountId) {
+    return (
+      <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+        {tabs}
+        <Suspense
+          fallback={
+            <p role="status" className="text-ui-body">
+              Opening scanner…
+            </p>
+          }
+        >
+          <CollectionScanner key={accountId} accountId={accountId} />
+        </Suspense>
+      </div>
+    );
+  }
+  return <CollectionInventory tabs={tabs} />;
+}
+
+function CollectionInventory({ tabs }: { tabs: ReactNode }) {
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
   const shortTouch = shortScreen && isTouch;
-  const authStatus = useAuthStore((state) => state.status);
+  const accountId = useAuthStore((state) => state.account?.id);
   const quantities = useCollectionStore((state) => state.quantities);
   const setQuantity = useCollectionStore((state) => state.setQuantity);
   const mergeQuantities = useCollectionStore((state) => state.mergeQuantities);
@@ -74,8 +133,6 @@ export default function MyCollection() {
     [collectionRows, query],
   );
   const visibleRows = rows.slice(0, visibleRowCount);
-  if (authStatus === "unknown") return null;
-  if (authStatus !== "signedIn") return <Navigate to={ROUTES.SETTINGS} replace />;
   function exportCollection() {
     const csv = [
       "Quantity,Card Name,Set Code,Collector Number,Foil",
@@ -114,6 +171,7 @@ export default function MyCollection() {
           shortTouch && "py-4 sm:py-4",
         )}
       >
+        {tabs}
         <div className="w-full">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
@@ -127,10 +185,21 @@ export default function MyCollection() {
                   : `${Object.keys(quantities).length} collection entries`}
               </p>
               {syncError && (
-                <p className="mt-1 break-words text-ui-body text-destructive">
-                  Account sync failed. Changes are preserved locally and will retry on the next
-                  edit.
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <p role="status" className="text-ui-body text-destructive">
+                    Account sync failed.
+                  </p>
+                  {accountId && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={loading}
+                      onClick={() => void useCollectionStore.getState().initialize(accountId)}
+                    >
+                      Retry sync
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
             {isTouch ? (

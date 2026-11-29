@@ -5,9 +5,16 @@ import { useAuthStore } from "@/stores/useAuthStore";
 
 const LOCAL_COLLECTION_KEY = "manabrew-card-collection";
 const PENDING_ACCOUNT_COLLECTION_KEY = "manabrew-pending-account-collection";
-let accountSaveQueue = Promise.resolve();
+let accountSaveQueue: Promise<void> | undefined;
 let collectionInitialization = Promise.resolve();
 let collectionInitializationId = 0;
+
+export class PendingCollectionSyncError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Collection sync failed", { cause });
+    this.name = "PendingCollectionSyncError";
+  }
+}
 
 function readLocalCollection(): Record<string, number> {
   try {
@@ -66,8 +73,13 @@ function readPendingAccountCollection(accountId: string): PendingAccountCollecti
   return readPendingAccountCollections()[accountId] ?? null;
 }
 
-function clearPendingAccountCollection(accountId: string) {
+function clearPendingAccountCollection(
+  accountId: string,
+  expected: PendingAccountCollection | null,
+) {
+  if (!expected) return;
   const pending = readPendingAccountCollections();
+  if (JSON.stringify(pending[accountId]) !== JSON.stringify(expected)) return;
   delete pending[accountId];
   if (Object.keys(pending).length > 0) {
     localStorage.setItem(PENDING_ACCOUNT_COLLECTION_KEY, JSON.stringify(pending));
@@ -94,26 +106,34 @@ function queueAccountSave(
   accountId: string,
   quantities: Record<string, number>,
   baseQuantities: Record<string, number>,
+  pendingOnDisk = false,
 ): Promise<void> {
-  const request = accountSaveQueue
+  const prewritten = pendingOnDisk ? readPendingAccountCollection(accountId) : null;
+  const request = (accountSaveQueue ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() => {
-      if (useAuthStore.getState().account?.id !== accountId) {
-        writePendingAccountCollection(accountId, quantities, baseQuantities);
-        throw new Error("Collection account changed before this edit could sync");
-      }
+    .then(async () => {
+      const checkAccount = () => {
+        if (useAuthStore.getState().account?.id !== accountId) {
+          throw new Error("Collection account changed before this edit could sync");
+        }
+      };
       const state = useCollectionStore.getState();
+      const initializationId = collectionInitializationId;
+      const pendingToClear = prewritten ?? readPendingAccountCollection(accountId);
       let pending = quantities;
       let pendingBase = baseQuantities;
-      const save = async () => {
-        let desired = pending;
-        let version = state.version;
+      let desired = pending;
+      let version = state.version;
+      try {
+        checkAccount();
         try {
           const saved = await saveAccountCollection(toPayload(desired, version));
           version = saved.version ?? version + 1;
         } catch (error) {
           if (!(error instanceof HubRequestError) || error.status !== 409) throw error;
+          checkAccount();
           const remote = await fetchAccountCollection();
+          checkAccount();
           const remoteQuantities = Object.fromEntries(
             remote.cards.map((card) => [card.cardKey, card.quantity]),
           );
@@ -124,27 +144,48 @@ function queueAccountSave(
           const saved = await saveAccountCollection(toPayload(desired, version));
           version = saved.version ?? version + 1;
         }
-        if (useCollectionStore.getState().accountId === accountId) {
-          clearPendingAccountCollection(accountId);
-          useCollectionStore.setState({
-            version,
-            quantities: desired,
-            syncedQuantities: desired,
-            error: null,
-          });
+      } catch (error) {
+        try {
+          if (
+            JSON.stringify(readPendingAccountCollection(accountId)) ===
+            JSON.stringify(pendingToClear)
+          ) {
+            writePendingAccountCollection(accountId, pending, pendingBase);
+          }
+        } catch (storageError) {
+          if (!pendingOnDisk) throw storageError;
         }
-      };
-      return save().catch((error) => {
-        writePendingAccountCollection(accountId, pending, pendingBase);
-        throw error;
-      });
+        throw new PendingCollectionSyncError(error);
+      }
+      try {
+        clearPendingAccountCollection(accountId, pendingToClear);
+      } catch {
+        // Do not report an acknowledged write as failed.
+      }
+      if (
+        collectionInitializationId === initializationId &&
+        useCollectionStore.getState().accountId === accountId &&
+        useAuthStore.getState().account?.id === accountId
+      ) {
+        useCollectionStore.setState({
+          version,
+          quantities: desired,
+          syncedQuantities: desired,
+          error: null,
+        });
+      }
     });
   accountSaveQueue = request;
+  const finish = () => {
+    if (accountSaveQueue === request) accountSaveQueue = undefined;
+  };
+  void request.then(finish, finish);
   return request;
 }
 
 interface CollectionState {
   accountId: string | null;
+  accountLoaded: boolean;
   version: number;
   quantities: Record<string, number>;
   syncedQuantities: Record<string, number>;
@@ -152,12 +193,16 @@ interface CollectionState {
   error: string | null;
   initialize: (accountId: string | null) => Promise<void>;
   setQuantity: (cardKey: string, quantity: number) => Promise<void>;
-  mergeQuantities: (quantities: Record<string, number>) => Promise<void>;
+  mergeQuantities: (
+    quantities: Record<string, number>,
+    expectedAccountId?: string,
+  ) => Promise<void>;
   replaceQuantities: (quantities: Record<string, number>) => Promise<void>;
 }
 
 export const useCollectionStore = create<CollectionState>((set, get) => ({
   accountId: null,
+  accountLoaded: false,
   version: 0,
   quantities: {},
   syncedQuantities: {},
@@ -168,13 +213,14 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
       await collectionInitialization;
       return;
     }
-    if (get().accountId === accountId && !get().error && Object.keys(get().quantities).length > 0) {
+    if (accountId && get().accountId === accountId && get().accountLoaded && !get().error) {
       return;
     }
     if (!accountId) {
       collectionInitializationId += 1;
       set({
         accountId: null,
+        accountLoaded: false,
         version: 0,
         quantities: readLocalCollection(),
         syncedQuantities: {},
@@ -185,18 +231,31 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
     }
     const initializationId = ++collectionInitializationId;
     const local = readLocalCollection();
-    const pendingAccountCollection = readPendingAccountCollection(accountId);
-    const quantitiesWhileLoading = get().accountId === null ? local : {};
+    const pendingAtStart = readPendingAccountCollection(accountId);
+    const previous = get();
+    const sameAccount = previous.accountId === accountId;
     set({
       accountId,
-      version: 0,
-      quantities: quantitiesWhileLoading,
-      syncedQuantities: {},
+      accountLoaded: sameAccount && previous.accountLoaded,
+      version: sameAccount ? previous.version : 0,
+      quantities:
+        pendingAtStart?.quantities ??
+        (sameAccount ? previous.quantities : previous.accountId === null ? local : {}),
+      syncedQuantities:
+        pendingAtStart?.syncedQuantities ?? (sameAccount ? previous.syncedQuantities : {}),
       loading: true,
       error: null,
     });
     const initialize = async () => {
       try {
+        if (accountSaveQueue) await accountSaveQueue.catch(() => undefined);
+        if (
+          initializationId !== collectionInitializationId ||
+          useAuthStore.getState().account?.id !== accountId
+        ) {
+          return;
+        }
+        const pendingAccountCollection = readPendingAccountCollection(accountId);
         const remote = await fetchAccountCollection();
         if (
           initializationId !== collectionInitializationId ||
@@ -228,7 +287,19 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
             version = saved.version ?? version + 1;
           } catch (error) {
             if (!(error instanceof HubRequestError) || error.status !== 409) throw error;
+            if (
+              initializationId !== collectionInitializationId ||
+              useAuthStore.getState().account?.id !== accountId
+            ) {
+              return;
+            }
             const latest = await fetchAccountCollection();
+            if (
+              initializationId !== collectionInitializationId ||
+              useAuthStore.getState().account?.id !== accountId
+            ) {
+              return;
+            }
             const latestQuantities = Object.fromEntries(
               latest.cards.map((card) => [card.cardKey, card.quantity]),
             );
@@ -246,6 +317,7 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
             version = saved.version ?? version + 1;
           }
           remote.version = version;
+          clearPendingAccountCollection(accountId, pendingAccountCollection);
           if (
             initializationId !== collectionInitializationId ||
             useAuthStore.getState().account?.id !== accountId
@@ -253,10 +325,10 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
             return;
           }
           localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          clearPendingAccountCollection(accountId);
         }
         if (get().accountId === accountId) {
           set({
+            accountLoaded: true,
             version: remote.version ?? 0,
             quantities,
             syncedQuantities: quantities,
@@ -302,7 +374,6 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
         await queueAccountSave(accountId, quantities, baseQuantities);
         if (get().accountId === accountId) {
           localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          clearPendingAccountCollection(accountId);
           set({ error: null });
         }
       } catch (error) {
@@ -313,8 +384,11 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
       }
     } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(quantities));
   },
-  mergeQuantities: async (imported) => {
+  mergeQuantities: async (imported, expectedAccountId) => {
     const intendedAccountId = get().accountId;
+    if (expectedAccountId !== undefined && intendedAccountId !== expectedAccountId) {
+      throw new Error("Collection account changed before this scan could be applied");
+    }
     const pendingBaseQuantities = get().syncedQuantities;
     const pendingQuantities = { ...get().quantities };
     for (const [cardKey, quantity] of Object.entries(imported)) {
@@ -325,6 +399,18 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
       }
     }
     await collectionInitialization;
+    if (expectedAccountId !== undefined) {
+      await accountSaveQueue?.catch(() => undefined);
+      if (
+        get().accountId !== expectedAccountId ||
+        useAuthStore.getState().account?.id !== expectedAccountId
+      ) {
+        throw new Error("Collection account changed before this scan could be applied");
+      }
+      if (!get().accountLoaded || get().loading) {
+        throw new Error("Load your collection before saving scans");
+      }
+    }
     if (get().accountId !== intendedAccountId) {
       if (intendedAccountId) {
         writePendingAccountCollection(intendedAccountId, pendingQuantities, pendingBaseQuantities);
@@ -338,14 +424,21 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
       const amount = Math.max(0, Math.floor(quantity));
       if (amount > 0) quantities[normalized] = (quantities[normalized] ?? 0) + amount;
     }
+    if (expectedAccountId !== undefined) {
+      writePendingAccountCollection(expectedAccountId, quantities, baseQuantities);
+    }
     set({ quantities });
     const accountId = intendedAccountId;
     if (accountId) {
       try {
-        await queueAccountSave(accountId, quantities, baseQuantities);
-        if (get().accountId === accountId) {
+        await queueAccountSave(
+          accountId,
+          quantities,
+          baseQuantities,
+          expectedAccountId !== undefined,
+        );
+        if (expectedAccountId === undefined && get().accountId === accountId) {
           localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          clearPendingAccountCollection(accountId);
           set({ error: null });
         }
       } catch (error) {
@@ -381,7 +474,6 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
         await queueAccountSave(accountId, normalized, baseQuantities);
         if (get().accountId === accountId) {
           localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          clearPendingAccountCollection(accountId);
           set({ error: null });
         }
       } catch (error) {

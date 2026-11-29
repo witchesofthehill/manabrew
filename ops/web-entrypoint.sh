@@ -73,6 +73,18 @@ json_string() {
 		fi
 		;;
 	esac
+	case "$(printf '%s' "${COLLECTION_SCANNER:-}" | tr '[:upper:]' '[:lower:]')" in
+	1 | true | yes | on)
+		if [ -r /srv/manabrew/collection-scanner/manifest.json ]; then
+			flags="${flags} collectionScanner: true,"
+			case "$(printf '%s' "${COLLECTION_SCANNER_CONTINUOUS:-}" | tr '[:upper:]' '[:lower:]')" in
+			1 | true | yes | on) flags="${flags} collectionScannerContinuous: true," ;;
+			esac
+		else
+			echo "[entrypoint] COLLECTION_SCANNER is set but no scanner pack is staged; leaving Scan cards hidden." >&2
+		fi
+		;;
+	esac
 	if [ -n "${flags}" ]; then
 		echo "  featureFlags: {${flags} },"
 	fi

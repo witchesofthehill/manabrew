@@ -38,6 +38,7 @@ describe("collection account saves", () => {
     saveAccountCollection.mockReset();
     useCollectionStore.setState({
       accountId: "acct-1",
+      accountLoaded: false,
       version: 0,
       quantities: {},
       syncedQuantities: {},

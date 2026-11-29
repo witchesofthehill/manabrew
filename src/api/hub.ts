@@ -70,9 +70,20 @@ function missingCapabilityFromBody(body: string): Capability | null {
   }
 }
 
-export async function hubRequest(path: string, init?: RequestInit): Promise<Response> {
-  const refreshToken = useAuthStore.getState().refreshToken;
+export async function hubRequest(
+  path: string,
+  init?: RequestInit,
+  bindSession = false,
+): Promise<Response> {
+  const { refreshToken, account } = useAuthStore.getState();
   const token = await getAccessToken();
+  if (
+    bindSession &&
+    (!token ||
+      useAuthStore.getState().refreshToken !== refreshToken ||
+      useAuthStore.getState().account?.id !== account?.id)
+  )
+    throw new Error("Collection account changed before this request could sync");
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await platformFetch(`${getHubApiUrl()}${path}`, { ...init, headers });
@@ -132,7 +143,7 @@ export function fetchHubCapabilities(): Promise<HubCapabilities> {
 }
 
 export function fetchAccountCollection(): Promise<CardCollection> {
-  return hubJson<CardCollection>("/api/collection");
+  return hubRequest("/api/collection", undefined, true).then((response) => response.json());
 }
 
 export async function verifyCardPrintings(
@@ -157,11 +168,15 @@ export async function verifyCardPrintings(
 }
 
 export function saveAccountCollection(collection: CardCollection): Promise<CardCollection> {
-  return hubRequest("/api/collection", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(collection),
-  }).then(async (response) => {
+  return hubRequest(
+    "/api/collection",
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collection),
+    },
+    true,
+  ).then(async (response) => {
     if (response.status === 204) {
       return { ...collection, version: (collection.version ?? 0) + 1 };
     }

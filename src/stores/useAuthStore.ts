@@ -27,10 +27,15 @@ function dropAccessToken() {
 async function mintAccessToken(refreshToken: string): Promise<string | null> {
   try {
     const minted = await requestAccessToken(refreshToken);
+    if (useAuthStore.getState().refreshToken !== refreshToken) return null;
     holdAccessToken(minted.access_token, minted.expires_in);
     return minted.access_token;
   } catch (err) {
-    if (err instanceof AuthRequestError && err.status === 400) {
+    if (
+      err instanceof AuthRequestError &&
+      err.status === 400 &&
+      useAuthStore.getState().refreshToken === refreshToken
+    ) {
       await useAuthStore.getState().signOut();
     }
     return null;
@@ -44,9 +49,12 @@ export async function getAccessToken(): Promise<string | null> {
   if (accessToken && Date.now() < accessTokenExpiresAt - ACCESS_TOKEN_EXPIRY_MARGIN_MS) {
     return accessToken;
   }
-  pendingAccessToken ??= mintAccessToken(refreshToken).finally(() => {
-    pendingAccessToken = null;
-  });
+  if (!pendingAccessToken) {
+    const pending = mintAccessToken(refreshToken).finally(() => {
+      if (pendingAccessToken === pending) pendingAccessToken = null;
+    });
+    pendingAccessToken = pending;
+  }
   return pendingAccessToken;
 }
 

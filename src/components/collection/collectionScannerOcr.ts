@@ -1,0 +1,92 @@
+import type { ScannerOcrAssets } from "@/lib/collectionScanner.types";
+
+interface OcrReply {
+  status: "resolve" | "reject" | "progress";
+  data?: { text?: string };
+}
+
+export class CollectionScannerOcr {
+  private worker?: Worker;
+  private reject?: (error: Error) => void;
+  private job = 0;
+  private readonly assets: ScannerOcrAssets;
+  private disposed = false;
+
+  constructor(assets: ScannerOcrAssets) {
+    this.assets = assets;
+  }
+
+  async read(bitmap: ImageBitmap): Promise<string> {
+    if (this.disposed) return "";
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    if (!context) return "";
+    context.drawImage(bitmap, 0, 0);
+    try {
+      const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+      if (!image || this.disposed) return "";
+      const bytes = await image.arrayBuffer();
+      if (this.disposed) return "";
+      if (!this.worker) await this.start();
+      if (this.disposed) return "";
+      const result = await this.request(
+        "recognize",
+        { image: new Uint8Array(bytes), options: {}, output: { text: true } },
+        [bytes],
+      );
+      return result?.text ?? "";
+    } catch (error) {
+      this.dispose();
+      throw error;
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  }
+
+  private async start() {
+    this.worker = new Worker(this.assets.workerPath);
+    await this.request("load", { options: { lstmOnly: true, corePath: this.assets.corePath } });
+    await this.request("loadLanguage", {
+      langs: "eng",
+      options: { langPath: this.assets.langPath, gzip: false, cacheMethod: "none", lstmOnly: true },
+    });
+    await this.request("initialize", { langs: "eng", oem: 1, config: {} });
+    await this.request("setParameters", { params: { tessedit_pageseg_mode: "6" } });
+  }
+
+  private async request(action: string, payload: object, transfer: Transferable[] = []) {
+    const worker = this.worker;
+    if (!worker) throw new Error("Scanner stopped");
+    try {
+      return await new Promise<OcrReply["data"]>((resolve, reject) => {
+        const fail = () => reject(new Error("Printing OCR failed"));
+        this.reject = reject;
+        worker.onmessage = ({ data }: MessageEvent<OcrReply>) => {
+          if (data.status === "resolve") resolve(data.data);
+          if (data.status === "reject") fail();
+        };
+        worker.onerror = (event) => {
+          event.preventDefault();
+          fail();
+        };
+        worker.onmessageerror = fail;
+        worker.postMessage(
+          { workerId: "collection-scanner", jobId: String(++this.job), action, payload },
+          transfer,
+        );
+      });
+    } finally {
+      this.reject = undefined;
+      worker.onmessage = null;
+    }
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.reject?.(new Error("Scanner stopped"));
+  }
+}

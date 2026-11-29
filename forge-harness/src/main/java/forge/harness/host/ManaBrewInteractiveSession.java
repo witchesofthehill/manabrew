@@ -12,6 +12,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import forge.harness.protocol.*;
+import forge.ai.AiCache;
 import forge.card.CardStateName;
 import forge.game.Game;
 import forge.game.GameLogEntry;
@@ -336,6 +337,7 @@ public final class ManaBrewInteractiveSession {
 
     void restoreSnapshot(final SessionSnapshot snapshot) {
         snapshot.game.restoreGameState(game);
+        AiCache.clear(game);
         handKnowledge.restore(snapshot.handKnowledge);
     }
 

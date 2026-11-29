@@ -19,6 +19,7 @@ import forge.harness.protocol.ManaColor;
 import forge.harness.protocol.RoomDoor;
 import forge.harness.protocol.ZoneKind;
 
+import com.google.common.collect.Multimap;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -30,6 +31,7 @@ import forge.card.MagicColor;
 import forge.card.mana.ManaAtom;
 import forge.game.Game;
 import forge.game.GameEntity;
+import forge.ai.AiCache;
 import forge.ai.ComputerUtilCombat;
 import forge.game.card.Card;
 import forge.game.card.CardCollectionView;
@@ -51,6 +53,7 @@ import forge.game.zone.ZoneType;
 import forge.item.IPaperCard;
 import forge.item.PaperToken;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -901,8 +904,7 @@ public final class InteractiveSnapshotExtractor {
             // never calls it from; an escaped exception kills the game thread.
             if (attacking || combat.isBlocking(card)) {
                 try {
-                    dto.wouldDieInCombat =
-                            ComputerUtilCombat.combatantWouldBeDestroyed(card.getController(), card, combat);
+                    dto.wouldDieInCombat = CombatPreview.wouldBeDestroyed(game, card, combat);
                 } catch (final RuntimeException ignored) {
                     dto.wouldDieInCombat = false;
                 }
@@ -915,6 +917,37 @@ public final class InteractiveSnapshotExtractor {
             alternateState(dto, card, card.getAlternateState());
         }
         return dto;
+    }
+
+    private static final class CombatPreview {
+        private static final Map<Game, Multimap<String, List<Object>>> AI_CACHES = getAiCaches();
+
+        @SuppressWarnings("unchecked")
+        private static Map<Game, Multimap<String, List<Object>>> getAiCaches() {
+            try {
+                final Field field = AiCache.class.getDeclaredField("byGame");
+                field.setAccessible(true);
+                return (Map<Game, Multimap<String, List<Object>>>) field.get(null);
+            } catch (final ReflectiveOperationException error) {
+                throw new ExceptionInInitializerError(error);
+            }
+        }
+
+        private static boolean wouldBeDestroyed(final Game game, final Card card, final Combat combat) {
+            // Forge has no uncached entry point; hold its lock while using a private cache for the forecast.
+            synchronized (AI_CACHES) {
+                final var aiCache = AI_CACHES.remove(game);
+                try {
+                    return ComputerUtilCombat.combatantWouldBeDestroyed(card.getController(), card, combat);
+                } finally {
+                    if (aiCache == null) {
+                        AI_CACHES.remove(game);
+                    } else {
+                        AI_CACHES.put(game, aiCache);
+                    }
+                }
+            }
+        }
     }
 
     private static void alternateState(final CardDto dto, final Card card, final CardState face) {
@@ -1129,10 +1162,6 @@ public final class InteractiveSnapshotExtractor {
         return null;
     }
 
-    // CostAdjustment is a cast-time op: it needs an activating player (else NPE)
-    // and mutates the SpellAbility, so set/restore the activator, skip face-down
-    // casts (which would flip the card), run on a copied cost, and swallow any
-    // failure back to the printed cost. null = no reduction (UI keeps printed).
     private static String effectiveManaCost(final Card card) {
         if (card.isLand()) {
             return null;
@@ -1141,12 +1170,10 @@ public final class InteractiveSnapshotExtractor {
         if (sa == null || !sa.isSpell() || sa.isCastFaceDown() || sa.getPayCosts() == null) {
             return null;
         }
-        final Player previousActivator = sa.getActivatingPlayer();
+        final Player activator = sa.getActivatingPlayer();
         try {
-            if (sa.getActivatingPlayer() == null) {
-                sa.setActivatingPlayer(card.getController());
-            }
-            final Cost adjusted = CostAdjustment.adjust(sa.getPayCosts().copy(), sa, false);
+            final SpellAbility preview = sa.copy(card, activator == null ? card.getController() : activator, true);
+            final Cost adjusted = CostAdjustment.adjust(preview.getPayCosts(), preview, false);
             if (adjusted == null || adjusted.getCostMana() == null) {
                 return null;
             }
@@ -1155,8 +1182,6 @@ public final class InteractiveSnapshotExtractor {
             return effective.isEmpty() || effective.equals(printed) ? null : effective;
         } catch (final RuntimeException error) {
             return null;
-        } finally {
-            sa.setActivatingPlayer(previousActivator);
         }
     }
 

@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::http::HeaderMap;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::error::ProtocolError;
@@ -1066,6 +1067,15 @@ fn resume_ready_rematch(state: &Arc<ServerState>, room_id: &str) {
     }
 }
 
+pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(FORWARDED_FOR_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next_back())
+        .map(|ip| ip.trim().to_string())
+        .filter(|ip| !ip.is_empty())
+}
+
 /// Handle a single WebSocket connection from accept to close.
 pub async fn handle_connection(
     stream: tokio::net::TcpStream,
@@ -1077,13 +1087,7 @@ pub async fn handle_connection(
     let mut forwarded_for: Option<String> = None;
     #[allow(clippy::result_large_err)]
     let ws_stream = tokio_tungstenite::accept_hdr_async(stream, |req: &Request, resp: Response| {
-        forwarded_for = req
-            .headers()
-            .get(FORWARDED_FOR_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(',').next_back())
-            .map(|ip| ip.trim().to_string())
-            .filter(|ip| !ip.is_empty());
+        forwarded_for = forwarded_client_ip(req.headers());
         Ok(resp)
     })
     .await

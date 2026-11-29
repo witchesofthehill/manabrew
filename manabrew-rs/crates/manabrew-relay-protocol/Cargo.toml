@@ -1,6 +1,6 @@
 [package]
 name = "manabrew-relay-protocol"
-version = "7.0.0"
+version = "7.1.0"
 edition = "2021"
 license.workspace = true
 repository.workspace = true

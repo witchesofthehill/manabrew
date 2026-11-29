@@ -7,6 +7,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::analytics::AnalyticsHandle;
 use crate::chat::ChatHistory;
 use crate::client_build::ClientBuild;
+use crate::directory::Directory;
 use crate::identity::{IdentityVerifier, SessionIdentity};
 use crate::matchmaking::MatchQueue;
 use crate::protocol::identity_token::GUEST_SUBJECT_PREFIX;
@@ -92,6 +93,7 @@ pub struct ServerState {
     pub seal: Option<MessageSealer>,
     pub art_base_url: Option<String>,
     pub queue: Mutex<MatchQueue>,
+    pub directory: Mutex<Directory>,
 }
 
 impl ServerState {
@@ -118,6 +120,7 @@ impl ServerState {
             seal,
             art_base_url: None,
             queue: Mutex::new(MatchQueue::default()),
+            directory: Mutex::new(Directory::default()),
         }
     }
 

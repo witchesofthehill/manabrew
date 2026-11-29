@@ -381,6 +381,19 @@ function sameRecord(left: Record<string, number>, right: Record<string, number>)
   );
 }
 
+function sameOptionalStringRecord(
+  left: Readonly<Record<string, string | null>> | undefined,
+  right: Readonly<Record<string, string | null>> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const leftKeys = Object.keys(left);
+  return (
+    leftKeys.length === Object.keys(right).length &&
+    leftKeys.every((key) => left[key] === right[key])
+  );
+}
+
 function samePayManaInfo(
   left: PromptOverlaySpec["action"]["payManaCostInfo"],
   right: PromptOverlaySpec["action"]["payManaCostInfo"],
@@ -501,6 +514,7 @@ export function samePromptPresentation(
   if (
     left.currentPrompt !== right.currentPrompt ||
     left.gameView !== right.gameView ||
+    !sameOptionalStringRecord(left.playerAvatars, right.playerAvatars) ||
     left.turnColor !== right.turnColor ||
     left.sourceDeckCard !== right.sourceDeckCard ||
     left.modalHidden !== right.modalHidden ||

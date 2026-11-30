@@ -1,6 +1,7 @@
 export const DESKTOP_QUERY = "(min-width: 768px)";
 
 export const DECK_EDITOR_DOCK_QUERY = "(min-width: 80rem)";
+export const DECK_EDITOR_PREVIEW_QUERY = "(min-width: 64rem)";
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 export const SHORT_SCREEN_MAX_HEIGHT_PX = 520;

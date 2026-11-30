@@ -101,6 +101,13 @@ export interface DeckListIssue {
   problem: "entry" | "quantity";
 }
 
+export interface DeckListCardName {
+  name: string;
+  line: number;
+  from: number;
+  to: number;
+}
+
 type DeckListSection = "main" | "side" | "maybe" | "commander";
 
 export function parseDeckListTextReview(text: string, includeSyntax = false) {
@@ -114,6 +121,7 @@ export function parseDeckListTextReview(text: string, includeSyntax = false) {
   const entries: ParsedDeckEntry[] = [];
   const unrecognizedLines: DeckListIssue[] = [];
   const syntax: DeckListSpan[] | undefined = includeSyntax ? [] : undefined;
+  const cardNames: DeckListCardName[] = [];
   for (const sourceLine of text.split("\n")) {
     lineNumber += 1;
     const textFromStart = sourceLine.trimStart();
@@ -147,7 +155,8 @@ export function parseDeckListTextReview(text: string, includeSyntax = false) {
       continue;
     }
 
-    const entry = parseDeckEntry(line, section, from + (bracketed ? 1 : 0), syntax);
+    const nameRange = includeSyntax ? { from: 0, to: 0 } : undefined;
+    const entry = parseDeckEntry(line, section, from + (bracketed ? 1 : 0), syntax, nameRange);
     if (typeof entry === "string") {
       unrecognizedLines.push({
         line: lineNumber,
@@ -157,20 +166,26 @@ export function parseDeckListTextReview(text: string, includeSyntax = false) {
       });
       continue;
     }
+    if (nameRange) cardNames.push({ name: entry.name, line: lineNumber, ...nameRange });
     blockOf.push(block);
     entries.push(entry);
   }
   markHeaderlessCommanderBlock(entries, blockOf, sawHeader);
-  return { entries, unrecognizedLines, hasSections: sawHeader, syntax };
+  return { entries, unrecognizedLines, hasSections: sawHeader, syntax, cardNames };
+}
+
+export function deckListCardAtLine(source: string) {
+  const line = source.trim();
+  const bracketed = BRACKETED_LINE_REGEX.exec(line);
+  const from = source.length - source.trimStart().length + (bracketed ? 1 : 0);
+  const range = { from: 0, to: 0 };
+  const entry = parseDeckEntry(bracketed?.[1] ?? line, "main", from, undefined, range);
+  return typeof entry === "string" ? null : { entry, ...range };
 }
 
 export function deckListCardNameRange(source: string, cursor: number) {
-  const line = source.trimStart();
-  const bracketed = BRACKETED_LINE_REGEX.exec(line);
-  const from = source.length - line.length + (bracketed ? 1 : 0);
-  const range = { from: 0, to: 0 };
-  parseDeckEntry(bracketed?.[1] ?? line, "main", from, undefined, range);
-  return cursor > range.from && cursor <= range.to ? range : null;
+  const card = deckListCardAtLine(source);
+  return card && cursor > card.from && cursor <= card.to ? { from: card.from, to: card.to } : null;
 }
 
 function parseDeckEntry(

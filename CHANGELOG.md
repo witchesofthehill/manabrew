@@ -7,9 +7,9 @@
 - **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit inside their controls.
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
 - **Deck editor:** Decks with no cover art show a small image icon in the square beside the name. Cover art fills that square without moving the name or filter bar.
-- **Deck editor:** Edit as text in the three-dot menu shows empty sections, preserves signature spell assignments and requested sets, and applies the reviewed change as one undoable edit. Unresolved cards or printings block replacement.
-- **Deck editor:** Importing, adding from a list, and editing as text now show syntax colors and clickable diagnostics for unrecognized lines.
-- **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged.
+- **Deck editor:** Edit as text replaces the card area with a text editor. The Preview panel shows the highlighted suggestion or the card on the current line. Review and apply changes as one undoable edit. Empty sections, signature spells, and requested printings are preserved.
+- **Deck editor:** Importing, adding from a list, and editing as text show syntax colors and clickable diagnostics for unrecognized lines. The editor underlines card names that Scryfall cannot match exactly.
+- **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged. In the import dialogs, the highlighted suggestion shows a card image beside the list.
 - **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
 - **Deck editor:** Set symbols appear just before the set code in the text editor and in Change deck printings. Copied deck text stays plain.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.

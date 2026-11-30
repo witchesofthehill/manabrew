@@ -1,59 +1,328 @@
-import { autocompletion } from "@codemirror/autocomplete";
-import type { CompletionSource } from "@codemirror/autocomplete";
-import { EditorView, tooltips } from "@codemirror/view";
-import { deckListCardNameRange } from "@/lib/deckImport";
+import {
+  autocompletion,
+  insertCompletionText,
+  pickedCompletion,
+  selectedCompletion,
+} from "@codemirror/autocomplete";
+import type {
+  Completion,
+  CompletionContext,
+  CompletionResult,
+  CompletionSource,
+} from "@codemirror/autocomplete";
+import { StateEffect } from "@codemirror/state";
+import type { EditorState } from "@codemirror/state";
+import { EditorView, tooltips, ViewPlugin } from "@codemirror/view";
+import type { ViewUpdate } from "@codemirror/view";
+import { scryfallCardKey } from "@/api/scryfall";
+import { matchesIdentifier } from "@/api/scryfallBatch";
+import { deckListCardAtLine, deckListCardNameRange } from "@/lib/deckImport";
+import type { ParsedDeckEntry } from "@/lib/deckImport";
+import { deckCardToPreviewDto, scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { TOUCH_CAPABLE_QUERY } from "@/lib/responsive";
-import { useScryfallStore } from "@/stores/useScryfallStore";
+import { loadScryfallImage } from "@/lib/scryfallImageSource";
+import { cardKey, useScryfallStore } from "@/stores/useScryfallStore";
+import type { ScryfallCard } from "@/types/scryfall";
+import type { CardDto } from "@/protocol/game";
 
-const completeCardName: CompletionSource = async (context) => {
-  if (!context.state.selection.main.empty || context.view?.composing) return null;
-  const line = context.state.doc.lineAt(context.pos);
-  const cursor = context.pos - line.from;
-  const range = deckListCardNameRange(line.text, cursor);
-  if (!range) return null;
-  const query = line.text.slice(range.from, cursor).trimEnd();
-  if (query.length < 3) return null;
+export const deckTextPreviewActive = StateEffect.define<boolean>();
 
-  const controller = new AbortController();
-  context.addEventListener("abort", () => controller.abort(), { onDocChange: true });
-  const names = await useScryfallStore
-    .getState()
-    .autocompleteCardNames(query, controller.signal)
-    .catch(() => []);
-  if (context.aborted || context.view?.hasFocus === false || names.length === 0) return null;
-  if (!context.explicit && cursor === range.to && names[0] === query) return null;
+type PreviewTarget = Pick<ParsedDeckEntry, "name" | "setCode" | "collectorNumber" | "foil">;
+type DeckCompletion = Completion & { preview?: PreviewTarget };
 
+function deckTextPreviewTarget(state: EditorState): PreviewTarget | null {
+  const completion: DeckCompletion | null = selectedCompletion(state);
+  if (completion) return completion.preview ?? { name: completion.label };
+  const line = state.doc.lineAt(state.selection.main.head);
+  return deckListCardAtLine(line.text)?.entry ?? null;
+}
+
+async function resolveDeckTextPreview(target: PreviewTarget, signal: AbortSignal) {
+  const store = useScryfallStore.getState();
+  const info =
+    target.setCode && !target.collectorNumber
+      ? (await store.fetchCardCollection([target], signal)).get(
+          scryfallCardKey(target.name, target.setCode),
+        )
+      : (await store.getCard(target)).info;
+  if (
+    signal.aborted ||
+    !info ||
+    !matchesIdentifier(info, { name: target.name, set: target.setCode }) ||
+    (target.setCode &&
+      target.collectorNumber &&
+      !matchesIdentifier(info, {
+        set: target.setCode,
+        collector_number: target.collectorNumber,
+      }))
+  ) {
+    return null;
+  }
+  const card = scryfallToDeckCard(info);
+  card.identity.foil = target.foil;
+  return deckCardToPreviewDto(card);
+}
+
+function cursorPreview(onPreviewCard: (card: CardDto | null) => void) {
+  return ViewPlugin.fromClass(
+    class {
+      active = false;
+      targetKey: string | null = null;
+      timer: number | undefined;
+      controller: AbortController | undefined;
+
+      update(update: ViewUpdate) {
+        for (const transaction of update.transactions) {
+          for (const effect of transaction.effects) {
+            if (effect.is(deckTextPreviewActive)) this.active = effect.value;
+          }
+        }
+        this.sync(update.view);
+      }
+
+      sync(view: EditorView) {
+        const target = this.active ? deckTextPreviewTarget(view.state) : null;
+        const key = target
+          ? JSON.stringify([target.name, target.setCode, target.collectorNumber, target.foil])
+          : null;
+        if (key === this.targetKey) return;
+        this.targetKey = key;
+        this.clear();
+        if (!target) return;
+        const controller = new AbortController();
+        this.controller = controller;
+        this.timer = window.setTimeout(() => {
+          void resolveDeckTextPreview(target, controller.signal)
+            .then((card) => {
+              if (!controller.signal.aborted) onPreviewCard(card);
+            })
+            .catch(() => {
+              if (!controller.signal.aborted) onPreviewCard(null);
+            });
+        }, 150);
+      }
+
+      clear() {
+        window.clearTimeout(this.timer);
+        this.controller?.abort();
+        onPreviewCard(null);
+      }
+
+      destroy() {
+        this.clear();
+      }
+    },
+  );
+}
+
+function previewCard(target: PreviewTarget) {
+  const dom = document.createElement("div");
+  dom.className = "cm-deck-card-preview";
+  dom.textContent = "Loading preview…";
+
+  let active = true;
+  async function load() {
+    try {
+      const { uris } = await useScryfallStore.getState().getCard(target);
+      if (!active) return;
+      const src = await loadScryfallImage(uris.small);
+      if (!active) return;
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = src;
+      await image.decode();
+      if (active) dom.replaceChildren(image);
+    } catch {
+      if (active) dom.textContent = "Preview unavailable";
+    }
+  }
+  const timer = window.setTimeout(() => void load(), 150);
   return {
-    from: line.from + range.from,
-    to: line.from + range.to,
-    filter: false,
-    options: names.slice(0, 8).map((label) => ({ label })),
+    dom,
+    destroy() {
+      active = false;
+      window.clearTimeout(timer);
+    },
   };
-};
+}
+
+const setQueryPattern = /^[^()[\]#^]*$/;
+const setSuffixPattern = /^\)(?:\s+(?!(?:\*F\*|F)(?:\s|$))([^\s()[\]#^]+))?/i;
+
+interface SetQuery {
+  name: string;
+  from: number;
+  to: number;
+  collectorNumber?: string;
+}
+
+function setQuery(line: string, cursor: number): SetQuery | null {
+  if (cursor === 0) return null;
+  const open = line.lastIndexOf("(", cursor - 1);
+  if (open < 1 || !/\s/.test(line[open - 1])) return null;
+  const close = line.indexOf(")", open + 1);
+  const to = close < 0 ? cursor : close;
+  if (cursor > to || !setQueryPattern.test(line.slice(open + 1, to))) return null;
+  const card = deckListCardAtLine(line.slice(0, open));
+  if (!card || line.slice(card.to, open).trim()) return null;
+  return {
+    name: card.entry.name,
+    from: open + 1,
+    to,
+    collectorNumber: setSuffixPattern.exec(line.slice(to))?.[1]?.toLowerCase(),
+  };
+}
+
+async function completeSet(
+  context: CompletionContext,
+  offset: number,
+  query: SetQuery,
+  workspace: boolean,
+): Promise<CompletionResult | null> {
+  const controller = new AbortController();
+  context.addEventListener("abort", () => controller.abort(), { onDocChange: false });
+  const lookup = { name: query.name };
+  const printings = await useScryfallStore
+    .getState()
+    .getPrintings([lookup], undefined, controller.signal)
+    .catch(() => null);
+  if (context.aborted || context.view?.hasFocus === false || !printings) return null;
+
+  const bySet = new Map<string, ScryfallCard>();
+  for (const print of printings.get(cardKey(lookup)) ?? []) {
+    if (!bySet.has(print.set) || print.collector_number.toLowerCase() === query.collectorNumber) {
+      bySet.set(print.set, print);
+    }
+  }
+
+  const options: DeckCompletion[] = [];
+  for (const [set, print] of bySet) {
+    const code = set.toUpperCase();
+    const preview = {
+      name: print.name,
+      setCode: print.set,
+      collectorNumber: print.collector_number,
+    };
+    options.push({
+      label: `${code} · ${print.set_name}`,
+      apply(view, completion, from, to) {
+        const { state } = view;
+        const suffix = setSuffixPattern.exec(state.sliceDoc(to, state.doc.lineAt(to).to));
+        view.dispatch({
+          ...insertCompletionText(
+            state,
+            `${code}) ${preview.collectorNumber}`,
+            from,
+            to + (suffix?.[0].length ?? 0),
+          ),
+          annotations: pickedCompletion.of(completion),
+        });
+      },
+      preview,
+      info: workspace ? undefined : () => previewCard(preview),
+    });
+  }
+  return options.length
+    ? { from: offset + query.from, to: offset + query.to, options, validFor: setQueryPattern }
+    : null;
+}
+
+function deckListCompletion(workspace: boolean): CompletionSource {
+  return async (context) => {
+    if (!context.state.selection.main.empty || context.view?.composing) return null;
+    const line = context.state.doc.lineAt(context.pos);
+    const cursor = context.pos - line.from;
+    const set = setQuery(line.text, cursor);
+    if (set) return completeSet(context, line.from, set, workspace);
+    const range = deckListCardNameRange(line.text, cursor);
+    if (!range) return null;
+    const query = line.text.slice(range.from, cursor).trimEnd();
+    if (query.length < 3) return null;
+
+    const controller = new AbortController();
+    context.addEventListener("abort", () => controller.abort(), { onDocChange: true });
+    const names = await useScryfallStore
+      .getState()
+      .autocompleteCardNames(query, controller.signal)
+      .catch(() => []);
+    if (context.aborted || context.view?.hasFocus === false || names.length === 0) return null;
+    if (!context.explicit && cursor === range.to && names[0] === query) return null;
+
+    return {
+      from: line.from + range.from,
+      to: line.from + range.to,
+      filter: false,
+      options: names
+        .slice(0, 8)
+        .map((label) =>
+          workspace ? { label } : { label, info: () => previewCard({ name: label }) },
+        ),
+    };
+  };
+}
 
 const completionTheme = EditorView.theme({
   ".cm-tooltip.cm-tooltip-autocomplete": {
+    "--deck-completion-preview-width": "min(7.5rem, 25vw, calc(var(--visual-viewport-height) / 4))",
+    display: "flex",
     background: "var(--popover)",
     color: "var(--popover-foreground)",
     border: "1px solid var(--border)",
-    borderRadius: "var(--radius)",
+    borderRadius: "var(--radius-md)",
     overflow: "hidden",
     "& > ul": {
-      fontFamily: "inherit",
+      fontFamily: "var(--font-sans)",
       fontSize: "var(--text-ui-label)",
       minWidth: "0",
-      maxWidth: "min(28rem, calc(var(--visual-viewport-width) - 5rem))",
+      maxWidth:
+        "min(28rem, calc(var(--visual-viewport-width) - var(--safe-area-inset-left) - var(--safe-area-inset-right) - var(--deck-completion-preview-width) - 5rem))",
       maxHeight: "12rem",
+      padding: "0.25rem",
     },
     "& > ul > li": {
-      padding: "0.35rem 0.75rem",
+      padding: "0.375rem 0.5rem",
+      borderRadius: "var(--radius-sm)",
       lineHeight: "1.4",
       whiteSpace: "normal",
       overflowWrap: "anywhere",
     },
     "& > ul > li[aria-selected]": {
-      background: "var(--selection)",
-      color: "var(--selection-foreground)",
+      background: "var(--accent)",
+      color: "var(--accent-foreground)",
+    },
+    "& > .cm-completionInfo": {
+      position: "static",
+      flex: "none",
+      display: "flex",
+      alignItems: "center",
+      width: "var(--deck-completion-preview-width)",
+      padding: "0.25rem",
+      border: "none",
+      borderInlineStart: "1px solid var(--border)",
+      background: "var(--muted)",
+      pointerEvents: "none",
+    },
+    "& .cm-deck-card-preview": {
+      display: "grid",
+      placeItems: "center",
+      width: "100%",
+      aspectRatio: "5 / 7",
+      maxHeight: "100%",
+      overflow: "hidden",
+      fontSize: "var(--text-ui-meta)",
+      color: "var(--muted-foreground)",
+      textAlign: "center",
+      "& > img": {
+        width: "100%",
+        height: "100%",
+        minHeight: "0",
+        objectFit: "contain",
+      },
+    },
+  },
+  "@media (hover: hover)": {
+    ".cm-tooltip.cm-tooltip-autocomplete > ul > li:not([aria-selected]):hover": {
+      background: "var(--muted)",
     },
   },
   [`@media ${TOUCH_CAPABLE_QUERY}`]: {
@@ -64,14 +333,25 @@ const completionTheme = EditorView.theme({
   },
 });
 
-export function deckTextCompletion(dialog: HTMLElement | null) {
+export function deckTextCompletion(
+  parent: HTMLElement | null,
+  workspace = false,
+  onPreviewCard?: (card: CardDto | null) => void,
+) {
   return [
-    autocompletion({ override: [completeCardName], activateOnTypingDelay: 250, icons: false }),
+    autocompletion({
+      override: [deckListCompletion(workspace)],
+      activateOnTypingDelay: 250,
+      icons: false,
+      tooltipClass: () => "shadow-md",
+      positionInfo: () => ({}),
+    }),
     completionTheme,
+    workspace && onPreviewCard ? cursorPreview(onPreviewCard) : [],
     tooltips({
-      parent: dialog ?? undefined,
+      parent: parent ?? undefined,
       position: "absolute",
-      tooltipSpace: dialog ? () => dialog.getBoundingClientRect() : undefined,
+      tooltipSpace: parent ? () => parent.getBoundingClientRect() : undefined,
     }),
   ];
 }

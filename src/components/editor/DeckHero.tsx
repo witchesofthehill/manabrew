@@ -20,12 +20,14 @@ export function DeckHero({
   saveStatus,
   deckStatus,
   renderActions,
+  editingText = false,
 }: {
   children: ReactNode;
   onNameCommit: (name: string) => void;
   saveStatus?: string;
   deckStatus: ReactNode;
   renderActions: (onEditPlaymat: () => void) => ReactNode;
+  editingText?: boolean;
 }) {
   const currentDeck = useDeckStore((state) => state.currentDeck);
   const isReadOnly = useDeckStore((state) => state.isReadOnly);
@@ -61,7 +63,7 @@ export function DeckHero({
         )}
       </div>
       <div className="min-w-0 flex-1 basis-40 @4xl:col-start-2 @4xl:row-start-1">
-        {isReadOnly ? (
+        {isReadOnly || editingText ? (
           <h1 className="truncate font-serif text-xl font-bold @lg/deck-workspace:text-2xl @4xl/deck-workspace:text-3xl">
             {currentDeck.name}
           </h1>
@@ -97,7 +99,7 @@ export function DeckHero({
           </h1>
         )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-meta text-muted-foreground">
-          {isReadOnly ? (
+          {isReadOnly || editingText ? (
             <FormatBadge formatId={formatId} />
           ) : (
             <FormatDropdown

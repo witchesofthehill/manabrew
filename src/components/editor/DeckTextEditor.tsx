@@ -13,12 +13,13 @@ import {
 import type { DecorationSet } from "@codemirror/view";
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { Ref, RefObject } from "react";
-import type { DeckListIssue, DeckListSpan } from "@/lib/deckImport";
+import type { DeckListCardName, DeckListIssue, DeckListSpan } from "@/lib/deckImport";
 import { useScryfallStore } from "@/stores/useScryfallStore";
-import { deckTextCompletion } from "./deckTextCompletion";
+import type { CardDto } from "@/protocol/game";
+import { deckTextCompletion, deckTextPreviewActive } from "./deckTextCompletion";
 
 export interface DeckTextEditorHandle {
-  focus: (issue?: DeckListIssue) => void;
+  focus: (issue?: { from: number }) => void;
   rememberScroll: () => void;
   dismissCompletion: () => boolean;
 }
@@ -32,7 +33,11 @@ interface DeckTextEditorProps {
   text: string;
   syntax: readonly DeckListSpan[] | undefined;
   issues: readonly DeckListIssue[];
+  unknownCards: readonly DeckListCardName[];
   blocking: boolean;
+  workspace?: boolean;
+  onPreviewCard?: (card: CardDto | null) => void;
+  previewActive?: boolean;
   onChange: (text: string) => void;
   onPaste: () => void;
 }
@@ -58,6 +63,10 @@ const syntaxMarks = {
 };
 const errorMark = Decoration.mark({ class: "cm-deck-error" });
 const warningMark = Decoration.mark({ class: "cm-deck-warning" });
+const unknownCardMark = Decoration.mark({
+  class: "cm-deck-warning",
+  attributes: { title: "No exact card name found." },
+});
 
 class SetIconWidget extends WidgetType {
   readonly url: string;
@@ -84,16 +93,13 @@ class SetIconWidget extends WidgetType {
 }
 
 const deckTheme = EditorView.theme({
-  "&": { height: "100%" },
+  // CodeMirror also applies theme classes to its external tooltip container.
+  "&.cm-editor": { height: "100%" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", overflow: "auto" },
   ".cm-content": { padding: "0.5rem 0", caretColor: "var(--foreground)" },
   ".cm-line": { padding: "0 0.75rem" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--muted) 40%, transparent)" },
-  ".cm-content ::selection": {
-    backgroundColor: "var(--selection)",
-    color: "var(--selection-foreground)",
-  },
   ".cm-deck-section": { color: "var(--secondary)", fontWeight: "700" },
   ".cm-deck-quantity": { color: "var(--brand-accent)", fontWeight: "600" },
   ".cm-deck-printing, .cm-deck-annotation, .cm-placeholder": { color: "var(--muted-foreground)" },
@@ -117,7 +123,11 @@ export default function DeckTextEditor({
   text,
   syntax,
   issues,
+  unknownCards,
   blocking,
+  workspace = false,
+  onPreviewCard,
+  previewActive = true,
   onChange,
   onPaste,
 }: DeckTextEditorProps) {
@@ -127,6 +137,11 @@ export default function DeckTextEditor({
   const viewRef = useRef<EditorView | null>(null);
   const documentText = useRef(text);
   const savedScroll = useRef<StateEffect<unknown> | undefined>(undefined);
+  const callbacks = useRef({ onChange, onPaste, onPreviewCard });
+
+  useLayoutEffect(() => {
+    callbacks.current = { onChange, onPaste, onPreviewCard };
+  }, [onChange, onPaste, onPreviewCard]);
 
   useImperativeHandle(
     ref,
@@ -165,7 +180,11 @@ export default function DeckTextEditor({
       extensions: [
         deckTheme,
         deckMarks,
-        deckTextCompletion(host.closest<HTMLElement>('[role="dialog"]')),
+        deckTextCompletion(
+          host.closest<HTMLElement>('[role="dialog"], [data-deck-text-workspace]'),
+          workspace,
+          (card) => callbacks.current.onPreviewCard?.(card),
+        ),
         highlightActiveLine(),
         EditorView.lineWrapping,
         history(),
@@ -178,13 +197,13 @@ export default function DeckTextEditor({
           autocorrect: "off",
           spellcheck: "false",
         }),
-        EditorView.domEventObservers({ paste: onPaste }),
+        EditorView.domEventObservers({ paste: () => callbacks.current.onPaste() }),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
           const next = update.state.doc.toString();
           if (next === documentText.current) return;
           documentText.current = next;
-          onChange(next);
+          callbacks.current.onChange(next);
         }),
       ],
     });
@@ -206,7 +225,13 @@ export default function DeckTextEditor({
       viewRef.current = null;
       view.destroy();
     };
-  }, [fallbackInput, issuesId, labelId, onChange, onPaste, setReady]);
+  }, [fallbackInput, issuesId, labelId, setReady, workspace]);
+
+  useLayoutEffect(() => {
+    viewRef.current?.dispatch({
+      effects: deckTextPreviewActive.of(previewActive && !!onPreviewCard),
+    });
+  }, [onPreviewCard, previewActive]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
@@ -225,6 +250,7 @@ export default function DeckTextEditor({
     }
     const issueMark = blocking ? errorMark : warningMark;
     for (const issue of issues) ranges.push(issueMark.range(issue.from, issue.to));
+    for (const card of unknownCards) ranges.push(unknownCardMark.range(card.from, card.to));
     view.dispatch({
       changes: replacing ? { from: 0, to: view.state.doc.length, insert: text } : undefined,
       selection: replacing ? { anchor: 0 } : undefined,
@@ -232,7 +258,7 @@ export default function DeckTextEditor({
       effects: setDeckMarks.of(Decoration.set(ranges, true)),
     });
     view.contentDOM.setAttribute("aria-invalid", String(blocking && issues.length > 0));
-  }, [blocking, issues, setIcons, syntax, text]);
+  }, [blocking, issues, setIcons, syntax, text, unknownCards]);
 
   return <div ref={hostRef} className="h-full" />;
 }

@@ -17,6 +17,7 @@ import type { RefObject } from "react";
 import { toast } from "sonner";
 import { showAccountSaveNudge } from "@/components/auth/accountSaveNudge";
 import type { DeckCard, DeckCardIdentity } from "@/protocol/deck";
+import type { CardDto } from "@/protocol/game";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { ScryfallLanguage } from "@/i18n/locales";
 import { localizedCardDetailsKey, type LocalizedCardDetails } from "@/lib/localizedCardDetails";
@@ -80,7 +81,7 @@ import {
 import { useUnsupportedCards } from "@/hooks/useUnsupportedCards";
 import { useCardPool } from "@/hooks/useCardPool";
 import { CommanderSlots } from "./CommanderSlots";
-import { ImportDeckTextDialog } from "./ImportDeckTextDialog";
+import { DeckTextWorkspace } from "./DeckTextWorkspace";
 import { useDeckTextImportIntoCurrent, useDeckTextReplaceCurrent } from "./useDeckTextImport";
 import {
   executeDeckEdit,
@@ -150,6 +151,10 @@ export function DeckBuilder({
   onReadOnlyDeckImported,
   previewController: preview,
   onDeckDeleted,
+  editListText,
+  onEditListChange,
+  onTextDirtyChange,
+  textDraftDirty,
 }: {
   onToggleSearch?: () => void;
   onOpenSearch?: () => void;
@@ -166,6 +171,10 @@ export function DeckBuilder({
   onReadOnlyDeckImported?: (deckId: string) => void;
   previewController: CardPreviewController;
   onDeckDeleted?: () => void;
+  editListText: string | null;
+  onEditListChange: (text: string | null) => void;
+  onTextDirtyChange: (dirty: boolean) => void;
+  textDraftDirty: boolean;
 }) {
   const navigate = useNavigate();
   const shortScreen = useIsShortScreen();
@@ -189,7 +198,7 @@ export function DeckBuilder({
   }>(() => ({ key: "", details: new Map() }));
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [editListText, setEditListText] = useState<string | null>(null);
+  const editingText = editListText !== null;
   const [isSaving, setIsSaving] = useState(false);
   const [syncState, setSyncState] = useState<DeckSyncState>("saved");
   const [saveConflict, setSaveConflict] = useState<Awaited<
@@ -242,6 +251,14 @@ export function DeckBuilder({
   const allowIllegalDecks = useGameDevStore((s) => s.allowIllegalDecks);
   const importIntoCurrentDeck = useDeckTextImportIntoCurrent();
   const replaceCurrentDeckList = useDeckTextReplaceCurrent();
+  const { dismiss, showSticky } = preview;
+  const onTextPreviewCard = useCallback(
+    (card: CardDto | null) => {
+      if (card) showSticky(card);
+      else dismiss();
+    },
+    [dismiss, showSticky],
+  );
   const { selectedCards, toggleCard, rangeSelect, clearSelection, selectCards } =
     useDeckSelection();
   useEffect(() => {
@@ -316,51 +333,55 @@ export function DeckBuilder({
     };
     localStorage.setItem(STORAGE_KEYS.DECK_EDITOR_PRESENTATION, JSON.stringify(all));
   }, [collectionFilter, groupBy, presentationKey, sortBy, viewMode]);
-  useKeybindings({
-    "deck-editor-focus-filter": () => {
-      if (!editorRootRef.current?.getClientRects().length) return false;
-      filterInputRef.current?.focus();
-      filterInputRef.current?.select();
-    },
-    "deck-editor-toggle-search": () => (onToggleSearch ? onToggleSearch() : false),
-    "deck-editor-save": () => void handleSave(),
-    "deck-editor-export": () => handleExport(),
-    "deck-editor-undo": undoDeckEdit,
-    "deck-editor-redo": redoDeckEdit,
-    "deck-editor-command-palette": () => setCommandPaletteOpen(true),
-    "deck-editor-collapse-sections": () => setAllDeckSectionsExpanded(false),
-    "deck-editor-expand-sections": () => setAllDeckSectionsExpanded(true),
-    "deck-editor-next-section": () => jumpToNextEditorSection(),
-    "deck-editor-tag-selection": () => {
-      if (selectedCards.size > 0) setTagDialogOpen(true);
-    },
-    "deck-editor-select-all": () => selectAllDeckCards(),
-    ...(selectedCards.size > 0
-      ? { "deck-editor-copy-selection": () => void copySelectedCards() }
-      : {}),
-    "deck-editor-paste-cards": () => {
-      if (importOpen || editListText !== null) return false;
-      void pasteCards();
-    },
-    "deck-editor-remove-selection": () => {
-      if (selectedCards.size > 0 && !isReadOnly) handleRemoveSelected();
-    },
-    "deck-editor-move-main": () => {
-      if (selectedCards.size > 0 && !isReadOnly) handleMoveSelectedToMain();
-    },
-    "deck-editor-move-side": () => {
-      if (selectedCards.size > 0 && !isReadOnly) handleMoveSelectedToSide();
-    },
-    "deck-editor-move-maybe": () => {
-      if (selectedCards.size > 0 && !isReadOnly) handleMoveSelectedToMaybe();
-    },
-    "deck-editor-remove-one-selection": () => {
-      if (selectedCards.size > 0 && !isReadOnly) removeOneEachSelected();
-    },
-    "deck-editor-add-one-selection": () => {
-      if (selectedCards.size > 0 && !isReadOnly) addOneEachSelected();
-    },
-  });
+  useKeybindings(
+    editingText
+      ? {}
+      : {
+          "deck-editor-focus-filter": () => {
+            if (!editorRootRef.current?.getClientRects().length) return false;
+            filterInputRef.current?.focus();
+            filterInputRef.current?.select();
+          },
+          "deck-editor-toggle-search": () => (onToggleSearch ? onToggleSearch() : false),
+          "deck-editor-save": () => void handleSave(),
+          "deck-editor-export": () => handleExport(),
+          "deck-editor-undo": undoDeckEdit,
+          "deck-editor-redo": redoDeckEdit,
+          "deck-editor-command-palette": () => setCommandPaletteOpen(true),
+          "deck-editor-collapse-sections": () => setAllDeckSectionsExpanded(false),
+          "deck-editor-expand-sections": () => setAllDeckSectionsExpanded(true),
+          "deck-editor-next-section": () => jumpToNextEditorSection(),
+          "deck-editor-tag-selection": () => {
+            if (selectedCards.size > 0) setTagDialogOpen(true);
+          },
+          "deck-editor-select-all": () => selectAllDeckCards(),
+          ...(selectedCards.size > 0
+            ? { "deck-editor-copy-selection": () => void copySelectedCards() }
+            : {}),
+          "deck-editor-paste-cards": () => {
+            if (importOpen) return false;
+            void pasteCards();
+          },
+          "deck-editor-remove-selection": () => {
+            if (selectedCards.size > 0 && !isReadOnly) handleRemoveSelected();
+          },
+          "deck-editor-move-main": () => {
+            if (selectedCards.size > 0 && !isReadOnly) handleMoveSelectedToMain();
+          },
+          "deck-editor-move-side": () => {
+            if (selectedCards.size > 0 && !isReadOnly) handleMoveSelectedToSide();
+          },
+          "deck-editor-move-maybe": () => {
+            if (selectedCards.size > 0 && !isReadOnly) handleMoveSelectedToMaybe();
+          },
+          "deck-editor-remove-one-selection": () => {
+            if (selectedCards.size > 0 && !isReadOnly) removeOneEachSelected();
+          },
+          "deck-editor-add-one-selection": () => {
+            if (selectedCards.size > 0 && !isReadOnly) addOneEachSelected();
+          },
+        },
+  );
   function jumpToNextEditorSection() {
     const scroll = editorScrollRef.current;
     const analysis = analysisRef.current;
@@ -440,13 +461,13 @@ export function DeckBuilder({
   }, [editorSessionId]);
   // Warn on navigation/tab close with unsaved changes
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
+    if (!hasUnsavedChanges && !textDraftDirty) return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [hasUnsavedChanges]);
+  }, [hasUnsavedChanges, textDraftDirty]);
   useDeckAnalysis();
   useDeckRoles();
   useCardCollection();
@@ -599,6 +620,7 @@ export function DeckBuilder({
         priority: "selection",
         handle: (event) => {
           if (
+            editingText ||
             selectedCards.size === 0 ||
             (event.target instanceof HTMLElement &&
               event.target.closest(
@@ -611,7 +633,7 @@ export function DeckBuilder({
           return true;
         },
       }),
-    [clearSelection, selectedCards.size],
+    [clearSelection, editingText, selectedCards.size],
   );
   function bulkAction(message: string, edit: () => void) {
     executeDeckEdit(message, edit);
@@ -1086,7 +1108,7 @@ export function DeckBuilder({
       .catch(() => toast.error(`Could not write to the clipboard`));
   }
   function openEditList() {
-    setEditListText(exportEditableDeckList(currentDeck));
+    onEditListChange(exportEditableDeckList(currentDeck));
   }
   async function handleSave(deckOverride?: EditorDeck, quiet = false) {
     if (saveInFlightRef.current) return;
@@ -1784,21 +1806,25 @@ export function DeckBuilder({
       <div className="flex min-h-0 flex-1">
         <div className="@container relative flex min-h-0 min-w-0 flex-1 flex-col">
           <DeckHero
+            editingText={editingText}
             onNameCommit={(name) =>
               void handleSave({ ...useDeckStore.getState().currentDeck, name })
             }
             saveStatus={isReadOnly ? undefined : saveStatus}
             deckStatus={
-              <DeckStatusSummary
-                legalityErrors={deckValidation.errors.length}
-                unsupportedCards={unsupportedNames.size}
-                collectionGaps={collectionGapCount}
-                budgetTracked={currentDeck.editor?.budgetAmount !== undefined}
-                onNavigate={navigateToDeckStatus}
-              />
+              editingText ? null : (
+                <DeckStatusSummary
+                  legalityErrors={deckValidation.errors.length}
+                  unsupportedCards={unsupportedNames.size}
+                  collectionGaps={collectionGapCount}
+                  budgetTracked={currentDeck.editor?.budgetAmount !== undefined}
+                  onNavigate={navigateToDeckStatus}
+                />
+              )
             }
             renderActions={(onEditPlaymat) =>
-              !isReadOnly && (
+              !isReadOnly &&
+              !editingText && (
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 @4xl:col-start-3 @4xl:row-start-1">
                   <DeckHistoryControls />
                   <Button
@@ -1841,7 +1867,7 @@ export function DeckBuilder({
               )
             }
           >
-            <div className="flex items-start gap-2">
+            <div className={editingText ? "hidden" : "flex items-start gap-2"}>
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <div className="relative min-w-32 max-w-64 flex-[1_1_12rem] xl:@deck-browse-dock/deck-panes:w-48 xl:@deck-browse-dock/deck-panes:flex-none">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -1924,6 +1950,28 @@ export function DeckBuilder({
             </div>
           </DeckHero>
 
+          {editingText && (
+            <DeckTextWorkspace
+              open
+              mode="edit"
+              initialText={editListText}
+              onOpenChange={(open) => {
+                if (open) return;
+                onEditListChange(null);
+                requestAnimationFrame(() =>
+                  editorScrollRef.current?.focus({ preventScroll: true }),
+                );
+              }}
+              onTextDirtyChange={onTextDirtyChange}
+              onPreviewCard={onTextPreviewCard}
+              onImport={(...args) => {
+                if (exportEditableDeckList(useDeckStore.getState().currentDeck) !== editListText) {
+                  throw new Error("The deck list changed. Reopen Edit as text to review it again.");
+                }
+                return replaceCurrentDeckList(...args);
+              }}
+            />
+          )}
           <CardCollectionOwnershipScope
             disabled={isReadOnly}
             quantities={collectionQuantities}
@@ -1931,6 +1979,7 @@ export function DeckBuilder({
           >
             <div
               ref={editorScrollRef}
+              hidden={editingText}
               tabIndex={-1}
               aria-label="Deck and analysis"
               className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t xl:[scrollbar-gutter:stable]"
@@ -2172,7 +2221,7 @@ export function DeckBuilder({
         <SideboardPlansDialog open={sideboardPlansOpen} onOpenChange={setSideboardPlansOpen} />
       </div>
 
-      {showBackToTop && (
+      {!editingText && showBackToTop && (
         <Button
           type="button"
           variant="secondary"
@@ -2190,7 +2239,7 @@ export function DeckBuilder({
       )}
 
       <fieldset disabled={isReadOnly} className="contents">
-        {selectedCards.size > 0 && (
+        {!editingText && selectedCards.size > 0 && (
           <DeckSelectionTray
             count={selectedCards.size}
             tags={currentDeck.customTags ?? []}
@@ -2270,28 +2319,12 @@ export function DeckBuilder({
           />
         )}
         <DeckLabelsModal open={labelsOpen} onClose={() => setLabelsOpen(false)} />
-        <ImportDeckTextDialog
+        <DeckTextWorkspace
           open={importOpen}
           onOpenChange={setImportOpen}
           mode="add"
           onImport={importIntoCurrentDeck}
         />
-        {editListText !== null && (
-          <ImportDeckTextDialog
-            open
-            onOpenChange={(open) => {
-              if (!open) setEditListText(null);
-            }}
-            mode="edit"
-            initialText={editListText}
-            onImport={(...args) => {
-              if (exportEditableDeckList(useDeckStore.getState().currentDeck) !== editListText) {
-                throw new Error("The deck list changed. Reopen Edit as text to review it again.");
-              }
-              return replaceCurrentDeckList(...args);
-            }}
-          />
-        )}
         <DeckCommandPalette
           open={commandPaletteOpen}
           onOpenChange={setCommandPaletteOpen}

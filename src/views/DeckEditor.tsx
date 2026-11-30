@@ -12,7 +12,12 @@ import { useKeybindings } from "@/hooks/useKeybindings";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { DECK_EDITOR_DOCK_QUERY, REDUCED_MOTION_QUERY, TOUCH_MOVE_SLOP_PX } from "@/lib/responsive";
+import {
+  DECK_EDITOR_DOCK_QUERY,
+  DECK_EDITOR_PREVIEW_QUERY,
+  REDUCED_MOTION_QUERY,
+  TOUCH_MOVE_SLOP_PX,
+} from "@/lib/responsive";
 import {
   DndContext,
   DragOverlay,
@@ -27,7 +32,7 @@ import type { CollisionDetection, DragEndEvent, DragStartEvent } from "@dnd-kit/
 import { useDeckStore } from "@/stores/useDeckStore";
 import { isFeatureEnabled } from "@/featureFlags";
 import { DROP_ZONE, DEFAULT_DECK_NAME, ROUTES } from "@/lib/constants";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DeckCard, DeckFormat } from "@/protocol/deck";
 import type { Deck as DeckType } from "@/protocol/deck";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
@@ -49,7 +54,7 @@ import { PublishDeckDialog } from "@/components/deck/PublishDeckDialog";
 import { cn } from "@/lib/utils";
 import { Bookmark, HelpCircle, Layers, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { ImportDeckTextDialog } from "@/components/editor/ImportDeckTextDialog";
+import { DeckTextWorkspace } from "@/components/editor/DeckTextWorkspace";
 import { NewDeckChoiceDialog } from "@/components/editor/NewDeckChoiceDialog";
 import type { ParsedDeckEntry } from "@/lib/deckImport";
 import { useDeckTextImport } from "@/components/editor/useDeckTextImport";
@@ -208,6 +213,19 @@ export default function DeckEditor() {
   const presetEnginesBySavedId = new Map(
     presetDecks.map((deck) => [presetDeckParamId(deck), deck.engines]),
   );
+  const [textEdit, setTextEdit] = useState<{
+    session: string;
+    initialText: string;
+    dirty: boolean;
+    previewCollapsed?: boolean;
+  } | null>(null);
+  const activeTextEdit = !isReadOnly && textEdit?.session === editorSessionId ? textEdit : null;
+  const textDraftDirty = activeTextEdit?.dirty ?? false;
+  const onTextDirtyChange = useCallback((dirty: boolean) => {
+    setTextEdit((previous) =>
+      previous && previous.dirty !== dirty ? { ...previous, dirty } : previous,
+    );
+  }, []);
   const [draggedCards, setDraggedCards] = useState<DeckCard[]>([]);
   const [newTagDropOpen, setNewTagDropOpen] = useState(false);
   const [newTagName, setNewTagName] = useState("");
@@ -221,7 +239,7 @@ export default function DeckEditor() {
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const restoreSearchFocus = useRef(false);
   const activeBrowser = cardBrowser?.session === editorSessionId ? cardBrowser : null;
-  const showSearch = !isReadOnly && (activeBrowser?.open ?? false);
+  const showSearch = !activeTextEdit && !isReadOnly && (activeBrowser?.open ?? false);
   const [importDialogOpen, setImportDialogOpen] = useState(() =>
     Boolean(
       (
@@ -249,16 +267,22 @@ export default function DeckEditor() {
       typeof window !== "undefined" &&
       window.localStorage.getItem("deckEditor.previewRailCollapsed") === "true",
   );
+  const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY);
+  const railCollapsed = activeTextEdit
+    ? (activeTextEdit.previewCollapsed ?? !widePreview)
+    : previewCollapsed;
   function togglePreview() {
-    setPreviewCollapsed((v) => {
-      const next = !v;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("deckEditor.previewRailCollapsed", String(next));
-      }
-      return next;
-    });
+    setPreviewCollapsedValue(!railCollapsed);
   }
   function setPreviewCollapsedValue(collapsed: boolean) {
+    if (activeTextEdit) {
+      setTextEdit((previous) =>
+        previous?.session === editorSessionId
+          ? { ...previous, previewCollapsed: collapsed }
+          : previous,
+      );
+      return;
+    }
     setPreviewCollapsed(collapsed);
     if (typeof window !== "undefined") {
       window.localStorage.setItem("deckEditor.previewRailCollapsed", String(collapsed));
@@ -288,7 +312,7 @@ export default function DeckEditor() {
     visible: previewPresent,
     closing: previewClosing,
   } = useDeckEditorPane(
-    view === "editor" && !previewCollapsed,
+    view === "editor" && !railCollapsed,
     reducedMotion,
     docked,
     "var(--deck-editor-preview-tab-width)",
@@ -335,7 +359,7 @@ export default function DeckEditor() {
     };
   }, [
     docked,
-    previewCollapsed,
+    railCollapsed,
     previewDockRef,
     previewRef,
     reducedMotion,
@@ -354,7 +378,9 @@ export default function DeckEditor() {
   const [sortBy, setSortBy] = useState<SortBy>("name");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameInput, setRenameInput] = useState("");
-  const blocker = useBlocker(hasUnsavedChanges && view === "editor" && !isReadOnly);
+  const blocker = useBlocker(
+    (hasUnsavedChanges || textDraftDirty) && view === "editor" && !isReadOnly,
+  );
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(DeckTouchSensor, {
@@ -526,6 +552,7 @@ export default function DeckEditor() {
     handleSelectDeck(id);
   }
   function returnToDeckList() {
+    setTextEdit(null);
     const historyIndex = window.history.state?.idx;
     const popEditorEntry =
       routeState?.deckEditorFromList === true &&
@@ -545,7 +572,7 @@ export default function DeckEditor() {
       returnToDeckList();
       return;
     }
-    if (hasUnsavedChanges) {
+    if (hasUnsavedChanges || textDraftDirty) {
       setShowBackConfirm(true);
     } else {
       returnToDeckList();
@@ -587,8 +614,18 @@ export default function DeckEditor() {
   useTopBarOverride({
     title: view === "editor" ? "Deck Editor" : undefined,
   });
+  function changeTextEdit(initialText: string | null) {
+    previewController.dismiss();
+    if (initialText === null) {
+      setTextEdit(null);
+      return;
+    }
+    restoreSearchFocus.current = false;
+    setCardBrowser(null);
+    setTextEdit({ session: editorSessionId, initialText, dirty: false });
+  }
   function openCardSearch() {
-    if (view !== "editor" || isReadOnly) return false;
+    if (view !== "editor" || isReadOnly || activeTextEdit) return false;
     restoreSearchFocus.current = false;
     setCardBrowser((previous) => ({
       session: editorSessionId,
@@ -1014,7 +1051,7 @@ export default function DeckEditor() {
           }}
         />
 
-        <ImportDeckTextDialog
+        <DeckTextWorkspace
           open={importDialogOpen}
           onOpenChange={setImportDialogOpen}
           onImport={handleTextImport}
@@ -1127,7 +1164,7 @@ export default function DeckEditor() {
       >
         <div
           ref={workspaceRef}
-          className="@container/deck-workspace grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]"
+          className="@container/deck-workspace relative grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]"
         >
           <div className="@container/deck-panes grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
             <div
@@ -1138,6 +1175,10 @@ export default function DeckEditor() {
             >
               <DeckBuilder
                 key={editorSessionId}
+                editListText={activeTextEdit?.initialText ?? null}
+                textDraftDirty={textDraftDirty}
+                onEditListChange={changeTextEdit}
+                onTextDirtyChange={onTextDirtyChange}
                 onSelectionChange={(selectedCards) => {
                   selectedCardsRef.current = selectedCards;
                 }}
@@ -1199,7 +1240,13 @@ export default function DeckEditor() {
           </div>
           <div
             ref={previewDockRef}
-            className="col-start-2 row-start-1 min-h-0 min-w-0 max-lg:hidden xl:w-max xl:overflow-clip"
+            className={cn(
+              "col-start-2 row-start-1 min-h-0 min-w-0 xl:w-max xl:overflow-clip",
+              !activeTextEdit && "max-lg:hidden",
+              activeTextEdit &&
+                previewPresent &&
+                "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:max-w-full",
+            )}
           >
             <CardPreviewRail
               expandedRef={previewRef}
@@ -1207,6 +1254,10 @@ export default function DeckEditor() {
               preview={previewController}
               collapsed={!previewPresent}
               onCollapsedChange={setPreviewCollapsedValue}
+              className={activeTextEdit ? "max-lg:max-w-full max-lg:bg-card" : undefined}
+              emptyMessage={
+                activeTextEdit ? "Move the cursor to a card line to preview" : undefined
+              }
               renderDetails={(card) => <PreviewCardInfo card={card} />}
             />
           </div>
@@ -1297,7 +1348,9 @@ export default function DeckEditor() {
           <div className="max-h-full min-w-0 max-w-sm space-y-4 overflow-y-auto rounded-xl border bg-card p-6 shadow-xl">
             <h3 className="text-lg font-semibold">Unsaved Changes</h3>
             <p className="text-ui-body text-muted-foreground">
-              You have unsaved changes to your deck. Do you want to go back without saving?
+              {textDraftDirty
+                ? "You have unapplied changes to the deck list. Do you want to go back without saving?"
+                : "You have unsaved changes to your deck. Do you want to go back without saving?"}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowBackConfirm(false)}>
@@ -1307,7 +1360,7 @@ export default function DeckEditor() {
                 variant="destructive"
                 size="sm"
                 onClick={() => {
-                  revertDeckToLastSaved();
+                  if (hasUnsavedChanges) revertDeckToLastSaved();
                   setShowBackConfirm(false);
                   returnToDeckList();
                 }}
@@ -1324,7 +1377,9 @@ export default function DeckEditor() {
           <div className="max-h-full min-w-0 max-w-sm space-y-4 overflow-y-auto rounded-xl border bg-card p-6 shadow-xl">
             <h3 className="text-lg font-semibold">Unsaved Changes</h3>
             <p className="text-ui-body text-muted-foreground">
-              You have unsaved changes to your deck. Do you want to leave without saving?
+              {textDraftDirty
+                ? "You have unapplied changes to the deck list. Do you want to leave without saving?"
+                : "You have unsaved changes to your deck. Do you want to leave without saving?"}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => blocker.reset()}>
@@ -1334,7 +1389,8 @@ export default function DeckEditor() {
                 variant="destructive"
                 size="sm"
                 onClick={() => {
-                  revertDeckToLastSaved();
+                  if (hasUnsavedChanges) revertDeckToLastSaved();
+                  setTextEdit(null);
                   blocker.proceed();
                 }}
               >

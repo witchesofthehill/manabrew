@@ -84,6 +84,6 @@ On wide screens, animate the dock slots' widths so the pane border and deck layo
 
 Edit as text in the three-dot menu replaces the command zone, main deck, sideboard, and maybeboard as one undoable edit. Empty sections are intentional. The editable export includes them; ordinary exports do not. Resolve every new entry before changing the deck. Reuse exact printing and finish matches in their old zone before taking copies from another zone so unchanged occurrences keep their IDs and appearance. Leave supplementary zones out of the replacement.
 
-Import, Add from list, and Edit as text share `ImportDeckTextDialog`. `parseDeckListTextReview` owns syntax spans and line diagnostics; keep CodeMirror as a lazy editor adapter, not a second parser. Syntax diagnostics can block replacement but do not resolve card names or printings.
+Import, Add from list, and Edit as text share `DeckTextWorkspace`. Only Edit as text renders inline and uses the workspace Preview panel. `parseDeckListTextReview` owns syntax spans and line diagnostics. CodeMirror uses the same entry parser for caret previews. Syntax diagnostics can block replacement but do not resolve card names or printings.
 
-The deck list accepts native paste in the loading textarea and in CodeMirror. Keep the Paste button's full-list replacement separate from keyboard paste, and keep the background deck's paste shortcut inactive while its deck text dialogs are open.
+The deck list accepts native paste in the loading textarea and in CodeMirror. Keep the Paste button's full-list replacement separate from keyboard paste. Suspend the background deck's paste shortcut during text entry.

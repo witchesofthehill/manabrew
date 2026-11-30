@@ -41,6 +41,10 @@ export function DeckInsightsPanel({
       aria-label={`Deck insights`}
       className="min-w-0 overflow-hidden rounded-2xl bg-muted/10 px-4 sm:px-5"
     >
+      <DeckInsightSection id="mana" label="Mana">
+        <DeckStats cards={deck.cards} activeBucket={activeBucket} onBucketClick={onBucketClick} />
+        <ManaProbabilityPanel deck={deck} />
+      </DeckInsightSection>
       <DeckInsightSection id="overview" label="Overview">
         <DeckHealthPanel
           deck={deck}
@@ -51,10 +55,6 @@ export function DeckInsightsPanel({
         />
         <DeckIntentPanel deck={deck} />
         <DeckGoalsPanel />
-      </DeckInsightSection>
-      <DeckInsightSection id="mana" label="Mana">
-        <DeckStats cards={deck.cards} activeBucket={activeBucket} onBucketClick={onBucketClick} />
-        <ManaProbabilityPanel deck={deck} />
       </DeckInsightSection>
       <DeckBracketPanel />
       <CombosPanel />

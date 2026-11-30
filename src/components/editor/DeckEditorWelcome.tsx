@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import {
-  BarChart3,
   Command,
   Eye,
+  FilePenLine,
   Layers,
   LibraryBig,
+  ListPlus,
   MousePointer2,
   Save,
   Search,
@@ -23,101 +24,149 @@ import {
 import { DECK_EDITOR_WELCOME_EVENT } from "./deckEditorWelcome.actions";
 const STEPS = [
   {
-    title: `Add cards`,
-    description: `Choose Add cards to open Browse cards. Search with filters, add a result, or drag it into the deck on a wide screen.`,
-    icon: Command,
-    tips: ["Press / to focus Browse cards", "Option/Alt+S toggles Browse cards"],
-  },
-  {
-    title: `Search with Scryfall syntax`,
-    description: `Browse cards accepts card names and Scryfall filters. Combine filters for color, type, rules text, set, and price.`,
+    title: "Add cards",
+    description:
+      "Select Add cards to open Browse cards. Search for a card and select Add on the result to put it in the main deck.",
     icon: Search,
-    tips: ["c:ur t:instant", 'o:"draw a card" mv<=2', "set:mh3 usd<5"],
+    tips: [
+      "Use Filters or enter a Scryfall query. For blue instants, try c:u t:instant.",
+      "When Browse cards sits beside the deck, drag results directly to a deck section.",
+      "Press / to open Browse cards. Press Option/Alt+S to toggle it.",
+    ],
   },
   {
-    title: `Select and move together`,
-    description: `Shift-click ranges, Cmd/Ctrl-click individual cards, then drag or use M, S, and B to move the selection.`,
-    icon: MousePointer2,
-    tips: ["Right-click any card for all card actions", "Drag a selection to sections or tags"],
-  },
-  {
-    title: `Organize your way`,
-    description: `Switch between List, Grid, and Stacks with the view icons. Use Group and Sort to arrange cards.`,
+    title: "Filter and organize the deck",
+    description:
+      "Filter deck searches cards already in your deck. Use the view controls beside it to switch between List, Grid, and Stacks.",
     icon: Layers,
     tips: [
-      "Collapse sections you do not need",
-      "Use the command palette to fold or expand everything",
+      "Use Group and Sort to arrange the cards. The command zone follows the selected view.",
+      "Open Sideboard plans from the Sideboard header.",
     ],
   },
   {
-    title: `Use every action in every view`,
-    description: `Open a card’s action menu to change its quantity, printing, or foil treatment, move it, set it as commander, or choose it as the deck cover.`,
+    title: "Move or tag several cards",
+    description:
+      "Shift-click to select a range. Cmd/Ctrl-click to add or remove individual cards from the selection.",
     icon: MousePointer2,
     tips: [
-      "Right-click a card to open the complete action menu",
-      "Command zone cards use the same actions as deck cards",
+      "Drag the selection to another section or onto a tag.",
+      "Press M, S, or B to move the selection to Main deck, Sideboard, or Maybeboard, respectively.",
+      "Press T to tag the selection. Use Manage card tags in Deck actions to edit the tags.",
     ],
   },
   {
-    title: `Preview cards from anywhere`,
-    description: `On wide screens the Preview rail stays on the right, beside the deck or Browse cards. Hover a card to see its image and details.`,
+    title: "Replace a card",
+    description:
+      "Open Card actions in List. In Grid or Stacks, right-click or press and hold the card. Choose Replace this card.",
+    icon: MousePointer2,
+    tips: [
+      "Edit the suggested search query in Browse cards or use Filters.",
+      "Select Replace on a result to swap one copy in its current section. Undo restores the original.",
+      "Use Card actions to change a printing, change the foil finish, or set the deck cover.",
+    ],
+  },
+  {
+    title: "Preview a card",
+    description:
+      "Hover over a card in the deck or in Browse cards to see its image and details in Preview.",
     icon: Eye,
     tips: [
-      "Works with deck cards, Browse cards, replacements, tokens, and collection coverage",
-      "Option/Alt+P toggles the Preview rail",
+      "In Edit as text, Preview shows the card on the current line or the highlighted suggestion.",
+      "Press Option/Alt+P to toggle Preview.",
     ],
   },
   {
-    title: `Track cards and printings`,
-    description: `Collection highlights distinguish an exact printing from another printing you own. Hover the ownership pill when you want printing and quantity details without covering the card during normal browsing.`,
+    title: "Check which printings you own",
+    description:
+      "Hover over or focus a card's collection badge to compare the printing your deck needs with the copies you own.",
     icon: LibraryBig,
     tips: [
-      "Solid border and check pill: exact printing owned",
-      "Dashed border and layers pill: another printing owned",
-      "The pill shows owned/required quantities, including partial ownership",
-      "Use View in My Collection inside the tooltip to inspect your copies",
+      "A solid border means you own the exact printing. A dashed border means you own a different printing.",
+      "The count shows how many copies you own out of how many the deck needs.",
+      "Choose View in My Collection to inspect your copies.",
     ],
   },
   {
-    title: `Save deliberately`,
-    description: `Deck edits remain unsaved until you use Save. The editor marks pending changes so you can experiment, undo, or create a local checkpoint before committing a version.`,
-    icon: Save,
+    title: "Edit the current deck as text",
+    description:
+      "Open Deck actions, the three-dot menu, and choose Edit as text. Change the list, then select Review changes and Apply changes.",
+    icon: FilePenLine,
     tips: [
-      "Cmd/Ctrl+S saves the deck",
-      "Local checkpoints let you restore an earlier working state",
-      "Choose Edit as text from the three-dot menu to replace the deck list",
-      "Copy exact printings when exporting to preserve set, collector number, and foil",
+      "Select a line warning to jump to it. Fix unrecognized lines before you can review.",
+      "You can edit the command zone, main deck, sideboard, and maybeboard. An empty section clears that section when you apply.",
+      "Unchanged cards keep their printings and finishes. Oathbreaker signature spell assignments stay with their cards.",
+      "Apply changes updates the deck as one undoable edit. Select Save to keep it.",
     ],
   },
   {
-    title: `Read deck analysis`,
-    description: `Scroll past the deck list for legality, mana, collection coverage, budget, and combos. Select a mana-curve bar to filter the deck list.`,
-    icon: BarChart3,
-    tips: [
-      "Find tokens below Maybeboard",
-      "Hover cards to inspect them in Preview",
-      "Set your preferred budget price provider",
-      "Build and save sideboard plans for common matchups",
-    ],
-  },
-  {
-    title: `Check engine support`,
-    description: `Validation checks legality and whether every card is supported by both the Manabrew and Forge engines. Warning markers identify unsupported cards and can be filtered or selected together.`,
-    icon: ShieldCheck,
-    tips: [
-      "Collection gaps do not affect online deck legality",
-      "Use is:unsupported in the deck filter to find unsupported cards",
-    ],
-  },
-  {
-    title: `Work from the keyboard`,
-    description: `Open the command palette with Cmd/Ctrl+Shift+P to find editor actions. Undo, redo, save, search, section navigation, and bulk edits all have shortcuts.`,
+    title: "Choose a card or printing in deck text",
+    description:
+      "Enter a quantity and at least three characters of a card name to see suggestions. Select a suggestion to complete the name.",
     icon: Sparkles,
     tips: [
-      "Alt+3 jumps between the deck list and analysis",
-      "Bulk actions: T tags, M/S/B moves, Delete removes",
-      "Cmd/Ctrl+C and Cmd/Ctrl+V copy and paste cards; - and = adjust quantities",
-      "Press ? to see every shortcut and customize them in Preferences",
+      "Example of a foil printing: 4 Lightning Bolt (M11) 149 *F*",
+      "Type a set code in parentheses to see sets with their symbols. Edit the collector number to see printings from that set.",
+      "Check the highlighted printing in Preview or beside the suggestions in a list dialog.",
+    ],
+  },
+  {
+    title: "Find and replace deck text",
+    description:
+      "Press Cmd/Ctrl+F in Edit as text. Enter the text to find, then use Next or Previous to move through matches.",
+    icon: Search,
+    tips: [
+      "Use Match case, Regex, or Whole word to change how the editor matches text.",
+      "Enter replacement text and choose Replace or Replace all. This changes only the draft until you select Apply changes.",
+    ],
+  },
+  {
+    title: "Add a list to the current deck",
+    description:
+      "Choose Import list from Deck actions. Paste your list, then select Review addition and Confirm addition.",
+    icon: ListPlus,
+    tips: [
+      "This adds to your deck instead of replacing the list.",
+      "Unrecognized lines are skipped. Select a line warning before review to jump to that line.",
+    ],
+  },
+  {
+    title: "Import a list as a new deck",
+    description:
+      "From My decks, select Add deck, then Import from text. Paste your list, then select Review import and Confirm import.",
+    icon: ListPlus,
+    tips: ["Choose a format or leave it set to Auto-detect."],
+  },
+  {
+    title: "Check and analyze the deck",
+    description:
+      "Open Deck checks beside the save status. Select Format legality, Engine support, Collection, or Budget to see what needs attention.",
+    icon: ShieldCheck,
+    tips: [
+      "If Engine support flags cards, select it to filter the deck to those cards.",
+      "Scroll past Maybeboard and Tokens to Deck analysis, or press Option/Alt+3.",
+      "Select a bar in Mana to filter the deck by mana value. Open Bracket and Combos separately. Collection is last.",
+    ],
+  },
+  {
+    title: "Save or copy the deck",
+    description:
+      "Select Save or press Cmd/Ctrl+S. The status under the deck name shows whether you have unsaved changes.",
+    icon: Save,
+    tips: [
+      "Use Local checkpoints in Deck actions to save or restore a working version.",
+      "Use Copy deck list for plain text or Copy exact printings to include set codes, collector numbers, and foil markers.",
+    ],
+  },
+  {
+    title: "Find commands and shortcuts",
+    description:
+      "Open Command palette from Deck actions or press Cmd/Ctrl+Shift+P to search for an editor command.",
+    icon: Command,
+    tips: [
+      "Try Collapse all deck sections or Expand all deck sections.",
+      "Outside Edit as text, Cmd/Ctrl+F focuses Filter deck.",
+      "Press ? to see keyboard shortcuts. Change them in Preferences.",
     ],
   },
 ];

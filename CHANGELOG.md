@@ -14,7 +14,7 @@
 - **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
 - **Deck editor:** Set symbols appear beside set codes in the deck text, set autocomplete, and Change deck printings. Copied deck text stays plain.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
-- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Bracket and Combos follow Mana and collapse independently; Collection is last.
+- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Mana appears above Overview. Bracket and Combos collapse independently. Collection is last.
 - **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
 - **Life tracker:** Life totals are read-only; Player menu → Set life opens a keypad without the system keyboard. Table tools use one row, and compact seats keep counters, mana, and commander damage in Player tools.
 - **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.

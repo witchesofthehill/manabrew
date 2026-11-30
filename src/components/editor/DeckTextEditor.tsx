@@ -24,11 +24,14 @@ export interface DeckTextEditorHandle {
   focus: (issue?: { from: number }) => void;
   rememberScroll: () => void;
   dismissCompletion: () => boolean;
+}
+
+export interface CodeMirrorDeckTextHandle extends DeckTextEditorHandle {
   openSearch: () => void;
 }
 
 interface DeckTextEditorProps {
-  ref: Ref<DeckTextEditorHandle>;
+  ref: Ref<CodeMirrorDeckTextHandle>;
   fallbackInput: RefObject<HTMLTextAreaElement | null>;
   setReady: (ready: boolean) => void;
   labelId: string;

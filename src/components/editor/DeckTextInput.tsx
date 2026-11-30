@@ -17,7 +17,7 @@ import type { DeckListCardName, DeckListIssue, DeckListSpan } from "@/lib/deckIm
 import { cn } from "@/lib/utils";
 import { peekCard, useScryfallStore } from "@/stores/useScryfallStore";
 import type { CardDto } from "@/protocol/game";
-import type { DeckTextEditorHandle } from "./DeckTextEditor";
+import type { CodeMirrorDeckTextHandle, DeckTextEditorHandle } from "./DeckTextEditor";
 
 const DeckTextEditor = lazy(() => import("./DeckTextEditor"));
 
@@ -51,7 +51,7 @@ export function DeckTextInput({
   onPaste,
 }: DeckTextInputProps) {
   const fallbackInput = useRef<HTMLTextAreaElement>(null);
-  const editor = useRef<DeckTextEditorHandle>(null);
+  const editor = useRef<CodeMirrorDeckTextHandle>(null);
   const [editorReady, setEditorReady] = useState(false);
   const searchRequested = useRef(false);
   const [missingNames, setMissingNames] = useState<ReadonlySet<string>>(() => new Set());
@@ -105,11 +105,6 @@ export function DeckTextInput({
     editor.current?.openSearch();
   }, [editorReady]);
 
-  function openSearch() {
-    if (editor.current) editor.current.openSearch();
-    else searchRequested.current = true;
-  }
-
   useImperativeHandle(
     ref,
     () => ({
@@ -126,7 +121,6 @@ export function DeckTextInput({
       dismissCompletion() {
         return editor.current?.dismissCompletion() ?? false;
       },
-      openSearch,
     }),
     [],
   );
@@ -178,7 +172,7 @@ export function DeckTextInput({
               )
                 return;
               event.preventDefault();
-              openSearch();
+              searchRequested.current = true;
             }}
             autoCapitalize="off"
             autoCorrect="off"

@@ -421,17 +421,6 @@ export function DeckTextWorkspace({
           </div>
 
           <div className="flex shrink-0 items-center justify-end gap-2 pt-2 border-t">
-            {mode === "edit" && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mr-auto touch:min-h-11"
-                aria-keyshortcuts="Meta+F Control+F"
-                onClick={() => editor.current?.openSearch()}
-              >
-                Find and replace
-              </Button>
-            )}
             <Button variant="ghost" size="sm" onClick={close}>
               Cancel
             </Button>

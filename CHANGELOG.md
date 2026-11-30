@@ -8,7 +8,7 @@
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
 - **Deck editor:** Decks with no cover art show a small image icon in the square beside the name. Cover art fills that square without moving the name or filter bar.
 - **Deck editor:** Edit as text replaces the card area with a text editor. The Preview panel shows the highlighted suggestion or the card on the current line. Review and apply changes as one undoable edit. Empty sections, signature spells, and requested printings are preserved.
-- **Deck editor:** Use Find and replace in Edit as text. Set and collector number suggestions show the exact printing in the Preview panel.
+- **Deck editor:** Press Cmd/Ctrl+F in Edit as text to open Find and replace. Set and collector number suggestions show the exact printing in the Preview panel.
 - **Deck editor:** Importing, adding from a list, and editing as text show syntax colors and clickable diagnostics for unrecognized lines. The editor underlines card names that Scryfall cannot match exactly.
 - **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged. In the import dialogs, the highlighted suggestion shows a card image beside the list.
 - **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.

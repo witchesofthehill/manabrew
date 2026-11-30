@@ -29,6 +29,7 @@
 - **Deck editor:** Grid and Stacks leave card faces clear of the three-dot button. Right-click or long-press a card for its actions.
 - **Deck editor:** Deck checks sit next to the save status below the deck name. The button and menu use green for healthy checks, yellow for warnings, and red for format errors. Removed the View options menu.
 - **Deck editor:** Removed the divider above Deck analysis.
+- **Deck editor:** The deck text field uses a neutral border instead of an orange glow when focused.
 - **Life tracker:** Fullscreen hides app navigation and keeps the Game strip and enabled phase controls visible. Use More → Exit fullscreen to return.
 - **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
 - **Life tracker:** Clear removes the picked Companion from the draft.

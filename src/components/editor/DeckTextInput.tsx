@@ -143,7 +143,7 @@ export function DeckTextInput({
       </div>
       <div
         className={cn(
-          "overflow-hidden rounded-md border border-input bg-card font-mono text-ui-input text-card-foreground focus-within:ring-1 focus-within:ring-ring focus:outline-none",
+          "overflow-hidden rounded-md border border-input bg-card font-mono text-ui-input text-card-foreground focus-within:border-muted-foreground",
           workspace
             ? "min-h-0 flex-1"
             : "h-[clamp(9rem,calc(var(--visual-viewport-height)*0.36),17rem)]",

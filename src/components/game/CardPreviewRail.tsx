@@ -10,13 +10,18 @@ import {
 import { ChevronLeft, ChevronRight, GripVertical, Image as ImageIcon } from "lucide-react";
 
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
-import { GAME_CARD_SIZES, IN_GAME_CARD_PREVIEW_SCALES } from "@/components/game/game.constants";
+import {
+  CARD_GAP,
+  GAME_CARD_SIZES,
+  IN_GAME_CARD_PREVIEW_SCALES,
+} from "@/components/game/game.constants";
 import type { CardPreviewController } from "@/hooks/useCardPreview";
 import type { PreviewCard } from "@/lib/cardPreview";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 
 const RAIL_CHROME_PX = 25;
+const COMBO_SCROLL_SPACE_PX = 20;
 const DEFAULT_MIN_WIDTH = GAME_CARD_SIZES.preview.width + RAIL_CHROME_PX;
 const DEFAULT_MAX_WIDTH = 600;
 const DEFAULT_WIDTH = Math.max(DEFAULT_MIN_WIDTH + 80, 360);
@@ -28,6 +33,7 @@ export interface CardPreviewRailProps {
   onCollapsedChange?: (collapsed: boolean) => void;
   onSlotChange?: (slot: HTMLDivElement | null) => void;
   renderDetails?: (card: PreviewCard) => ReactNode;
+  content?: { columns: number; render: (cardWidth: number) => ReactNode };
   title?: string;
   emptyMessage?: string;
   defaultWidth?: number;
@@ -45,6 +51,7 @@ export function CardPreviewRail({
   onCollapsedChange,
   onSlotChange,
   renderDetails,
+  content,
   title = "Preview",
   emptyMessage = "Hover a card to preview",
   defaultWidth = DEFAULT_WIDTH,
@@ -130,22 +137,34 @@ export function CardPreviewRail({
   }
 
   const previewScale = IN_GAME_CARD_PREVIEW_SCALES[previewSize];
-  const cardWidth = Math.min(GAME_CARD_SIZES.preview.width * previewScale, width - 24);
+  const cardWidth = Math.min(GAME_CARD_SIZES.preview.width * previewScale, width - RAIL_CHROME_PX);
   const cardHeight = (cardWidth * GAME_CARD_SIZES.preview.height) / GAME_CARD_SIZES.preview.width;
+  const railWidth = content
+    ? Math.max(
+        width,
+        content.columns * cardWidth +
+          Math.max(0, content.columns - 1) * CARD_GAP +
+          RAIL_CHROME_PX +
+          COMBO_SCROLL_SPACE_PX,
+      )
+    : width;
 
   return (
     <aside
       ref={expandedRef}
       inert={expandedInert}
       className={cn("relative flex h-full shrink-0 border-l bg-muted/20", className)}
-      style={{ width }}
+      style={{ width: railWidth }}
       aria-label={title}
     >
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label={`Resize ${title.toLowerCase()}`}
-        className="group/handle absolute left-0 top-0 z-20 h-full w-1.5 cursor-col-resize transition-colors hover:bg-selection/30 active:bg-selection/40"
+        className={cn(
+          "group/handle absolute left-0 top-0 z-20 h-full w-1.5 cursor-col-resize transition-colors hover:bg-selection/30 active:bg-selection/40",
+          content && "hidden",
+        )}
         onPointerDown={(event) => {
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -172,7 +191,12 @@ export function CardPreviewRail({
         </div>
       </div>
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3">
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col p-3",
+          content == null && "overflow-y-auto overscroll-contain",
+        )}
+      >
         <div className="mb-2 flex shrink-0 items-center justify-between">
           <span className="text-ui-meta font-semibold uppercase tracking-wide text-muted-foreground">
             {title}
@@ -187,28 +211,36 @@ export function CardPreviewRail({
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div
-          ref={setSlotRef}
-          className="relative flex shrink-0 items-start justify-center overflow-hidden [&:has([data-card-preview])_[data-preview-skeleton]]:opacity-0"
-          style={{ height: cardHeight + 8 }}
-        >
-          <div
-            data-preview-skeleton
-            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-start gap-2 pt-2 opacity-100 transition-opacity"
-          >
+        {content ? (
+          content.render(cardWidth)
+        ) : (
+          <>
             <div
-              className="flex items-center justify-center rounded-xl border-2 border-dashed border-border/60 bg-background/30"
-              style={{ width: cardWidth, height: cardHeight }}
+              ref={setSlotRef}
+              className="relative flex shrink-0 items-start justify-center overflow-hidden [&:has([data-card-preview])_[data-preview-skeleton]]:opacity-0"
+              style={{ height: cardHeight + 8 }}
             >
-              <ImageIcon className="h-10 w-10 text-muted-foreground/40" />
+              <div
+                data-preview-skeleton
+                className="pointer-events-none absolute inset-0 flex flex-col items-center justify-start gap-2 pt-2 opacity-100 transition-opacity"
+              >
+                <div
+                  className="flex items-center justify-center rounded-xl border-2 border-dashed border-border/60 bg-background/30"
+                  style={{ width: cardWidth, height: cardHeight }}
+                >
+                  <ImageIcon className="h-10 w-10 text-muted-foreground/40" />
+                </div>
+                <span className="text-ui-meta text-muted-foreground/70">{emptyMessage}</span>
+              </div>
             </div>
-            <span className="text-ui-meta text-muted-foreground/70">{emptyMessage}</span>
-          </div>
-        </div>
-        {currentPreview.hoveredCard && renderDetails?.(currentPreview.hoveredCard)}
+            {currentPreview.hoveredCard && renderDetails?.(currentPreview.hoveredCard)}
+          </>
+        )}
       </div>
 
-      <HoverCardPreview preview={currentPreview} slot={slot} pinned imageSize="normal" />
+      {content == null && (
+        <HoverCardPreview preview={currentPreview} slot={slot} pinned imageSize="normal" />
+      )}
     </aside>
   );
 }

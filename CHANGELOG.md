@@ -4,8 +4,9 @@
 
 ### Features
 
-- **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit inside their controls.
+- **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
+- **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.
 - **Deck editor:** Decks with no cover art show a small image icon in the square beside the name. Cover art fills that square without moving the name or filter bar.
 - **Deck editor:** Edit as text replaces the card area with a text editor. The Preview panel shows the highlighted suggestion or the card on the current line. Review and apply changes as one undoable edit. Empty sections, signature spells, and requested printings are preserved.
 - **Deck editor:** Press Cmd/Ctrl+F in Edit as text to open Find and replace. Set and collector number suggestions show the exact printing in the Preview panel.
@@ -15,6 +16,7 @@
 - **Deck editor:** Set symbols appear beside set codes in the deck text, set autocomplete, and Change deck printings. Copied deck text stays plain.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
 - **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Mana appears above Overview. Bracket and Combos collapse independently. Collection is last.
+- **Deck editor:** Hover, click, focus, or tap a combo row to see its cards, high-contrast outcome tags, requirements, and numbered steps. Add a missing card below its image. Preview responds faster to mouse movement and keeps its width between combos.
 - **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
 - **Life tracker:** Life totals are read-only; Player menu → Set life opens a keypad without the system keyboard. Table tools use one row, and compact seats keep counters, mana, and commander damage in Player tools.
 - **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.

@@ -8,19 +8,36 @@ export function useDeckEditorPane(
   reducedMotion: boolean,
   docked?: boolean,
   collapsedWidth = "0px",
+  resizeKey?: number,
 ) {
   const ref = useRef<HTMLElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const animationRef = useRef<{ target: HTMLElement; animation: Animation } | null>(null);
   const lastOpen = useRef(false);
+  const lastWidth = useRef<string | null>(null);
+  const lastResizeKey = useRef(resizeKey);
   const [retained, setRetained] = useState(open);
   if (open && !retained) setRetained(true);
   if (!open && reducedMotion && retained) setRetained(false);
   const visible = open || retained;
+  const trackWidth = resizeKey !== undefined && docked && visible && !reducedMotion;
+
+  useLayoutEffect(() => {
+    const pane = ref.current;
+    if (!trackWidth || !pane) return;
+    // The layout effect sees the new width, so record the settled width before it changes.
+    const observer = new ResizeObserver(() => {
+      lastWidth.current = getComputedStyle(pane).inlineSize;
+    });
+    observer.observe(pane, { box: "border-box" });
+    return () => observer.disconnect();
+  }, [trackWidth]);
 
   useLayoutEffect(() => {
     const wasOpen = lastOpen.current;
     lastOpen.current = open;
+    const resize = lastResizeKey.current !== resizeKey;
+    lastResizeKey.current = resizeKey;
     const previous = animationRef.current;
     animationRef.current = null;
     const pane = ref.current;
@@ -41,15 +58,29 @@ export function useDeckEditorPane(
       return;
     }
     const current = previous?.target === target ? getComputedStyle(target) : null;
-    if (open && wasOpen && !current) {
-      previous?.animation.cancel();
+    const expandedWidth = animateWidth ? getComputedStyle(pane).inlineSize : "";
+    const previousWidth = lastWidth.current;
+    if (trackWidth) lastWidth.current = expandedWidth;
+    if (
+      open &&
+      wasOpen &&
+      !current &&
+      !(animateWidth && resize && previousWidth !== expandedWidth)
+    ) {
       return;
     }
 
-    const expandedWidth = animateWidth ? getComputedStyle(pane).inlineSize : "";
     const frames = animateWidth
       ? [
-          { inlineSize: current?.inlineSize ?? (open ? collapsedWidth : expandedWidth) },
+          {
+            inlineSize:
+              current?.inlineSize ??
+              (wasOpen && trackWidth
+                ? (previousWidth ?? expandedWidth)
+                : open
+                  ? collapsedWidth
+                  : expandedWidth),
+          },
           { inlineSize: open ? expandedWidth : collapsedWidth },
         ]
       : [
@@ -77,13 +108,14 @@ export function useDeckEditorPane(
       }
     };
     void animation.finished.then(finish, finish);
-  }, [collapsedWidth, docked, open, reducedMotion, visible]);
+  }, [collapsedWidth, docked, open, reducedMotion, resizeKey, trackWidth, visible]);
 
   useLayoutEffect(
     () => () => {
       const pending = animationRef.current;
       animationRef.current = null;
       lastOpen.current = false;
+      lastWidth.current = null;
       pending?.animation.cancel();
     },
     [],

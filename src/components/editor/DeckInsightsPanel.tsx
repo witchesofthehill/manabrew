@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { ComponentProps, MouseEvent } from "react";
 import type { DeckCard } from "@/protocol/deck";
 import type { EditorDeck } from "@/types/manabrew";
 import { CombosPanel } from "./CombosPanel";
@@ -23,6 +23,8 @@ export function DeckInsightsPanel({
   onCardHover,
   onCardLeave,
   onOptimizeOwnedPrintings,
+  previewComboId,
+  onPreviewCombo,
 }: {
   deck: EditorDeck;
   unsupportedNames: Set<string>;
@@ -35,6 +37,8 @@ export function DeckInsightsPanel({
   onCardHover?: (card: DeckCard, event: MouseEvent) => void;
   onCardLeave?: () => void;
   onOptimizeOwnedPrintings?: () => void;
+  previewComboId?: string;
+  onPreviewCombo: ComponentProps<typeof CombosPanel>["onPreviewCombo"];
 }) {
   return (
     <section
@@ -57,7 +61,7 @@ export function DeckInsightsPanel({
         <DeckGoalsPanel />
       </DeckInsightSection>
       <DeckBracketPanel />
-      <CombosPanel />
+      <CombosPanel previewComboId={previewComboId} onPreviewCombo={onPreviewCombo} />
       <DeckInsightSection id="budget" label="Budget">
         <DeckBudgetPanel />
       </DeckInsightSection>

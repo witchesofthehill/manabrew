@@ -13,7 +13,7 @@ import { CardCustomizerModal } from "./CardCustomizerModal";
 import { Input } from "@/components/ui/input";
 import { X, Save, Search, Plus, Loader2, Bookmark, LibraryBig, ArrowUp } from "lucide-react";
 import { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue } from "react";
-import type { RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { toast } from "sonner";
 import { showAccountSaveNudge } from "@/components/auth/accountSaveNudge";
 import type { DeckCard, DeckCardIdentity } from "@/protocol/deck";
@@ -155,6 +155,8 @@ export function DeckBuilder({
   onEditListChange,
   onTextDirtyChange,
   textDraftDirty,
+  previewComboId,
+  onPreviewCombo,
 }: {
   onToggleSearch?: () => void;
   onOpenSearch?: () => void;
@@ -175,6 +177,8 @@ export function DeckBuilder({
   onEditListChange: (text: string | null) => void;
   onTextDirtyChange: (dirty: boolean) => void;
   textDraftDirty: boolean;
+  previewComboId?: string;
+  onPreviewCombo: ComponentProps<typeof DeckInsightsPanel>["onPreviewCombo"];
 }) {
   const navigate = useNavigate();
   const shortScreen = useIsShortScreen();
@@ -1825,7 +1829,7 @@ export function DeckBuilder({
             renderActions={(onEditPlaymat) =>
               !isReadOnly &&
               !editingText && (
-                <div className="ml-auto flex shrink-0 items-center gap-1.5 @4xl:col-start-3 @4xl:row-start-1">
+                <div className="ml-auto flex shrink-0 items-center gap-1.5 @3xl:col-start-3 @3xl:row-start-1">
                   <DeckHistoryControls />
                   <Button
                     type="button"
@@ -1867,9 +1871,9 @@ export function DeckBuilder({
               )
             }
           >
-            <div className={editingText ? "hidden" : "flex items-start gap-2"}>
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <div className="relative min-w-32 max-w-64 flex-[1_1_12rem] xl:@deck-browse-dock/deck-panes:w-48 xl:@deck-browse-dock/deck-panes:flex-none">
+            <div className={editingText ? "hidden" : "flex items-end gap-2 @3xl:flex-wrap"}>
+              <div className="flex min-w-0 flex-1 flex-wrap items-end gap-2 @3xl:contents">
+                <div className="relative min-w-32 max-w-64 flex-[1_1_12rem] @3xl:max-w-48 @3xl:basis-32">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     ref={filterInputRef}
@@ -1933,7 +1937,7 @@ export function DeckBuilder({
                   type="button"
                   variant={searchOpen ? "selected" : "outline"}
                   size="sm"
-                  className="shrink-0"
+                  className="ml-auto shrink-0"
                   aria-expanded={searchOpen}
                   onClick={onToggleSearch}
                 >
@@ -2196,6 +2200,8 @@ export function DeckBuilder({
                     })
                   }
                   onCardLeave={preview.handleMouseLeave}
+                  previewComboId={previewComboId}
+                  onPreviewCombo={onPreviewCombo}
                   onOptimizeOwnedPrintings={
                     isReadOnly ? undefined : () => setPrintingOptimizerOpen(true)
                   }

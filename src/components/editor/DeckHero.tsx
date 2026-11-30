@@ -54,15 +54,15 @@ export function DeckHero({
   }
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2.5 bg-card px-3 pb-3 pt-2.5 @lg:px-4 @4xl:grid @4xl:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted @4xl/deck-workspace:size-26 @4xl:col-start-1 @4xl:row-start-1 @4xl:row-span-2">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2.5 bg-card px-3 pb-3 pt-2.5 @lg:px-4 @3xl:grid @3xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted @4xl/deck-workspace:size-26 @3xl:col-start-1 @3xl:row-start-1 @3xl:row-span-2 @3xl:self-end">
         {coverArt ? (
           <ScryfallImg src={coverArt} alt="" draggable={false} className="size-full object-cover" />
         ) : (
           <ImageIcon className="size-5 text-muted-foreground" aria-hidden="true" />
         )}
       </div>
-      <div className="min-w-0 flex-1 basis-40 @4xl:col-start-2 @4xl:row-start-1">
+      <div className="min-w-0 flex-1 basis-40 @3xl:col-start-2 @3xl:row-start-1">
         {isReadOnly || editingText ? (
           <h1 className="truncate font-serif text-xl font-bold @lg/deck-workspace:text-2xl @4xl/deck-workspace:text-3xl">
             {currentDeck.name}
@@ -139,7 +139,7 @@ export function DeckHero({
         </div>
       </div>
       {renderActions(() => setPlaymatOpen(true))}
-      <div className="w-full min-w-0 @4xl:col-span-2 @4xl:col-start-2 @4xl:row-start-2 @4xl:self-end">
+      <div className="w-full min-w-0 @3xl:col-span-2 @3xl:col-start-2 @3xl:row-start-2 @3xl:self-end">
         {children}
       </div>
       {playmatOpen && (

@@ -43,32 +43,40 @@ export function DeckViewControls({
           </Button>
         ))}
       </div>
-      <AppSelect
-        value={groupBy}
-        onValueChange={(group) => onGroupByChange(group as GroupByMode)}
-        prefix="Group"
-        aria-label={`Group by: ${GROUP_BY_OPTIONS.find((option) => option.value === groupBy)?.label ?? groupBy}`}
-        className="min-h-8 px-2"
-      >
-        {GROUP_BY_OPTIONS.map(({ value, label }) => (
-          <AppSelectOption key={value} value={value}>
-            {label}
-          </AppSelectOption>
-        ))}
-      </AppSelect>
-      <AppSelect
-        value={sortBy}
-        onValueChange={(sort) => onSortByChange(sort as SortMode)}
-        prefix="Sort"
-        aria-label={`Sort by: ${SORT_OPTIONS.find((option) => option.value === sortBy)?.label ?? sortBy}`}
-        className="min-h-8 px-2"
-      >
-        {SORT_OPTIONS.map(({ value, label }) => (
-          <AppSelectOption key={value} value={value}>
-            {label}
-          </AppSelectOption>
-        ))}
-      </AppSelect>
+      <label className="relative flex min-w-0 flex-col pt-2">
+        <span className="pointer-events-none absolute left-2 top-2 -translate-y-1/2 bg-card px-1 text-ui-meta leading-none text-muted-foreground">
+          Group
+        </span>
+        <AppSelect
+          value={groupBy}
+          onValueChange={(group) => onGroupByChange(group as GroupByMode)}
+          aria-label={`Group by: ${GROUP_BY_OPTIONS.find((option) => option.value === groupBy)?.label ?? groupBy}`}
+          className="min-h-8 bg-card px-2.5 pt-1.5"
+        >
+          {GROUP_BY_OPTIONS.map(({ value, label }) => (
+            <AppSelectOption key={value} value={value}>
+              {label}
+            </AppSelectOption>
+          ))}
+        </AppSelect>
+      </label>
+      <label className="relative flex min-w-0 flex-col pt-2">
+        <span className="pointer-events-none absolute left-2 top-2 -translate-y-1/2 bg-card px-1 text-ui-meta leading-none text-muted-foreground">
+          Sort
+        </span>
+        <AppSelect
+          value={sortBy}
+          onValueChange={(sort) => onSortByChange(sort as SortMode)}
+          aria-label={`Sort by: ${SORT_OPTIONS.find((option) => option.value === sortBy)?.label ?? sortBy}`}
+          className="min-h-8 bg-card px-2.5 pt-1.5"
+        >
+          {SORT_OPTIONS.map(({ value, label }) => (
+            <AppSelectOption key={value} value={value}>
+              {label}
+            </AppSelectOption>
+          ))}
+        </AppSelect>
+      </label>
     </>
   );
 }

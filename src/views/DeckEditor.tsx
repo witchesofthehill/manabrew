@@ -1,6 +1,7 @@
 import { DeckBuilder } from "@/components/editor/DeckBuilder";
 import { CardPreviewRail } from "@/components/game/CardPreviewRail";
 import { PreviewCardInfo } from "@/components/editor/PreviewCardInfo";
+import { ComboPreview } from "@/components/editor/CombosPanel";
 import {
   useDeckUnsavedChanges,
   revertDeckToLastSaved,
@@ -13,7 +14,6 @@ import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
-  DECK_EDITOR_DOCK_QUERY,
   DECK_EDITOR_PREVIEW_QUERY,
   REDUCED_MOTION_QUERY,
   TOUCH_MOVE_SLOP_PX,
@@ -35,6 +35,8 @@ import { DROP_ZONE, DEFAULT_DECK_NAME, ROUTES } from "@/lib/constants";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DeckCard, DeckFormat } from "@/protocol/deck";
 import type { Deck as DeckType } from "@/protocol/deck";
+import type { SpellbookCombo } from "@/api/commanderSpellbook";
+import { registerEscapeHandler } from "@/lib/escapeKey";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
 import { useBlocker, useLocation, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -108,6 +110,9 @@ class DeckTouchSensor extends TouchSensor {
     });
   }
 }
+
+const COMBO_PREVIEW_OPEN_DELAY_MS = 60;
+const COMBO_PREVIEW_CLOSE_DELAY_MS = 100;
 
 const detectDeckCollision: CollisionDetection = (args) => {
   const collisions = pointerWithin(args);
@@ -221,6 +226,34 @@ export default function DeckEditor() {
   } | null>(null);
   const activeTextEdit = !isReadOnly && textEdit?.session === editorSessionId ? textEdit : null;
   const textDraftDirty = activeTextEdit?.dirty ?? false;
+  const [comboPreview, setComboPreview] = useState<{
+    session: string;
+    combo: SpellbookCombo;
+    suggested: boolean;
+    trigger: HTMLButtonElement;
+    fromHover: boolean;
+  } | null>(null);
+  const comboHover = useRef<{ trigger: HTMLButtonElement | null; timer: number } | null>(null);
+  const cancelComboHover = useCallback(() => {
+    window.clearTimeout(comboHover.current?.timer);
+    comboHover.current = null;
+  }, []);
+  const activeComboPreview =
+    !activeTextEdit && comboPreview?.session === editorSessionId ? comboPreview : null;
+  const comboOpen = activeComboPreview !== null;
+  const comboPreviewColumns = comboOpen ? 3 : 0;
+  const { subscribe: subscribePreview, getSnapshot: getPreviewSnapshot } = previewController;
+  useLayoutEffect(() => {
+    if (!comboOpen) return;
+    const showCard = () => {
+      if (getPreviewSnapshot().phase === "open") {
+        cancelComboHover();
+        setComboPreview(null);
+      }
+    };
+    showCard();
+    return subscribePreview(showCard);
+  }, [cancelComboHover, comboOpen, getPreviewSnapshot, subscribePreview]);
   const onTextDirtyChange = useCallback((dirty: boolean) => {
     setTextEdit((previous) =>
       previous && previous.dirty !== dirty ? { ...previous, dirty } : previous,
@@ -270,7 +303,8 @@ export default function DeckEditor() {
   const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY);
   const railCollapsed = activeTextEdit
     ? (activeTextEdit.previewCollapsed ?? !widePreview)
-    : previewCollapsed;
+    : !comboOpen && previewCollapsed;
+  const showCompactPreview = activeTextEdit !== null || comboOpen;
   function togglePreview() {
     setPreviewCollapsedValue(!railCollapsed);
   }
@@ -282,6 +316,10 @@ export default function DeckEditor() {
           : previous,
       );
       return;
+    }
+    if (collapsed && activeComboPreview) {
+      closeComboPreview();
+      if (!widePreview) return;
     }
     setPreviewCollapsed(collapsed);
     if (typeof window !== "undefined") {
@@ -298,8 +336,11 @@ export default function DeckEditor() {
       : "list";
   });
   const view = isReadOnly ? "editor" : stateView;
+  useLayoutEffect(
+    () => cancelComboHover,
+    [cancelComboHover, editorSessionId, view, activeTextEdit?.session, showSearch],
+  );
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
-  const docked = useMediaQuery(DECK_EDITOR_DOCK_QUERY);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const {
     ref: searchRef,
@@ -312,11 +353,52 @@ export default function DeckEditor() {
     visible: previewPresent,
     closing: previewClosing,
   } = useDeckEditorPane(
-    view === "editor" && !railCollapsed,
+    view === "editor" && !railCollapsed && (widePreview || showCompactPreview),
     reducedMotion,
-    docked,
+    widePreview,
     "var(--deck-editor-preview-tab-width)",
+    comboPreviewColumns,
   );
+  const comboTrigger = activeComboPreview?.trigger;
+  const closeComboPreview = useCallback(() => {
+    cancelComboHover();
+    if (previewRef.current?.contains(document.activeElement)) {
+      const target = comboTrigger?.isConnected
+        ? comboTrigger
+        : workspaceRef.current?.querySelector<HTMLButtonElement>(
+            '[data-editor-insight="combos"] > button',
+          );
+      target?.focus({ preventScroll: true });
+    }
+    setComboPreview(null);
+  }, [cancelComboHover, comboTrigger, previewRef]);
+  useEffect(() => {
+    if (!comboOpen) return;
+    return registerEscapeHandler({
+      priority: "shortcut",
+      handle: () => {
+        closeComboPreview();
+        return true;
+      },
+    });
+  }, [comboOpen, closeComboPreview]);
+  function trackComboPointer(target: EventTarget | null) {
+    const pending = comboHover.current;
+    const node = target instanceof Node ? target : null;
+    if (pending?.trigger && !pending.trigger.contains(node)) cancelComboHover();
+    if (!activeComboPreview?.fromHover) return;
+
+    if (
+      node &&
+      (comboTrigger?.closest('[data-editor-insight="combos"]')?.contains(node) ||
+        previewDockRef.current?.contains(node))
+    ) {
+      if (pending?.trigger === null) cancelComboHover();
+    } else if (pending?.trigger !== null) {
+      const timer = window.setTimeout(closeComboPreview, COMBO_PREVIEW_CLOSE_DELAY_MS);
+      comboHover.current = { trigger: null, timer };
+    }
+  }
   const searchVisible = searchPresent && activeBrowser !== null && !isReadOnly;
   useLayoutEffect(() => {
     if (searchVisible || !restoreSearchFocus.current) return;
@@ -324,7 +406,7 @@ export default function DeckEditor() {
     searchTriggerRef.current?.focus({ preventScroll: true });
   }, [searchVisible]);
   useLayoutEffect(() => {
-    if (!docked || reducedMotion) return;
+    if (!widePreview || reducedMotion) return;
     const workspace = workspaceRef.current;
     const list = workspace?.querySelector<HTMLElement>("[data-deck-list-columns]");
     if (!workspace || !list) return;
@@ -358,7 +440,7 @@ export default function DeckEditor() {
       workspace.style.removeProperty(property);
     };
   }, [
-    docked,
+    comboPreviewColumns,
     railCollapsed,
     previewDockRef,
     previewRef,
@@ -367,6 +449,7 @@ export default function DeckEditor() {
     searchRef,
     showSearch,
     view,
+    widePreview,
   ]);
   const setView = setStateView;
   const [showBackConfirm, setShowBackConfirm] = useState(false);
@@ -553,6 +636,7 @@ export default function DeckEditor() {
   }
   function returnToDeckList() {
     setTextEdit(null);
+    setComboPreview(null);
     const historyIndex = window.history.state?.idx;
     const popEditorEntry =
       routeState?.deckEditorFromList === true &&
@@ -566,6 +650,10 @@ export default function DeckEditor() {
     }
   }
   function handleBack() {
+    if (comboOpen && !widePreview) {
+      closeComboPreview();
+      return;
+    }
     if (isReadOnly) {
       useDeckStore.getState().clearDeck();
       resetDeckHistory();
@@ -620,12 +708,43 @@ export default function DeckEditor() {
       setTextEdit(null);
       return;
     }
+    setComboPreview(null);
     restoreSearchFocus.current = false;
     setCardBrowser(null);
     setTextEdit({ session: editorSessionId, initialText, dirty: false });
   }
+  function showComboPreview(
+    combo: SpellbookCombo,
+    suggested: boolean,
+    trigger: HTMLButtonElement,
+    fromHover = false,
+  ) {
+    if (fromHover && comboHover.current?.trigger === trigger) return;
+    cancelComboHover();
+    if (
+      activeComboPreview?.combo === combo &&
+      activeComboPreview.trigger === trigger &&
+      (!activeComboPreview.fromHover || fromHover)
+    ) {
+      return;
+    }
+    const openPreview = () => {
+      previewController.dismiss();
+      setComboPreview({ session: editorSessionId, combo, suggested, trigger, fromHover });
+    };
+    if (!fromHover || comboOpen) {
+      openPreview();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      comboHover.current = null;
+      if (trigger.isConnected && trigger.matches(":hover")) openPreview();
+    }, COMBO_PREVIEW_OPEN_DELAY_MS);
+    comboHover.current = { trigger, timer };
+  }
   function openCardSearch() {
     if (view !== "editor" || isReadOnly || activeTextEdit) return false;
+    setComboPreview(null);
     restoreSearchFocus.current = false;
     setCardBrowser((previous) => ({
       session: editorSessionId,
@@ -634,6 +753,7 @@ export default function DeckEditor() {
     }));
   }
   function openCardReplacement(card: DeckCard) {
+    setComboPreview(null);
     restoreSearchFocus.current = false;
     setCardBrowser((previous) => ({
       session: editorSessionId,
@@ -1164,6 +1284,12 @@ export default function DeckEditor() {
       >
         <div
           ref={workspaceRef}
+          onPointerMove={(event) => {
+            if (event.pointerType === "mouse") trackComboPointer(event.target);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") trackComboPointer(null);
+          }}
           className="@container/deck-workspace relative grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]"
         >
           <div className="@container/deck-panes grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
@@ -1179,6 +1305,8 @@ export default function DeckEditor() {
                 textDraftDirty={textDraftDirty}
                 onEditListChange={changeTextEdit}
                 onTextDirtyChange={onTextDirtyChange}
+                previewComboId={activeComboPreview?.combo.id}
+                onPreviewCombo={showComboPreview}
                 onSelectionChange={(selectedCards) => {
                   selectedCardsRef.current = selectedCards;
                 }}
@@ -1197,6 +1325,7 @@ export default function DeckEditor() {
                 previewController={previewController}
                 onTogglePreview={togglePreview}
                 onDeckDeleted={() => {
+                  setComboPreview(null);
                   setCardBrowser(null);
                   setStateView("list");
                   navigate(ROUTES.DECK_EDITOR, { replace: true, state: null });
@@ -1241,11 +1370,12 @@ export default function DeckEditor() {
           <div
             ref={previewDockRef}
             className={cn(
-              "col-start-2 row-start-1 min-h-0 min-w-0 xl:w-max xl:overflow-clip",
-              !activeTextEdit && "max-lg:hidden",
-              activeTextEdit &&
+              "col-start-2 row-start-1 min-h-0 min-w-0 lg:w-max lg:overflow-clip",
+              !showCompactPreview && "max-lg:hidden",
+              showCompactPreview &&
                 previewPresent &&
                 "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:max-w-full",
+              comboOpen && "max-lg:z-60",
             )}
           >
             <CardPreviewRail
@@ -1254,9 +1384,27 @@ export default function DeckEditor() {
               preview={previewController}
               collapsed={!previewPresent}
               onCollapsedChange={setPreviewCollapsedValue}
-              className={activeTextEdit ? "max-lg:max-w-full max-lg:bg-card" : undefined}
+              className={cn(
+                showCompactPreview && "max-lg:max-w-full max-lg:bg-card",
+                comboOpen && "lg:max-w-[calc(100cqw-20rem)]",
+              )}
               emptyMessage={
                 activeTextEdit ? "Move the cursor to a card line to preview" : undefined
+              }
+              content={
+                activeComboPreview
+                  ? {
+                      columns: comboPreviewColumns,
+                      render: (cardWidth) => (
+                        <ComboPreview
+                          key={activeComboPreview.combo.id}
+                          combo={activeComboPreview.combo}
+                          suggested={activeComboPreview.suggested}
+                          cardWidth={cardWidth}
+                        />
+                      ),
+                    }
+                  : undefined
               }
               renderDetails={(card) => <PreviewCardInfo card={card} />}
             />

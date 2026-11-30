@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.98.0](https://github.com/witchesofthehill/manabrew/compare/v3.97.2...v3.98.0) (2026-11-29)
+
+### Features
+
+* **relay:** community listings ([#1313](https://github.com/witchesofthehill/manabrew/issues/1313)) ([01b24f1](https://github.com/witchesofthehill/manabrew/commit/01b24f113a27f2b347fda5dcabf1a5daf5e4c340))
+
+## [3.97.2](https://github.com/witchesofthehill/manabrew/compare/v3.97.1...v3.97.2) (2026-11-29)
+
+### Fixes
+
+* target player prompts rendering ([#1314](https://github.com/witchesofthehill/manabrew/issues/1314)) ([0e2936f](https://github.com/witchesofthehill/manabrew/commit/0e2936f23433560c5f70b1e3d23df4c16820555d))
+
+## [3.97.1](https://github.com/witchesofthehill/manabrew/compare/v3.97.0...v3.97.1) (2026-11-28)
+
+### Fixes
+
+* buffer overflow ([#1310](https://github.com/witchesofthehill/manabrew/issues/1310)) ([009fa9f](https://github.com/witchesofthehill/manabrew/commit/009fa9fbf8ba9c2b05182c25c0fef5aa23b90e98))
+
 ## [3.97.0](https://github.com/witchesofthehill/manabrew/compare/v3.96.5...v3.97.0) (2026-11-27)
 
 ### Fixes

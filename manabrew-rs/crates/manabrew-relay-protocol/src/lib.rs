@@ -1,6 +1,7 @@
 //! Relay wire protocol: the session handshake, lobby management and game
 //! transport envelopes exchanged between clients and `manabrew-server`.
 //! Engine and UI DTOs live in `manabrew-protocol`.
+pub mod directory;
 pub mod identity_token;
 pub mod state_delta;
 

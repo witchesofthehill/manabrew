@@ -30,6 +30,17 @@ export const deckTextPreviewActive = StateEffect.define<boolean>();
 type PreviewTarget = Pick<ParsedDeckEntry, "name" | "setCode" | "collectorNumber" | "foil">;
 type DeckCompletion = Completion & { preview?: PreviewTarget };
 
+export function createDeckSetIcon(document: Document, url: string) {
+  const image = document.createElement("img");
+  image.alt = "";
+  image.draggable = false;
+  image.crossOrigin = "anonymous";
+  image.className =
+    "pointer-events-none me-1 inline-block size-[1em] object-contain align-[-0.15em] brightness-0 dark:invert";
+  image.src = url;
+  return image;
+}
+
 function deckTextPreviewTarget(state: EditorState): PreviewTarget | null {
   const completion: DeckCompletion | null = selectedCompletion(state);
   if (completion) return completion.preview ?? { name: completion.label };
@@ -218,6 +229,7 @@ async function completePrinting(
     };
     options.push({
       label: query.setCode ? preview.collectorNumber : `${code} · ${print.set_name}`,
+      type: query.setCode ? undefined : "set",
       apply(view, completion, from, to) {
         const { state } = view;
         const suffix = query.setCode
@@ -361,6 +373,20 @@ export function deckTextCompletion(
       override: [deckListCompletion(workspace)],
       activateOnTypingDelay: 250,
       icons: false,
+      addToOptions: [
+        {
+          position: 20,
+          render(completion: DeckCompletion, _state, view) {
+            if (completion.type !== "set") return null;
+            const set = useScryfallStore
+              .getState()
+              .sets.find(({ code }) => code === completion.preview?.setCode);
+            return set?.icon_svg_uri
+              ? createDeckSetIcon(view.dom.ownerDocument, set.icon_svg_uri)
+              : null;
+          },
+        },
+      ],
       tooltipClass: () => "shadow-md",
       positionInfo: () => ({}),
     }),

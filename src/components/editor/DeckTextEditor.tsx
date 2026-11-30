@@ -18,7 +18,7 @@ import type { DeckListCardName, DeckListIssue, DeckListSpan } from "@/lib/deckIm
 import { TOUCH_CAPABLE_QUERY } from "@/lib/responsive";
 import { useScryfallStore } from "@/stores/useScryfallStore";
 import type { CardDto } from "@/protocol/game";
-import { deckTextCompletion, deckTextPreviewActive } from "./deckTextCompletion";
+import { createDeckSetIcon, deckTextCompletion, deckTextPreviewActive } from "./deckTextCompletion";
 
 export interface DeckTextEditorHandle {
   focus: (issue?: { from: number }) => void;
@@ -87,14 +87,7 @@ class SetIconWidget extends WidgetType {
   }
 
   toDOM(view: EditorView) {
-    const image = view.dom.ownerDocument.createElement("img");
-    image.alt = "";
-    image.draggable = false;
-    image.crossOrigin = "anonymous";
-    image.className =
-      "pointer-events-none me-1 inline-block size-[1em] object-contain align-[-0.15em] brightness-0 dark:invert";
-    image.src = this.url;
-    return image;
+    return createDeckSetIcon(view.dom.ownerDocument, this.url);
   }
 }
 

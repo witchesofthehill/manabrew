@@ -12,7 +12,7 @@
 - **Deck editor:** Importing, adding from a list, and editing as text show syntax colors and clickable diagnostics for unrecognized lines. The editor underlines card names that Scryfall cannot match exactly.
 - **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged. In the import dialogs, the highlighted suggestion shows a card image beside the list.
 - **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
-- **Deck editor:** Set symbols appear just before the set code in the text editor and in Change deck printings. Copied deck text stays plain.
+- **Deck editor:** Set symbols appear beside set codes in the deck text, set autocomplete, and Change deck printings. Copied deck text stays plain.
 - **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
 - **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Bracket and Combos follow Mana and collapse independently; Collection is last.
 - **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.

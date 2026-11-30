@@ -95,12 +95,16 @@ function createCardOccurrence(card: DeckCard): DeckCard {
     },
   };
 }
-function canAddToMain(deck: EditorDeck, card: DeckCard): boolean {
+function canAddToMain(deck: EditorDeck, card: DeckCard, excludedId?: string): boolean {
   if (canHaveAnyNumberOf(card)) return true;
   const format = getFormat(deck.format ?? "standard");
   if (!format) return true;
   const limit = copyLimitFromText(card.text) ?? format.deckRules.maxCopies;
-  return deck.cards.filter((entry) => entry.identity.name === card.identity.name).length < limit;
+  let copies = 0;
+  for (const entry of deck.cards) {
+    if (entry.identity.id !== excludedId && entry.identity.name === card.identity.name) copies++;
+  }
+  return copies < limit;
 }
 export function normalizeDeck(deck: EditorDeck): EditorDeck {
   const attractions = [...(deck.attractions ?? [])];
@@ -536,7 +540,7 @@ export const useDeckStore = create<DeckState>()(
           ) {
             return "unavailable";
           }
-          if (section === "cards" && !canAddToMain(deck, card)) return "copy-limit";
+          if (section === "cards" && !canAddToMain(deck, card, cardId)) return "copy-limit";
           const cards = [...(deck[section] ?? [])];
           const index = cards.findIndex((entry) => entry.identity.id === cardId);
           const oldName = cards[index].identity.name.toLowerCase();

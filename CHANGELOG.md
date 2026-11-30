@@ -30,9 +30,12 @@
 - **Deck editor:** Deck checks sit next to the save status below the deck name. The button and menu use green for healthy checks, yellow for warnings, and red for format errors. Removed the View options menu.
 - **Deck editor:** Removed the divider above Deck analysis.
 - **Deck editor:** The deck text field uses a neutral border instead of an orange glow when focused.
+- **Deck editor:** Remove one copy from the selected printing, and replace a card with another printing even at the deck's copy limit.
+- **Deck editor:** Canceled card name suggestions no longer delay other card lookups.
 - **Life tracker:** Fullscreen hides app navigation and keeps the Game strip and enabled phase controls visible. Use More → Exit fullscreen to return.
 - **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
 - **Life tracker:** Clear removes the picked Companion from the draft.
+- **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 - **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.

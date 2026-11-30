@@ -3,7 +3,12 @@ import { Layers } from "lucide-react";
 import { CreateGameDialog } from "@/components/lobby/CreateGameDialog";
 import { Button } from "@/components/ui/button";
 import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
-import { commanderSlotsFromDeck, toCommanderRef, type CommanderPicks } from "./commanderDeck";
+import {
+  canImportCommander,
+  commanderSlotsFromDeck,
+  toCommanderRef,
+  type CommanderPicks,
+} from "./commanderDeck";
 
 const COMMANDER_FORMATS = ["commander", "paupercommander", "brawl"] as const;
 const OATHBREAKER_FORMATS = ["oathbreaker"] as const;
@@ -23,6 +28,7 @@ export function CommanderDeckSelect({ oathbreaker, onChoose }: CommanderDeckSele
       forcedFormatId={oathbreaker ? "oathbreaker" : "commander"}
       commanderImport={{
         formats: oathbreaker ? OATHBREAKER_FORMATS : COMMANDER_FORMATS,
+        isCandidate: canImportCommander,
         validate: ({ deck, commanderName }) =>
           commanderSlotsFromDeck(deck, oathbreaker, commanderName)
             ? { legal: true, errors: [] }

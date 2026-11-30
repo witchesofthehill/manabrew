@@ -914,7 +914,7 @@ interface StackColumnProps {
   groups: CardGroup[];
   cardWidth: number;
   onAddOne: (g: CardGroup) => void;
-  onRemoveOne: (name: string) => void;
+  onRemoveOne: (card: DeckCard) => void;
   onCustomize?: (card: DeckCard) => void;
   onUntag?: (cardName: string) => void;
   selectedCards?: Set<string>;
@@ -1004,7 +1004,7 @@ function StackColumn({
                 cardWidth={cardWidth}
                 index={i}
                 onAddOne={() => onAddOne(g)}
-                onRemoveOne={() => onRemoveOne(g.card.identity.name)}
+                onRemoveOne={() => onRemoveOne(g.card)}
                 onCustomize={onCustomize}
                 onUntag={onUntag ? () => onUntag(g.card.identity.name) : undefined}
                 isSelected={selectedCards?.has(g.card.identity.name.toLowerCase())}
@@ -1367,7 +1367,7 @@ interface CardSectionProps {
   viewMode: ViewMode;
   cardWidth: number;
   onAddOne: (g: CardGroup) => void;
-  onRemoveOne: (name: string) => void;
+  onRemoveOne: (card: DeckCard) => void;
   onRemoveAll: (name: string) => void;
   onReplaceCard?: (card: DeckCard) => void;
   onSetCommander: (card: DeckCard) => void;
@@ -1439,13 +1439,16 @@ function CardSection({
   if (!isTagSection && groups.length === 0) return null;
   const count = groups.reduce((s, g) => s + g.count, 0);
   const dragPrefix = isTagSection ? `deck-tag-${tag}` : `deck-${sectionId}`;
-  const effectiveRemoveOne = isTagSection && onUntagCard ? onUntagCard : onRemoveOne;
+  const effectiveRemoveOne = (card: DeckCard) => {
+    if (isTagSection && onUntagCard) onUntagCard(card.identity.name);
+    else onRemoveOne(card);
+  };
   const contextActionsFor = (group: CardGroup): CardContextActions => {
     const { name } = group.card.identity;
     return {
       canCustomize,
       onAddOne: () => onAddOne(group),
-      onRemoveOne: () => effectiveRemoveOne(name),
+      onRemoveOne: () => effectiveRemoveOne(group.card),
       onRemoveAll: () => onRemoveAll(name),
       onReplaceCard: onReplaceCard ? () => onReplaceCard(group.card) : undefined,
       onMoveOneToSide: () => onMoveOneToSide(name),
@@ -1525,7 +1528,7 @@ function CardSection({
                     onSelect={onSelectCard}
                     onShowInfo={onShowInfo ? () => onShowInfo(g.card) : undefined}
                     onAddOne={() => onAddOne(g)}
-                    onRemoveOne={() => onRemoveOne(name)}
+                    onRemoveOne={() => onRemoveOne(g.card)}
                     contextActions={contextActionsFor(g)}
                   />
                 </div>
@@ -1555,7 +1558,7 @@ function CardSection({
                   dragId={`${dragPrefix}-${g.key}`}
                   sourceTag={isTagSection ? tag : undefined}
                   onAddOne={() => onAddOne(g)}
-                  onRemoveOne={() => effectiveRemoveOne(name)}
+                  onRemoveOne={() => effectiveRemoveOne(g.card)}
                   onUntag={isTagSection && onUntagCard ? () => onUntagCard(name) : undefined}
                   onCustomize={() => onCustomize(g.card)}
                   isSelected={selectedCards?.has(name.toLowerCase())}
@@ -1603,7 +1606,7 @@ function DroppableStackTag({
   groups: CardGroup[];
   cardWidth: number;
   onAddOne: (g: CardGroup) => void;
-  onRemoveOne: (name: string) => void;
+  onRemoveOne: (card: DeckCard) => void;
   onCustomize: (card: DeckCard) => void;
   onRemoveTag: () => void;
   onUntagCard?: (cardName: string, tag: string) => void;
@@ -1704,7 +1707,7 @@ export interface DeckListViewProps {
   isOverMaybe: boolean;
   setMaybeDropRef: (node: HTMLElement | null) => void;
   onAddOne: (g: CardGroup) => void;
-  onRemoveOne: (name: string) => void;
+  onRemoveOne: (card: DeckCard) => void;
   onRemoveAll: (name: string) => void;
   onReplaceCard?: (card: DeckCard) => void;
   onSetCommander: (card: DeckCard) => void;
@@ -1723,9 +1726,9 @@ export interface DeckListViewProps {
   onMoveAllFromMaybeToSide: (name: string) => void;
   onCustomize: (card: DeckCard) => void;
   onAddToSide: (card: DeckCard) => void;
-  onRemoveFromSide: (name: string) => void;
+  onRemoveFromSide: (card: DeckCard) => void;
   onAddToMaybe: (card: DeckCard) => void;
-  onRemoveFromMaybe: (name: string) => void;
+  onRemoveFromMaybe: (card: DeckCard) => void;
   totalCards: number;
   customTags?: string[];
   cardTags?: Record<string, string[]>;
@@ -2150,7 +2153,7 @@ export function DeckListView({
         actions: {
           canCustomize,
           onAddOne: () => onAddOne(group),
-          onRemoveOne: () => onRemoveOne(name),
+          onRemoveOne: () => onRemoveOne(group.card),
           onRemoveAll: () => onRemoveAll(name),
           onReplaceCard: onReplaceCard ? () => onReplaceCard(group.card) : undefined,
           onMoveOneToSide: () => onMoveOneToSide(name),
@@ -2224,7 +2227,7 @@ export function DeckListView({
                       ...g.card,
                       identity: { ...g.card.identity, id: crypto.randomUUID() },
                     }),
-                  onRemoveOne: () => onRemoveFromSide(g.card.identity.name),
+                  onRemoveOne: () => onRemoveFromSide(g.card),
                   onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                   onMoveOneToMain: () => onMoveOneFromSideToMain(g.card.identity.name),
                   onMoveAllToMain: () => onMoveAllFromSideToMain(g.card.identity.name),
@@ -2291,7 +2294,7 @@ export function DeckListView({
                       ...g.card,
                       identity: { ...g.card.identity, id: crypto.randomUUID() },
                     }),
-                  onRemoveOne: () => onRemoveFromMaybe(g.card.identity.name),
+                  onRemoveOne: () => onRemoveFromMaybe(g.card),
                   onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                   onMoveOneToMain: () => onMoveOneFromMaybeToMain(g.card.identity.name),
                   onMoveAllToMain: () => onMoveAllFromMaybeToMain(g.card.identity.name),
@@ -2607,7 +2610,7 @@ export function DeckListView({
                           identity: { ...g.card.identity, id: crypto.randomUUID() },
                         })
                       }
-                      onRemoveOne={() => onRemoveFromSide(g.card.identity.name)}
+                      onRemoveOne={() => onRemoveFromSide(g.card)}
                       onReplaceCard={onReplaceCard ? () => onReplaceCard(g.card) : undefined}
                       onMoveOneToMain={() => onMoveOneFromSideToMain(g.card.identity.name)}
                       onMoveAllToMain={() => onMoveAllFromSideToMain(g.card.identity.name)}
@@ -2635,7 +2638,7 @@ export function DeckListView({
                               identity: { ...g.card.identity, id: crypto.randomUUID() },
                             })
                           }
-                          onRemoveOne={() => onRemoveFromSide(g.card.identity.name)}
+                          onRemoveOne={() => onRemoveFromSide(g.card)}
                         />
                         <span className="text-ui-label flex-1 truncate">
                           <LocalizedCardName card={g.card} />
@@ -2660,7 +2663,7 @@ export function DeckListView({
                             identity: { ...g.card.identity, id: crypto.randomUUID() },
                           })
                         }
-                        onRemoveOne={() => onRemoveFromSide(g.card.identity.name)}
+                        onRemoveOne={() => onRemoveFromSide(g.card)}
                         onCustomize={() => onCustomize(g.card)}
                         isSelected={selectedCards?.has(g.card.identity.name.toLowerCase())}
                         onSelect={onSelectCard}
@@ -2672,7 +2675,7 @@ export function DeckListView({
                               ...g.card,
                               identity: { ...g.card.identity, id: crypto.randomUUID() },
                             }),
-                          onRemoveOne: () => onRemoveFromSide(g.card.identity.name),
+                          onRemoveOne: () => onRemoveFromSide(g.card),
                           onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                           onMoveOneToMain: () => onMoveOneFromSideToMain(g.card.identity.name),
                           onMoveAllToMain: () => onMoveAllFromSideToMain(g.card.identity.name),
@@ -2738,7 +2741,7 @@ export function DeckListView({
                           identity: { ...g.card.identity, id: crypto.randomUUID() },
                         })
                       }
-                      onRemoveOne={() => onRemoveFromMaybe(g.card.identity.name)}
+                      onRemoveOne={() => onRemoveFromMaybe(g.card)}
                       onReplaceCard={onReplaceCard ? () => onReplaceCard(g.card) : undefined}
                       onMoveOneToMain={() => onMoveOneFromMaybeToMain(g.card.identity.name)}
                       onMoveAllToMain={() => onMoveAllFromMaybeToMain(g.card.identity.name)}
@@ -2766,7 +2769,7 @@ export function DeckListView({
                               identity: { ...g.card.identity, id: crypto.randomUUID() },
                             })
                           }
-                          onRemoveOne={() => onRemoveFromMaybe(g.card.identity.name)}
+                          onRemoveOne={() => onRemoveFromMaybe(g.card)}
                         />
                         <span className="text-ui-label flex-1 truncate text-muted-foreground">
                           <LocalizedCardName card={g.card} />
@@ -2795,7 +2798,7 @@ export function DeckListView({
                             identity: { ...g.card.identity, id: crypto.randomUUID() },
                           })
                         }
-                        onRemoveOne={() => onRemoveFromMaybe(g.card.identity.name)}
+                        onRemoveOne={() => onRemoveFromMaybe(g.card)}
                         onCustomize={() => onCustomize(g.card)}
                         isSelected={selectedCards?.has(g.card.identity.name.toLowerCase())}
                         onSelect={onSelectCard}
@@ -2807,7 +2810,7 @@ export function DeckListView({
                               ...g.card,
                               identity: { ...g.card.identity, id: crypto.randomUUID() },
                             }),
-                          onRemoveOne: () => onRemoveFromMaybe(g.card.identity.name),
+                          onRemoveOne: () => onRemoveFromMaybe(g.card),
                           onReplaceCard: onReplaceCard ? () => onReplaceCard(g.card) : undefined,
                           onMoveOneToMain: () => onMoveOneFromMaybeToMain(g.card.identity.name),
                           onMoveAllToMain: () => onMoveAllFromMaybeToMain(g.card.identity.name),
@@ -2885,7 +2888,7 @@ export function DeckListView({
                               variant="ghost"
                               className="touch:min-w-11 touch:min-h-11 min-h-5 w-5 text-destructive shrink-0"
                               title={`Remove`}
-                              onClick={() => onRemoveFromSide(g.card.identity.name)}
+                              onClick={() => onRemoveFromSide(g.card)}
                             >
                               <X className="h-3 w-3" />
                             </Button>
@@ -2907,7 +2910,7 @@ export function DeckListView({
                                 identity: { ...g.card.identity, id: crypto.randomUUID() },
                               })
                             }
-                            onRemoveOne={() => onRemoveFromSide(g.card.identity.name)}
+                            onRemoveOne={() => onRemoveFromSide(g.card)}
                             onCustomize={() => onCustomize(g.card)}
                             contextLocation="side"
                             contextActions={{

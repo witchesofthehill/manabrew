@@ -103,6 +103,7 @@ import { BatchPrintingDialog } from "./BatchPrintingDialog";
 import {
   moveCardCopies,
   moveSelectedCards,
+  removeCard,
   removeCardCopies,
   removeSelectedCards,
   type DeckSourceZone,
@@ -910,6 +911,9 @@ export function DeckBuilder({
       removeCardCopies(cardName, source, quantity),
     );
   }
+  function handleRemoveCard(card: DeckCard, source: DeckSourceZone) {
+    executeDeckEdit(`Remove one ${card.identity.name}`, () => removeCard(card, source));
+  }
   function moveCopies(
     cardName: string,
     source: EditableDeckZone,
@@ -942,9 +946,6 @@ export function DeckBuilder({
   }
   function handleMoveAllToMaybe(cardName: string) {
     moveCopies(cardName, "main", "maybe", "all");
-  }
-  function handleRemoveOneFromMaybe(cardName: string) {
-    removeCopies(cardName, "maybe", "one");
   }
   function openDetail(
     lookup: ScryfallCardLookup,
@@ -985,12 +986,6 @@ export function DeckBuilder({
       token,
       null,
     );
-  }
-  function handleRemoveOneFromSide(cardName: string) {
-    const source = currentDeck.sideboard.some((card) => card.identity.name === cardName)
-      ? "side"
-      : "special";
-    removeCopies(cardName, source, "one");
   }
   function handleMoveOneFromSideToMain(cardName: string) {
     moveCopies(cardName, "side", "main", "one");
@@ -2087,7 +2082,7 @@ export function DeckBuilder({
                     isOverMaybe={isOverMaybe}
                     setMaybeDropRef={setMaybeDropRef}
                     onAddOne={handleAddOneToMain}
-                    onRemoveOne={handleRemoveOneFromMain}
+                    onRemoveOne={(card) => handleRemoveCard(card, "main")}
                     onRemoveAll={handleRemoveAllFromMain}
                     onSetCommander={handleSetCommander}
                     onRemoveCommander={handleRemoveCommander}
@@ -2117,13 +2112,13 @@ export function DeckBuilder({
                         addToSide(card),
                       )
                     }
-                    onRemoveFromSide={handleRemoveOneFromSide}
+                    onRemoveFromSide={(card) => handleRemoveCard(card, "side")}
                     onAddToMaybe={(card) =>
                       executeDeckEdit(`Add ${card.identity.name} to maybeboard`, () =>
                         addToMaybe(card),
                       )
                     }
-                    onRemoveFromMaybe={handleRemoveOneFromMaybe}
+                    onRemoveFromMaybe={(card) => handleRemoveCard(card, "maybe")}
                     totalCards={currentDeck.cards.length + (currentDeck.commanders?.length ?? 0)}
                     customTags={currentDeck.customTags}
                     cardTags={currentDeck.cardTags}

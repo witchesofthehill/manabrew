@@ -16,7 +16,7 @@ export function DeckSelectionCommander({
     selectedDeckEntry,
     selectedPartnerLabel,
     selectedDeckCommanders,
-    legendaryCreatures,
+    commanderCandidates,
     selectedCommander,
     chooseCommander,
     disabled,
@@ -40,12 +40,12 @@ export function DeckSelectionCommander({
           </div>
         ) : (
           <>
-            {legendaryCreatures.length === 0 && (
+            {commanderCandidates.length === 0 && (
               <p className={cn("text-ui-meta text-muted-foreground italic", compact && "sr-only")}>
-                No legendary creatures in this deck. Enter a commander name.
+                No commander candidates in this deck. Enter a commander name.
               </p>
             )}
-            {legendaryCreatures.length > 0 ? (
+            {commanderCandidates.length > 0 ? (
               <AppSelect
                 className="w-full rounded border border-border bg-background px-2 py-1.5 text-ui-label "
                 value={selectedCommander}
@@ -54,7 +54,7 @@ export function DeckSelectionCommander({
                 aria-label="Commander"
               >
                 <AppSelectOption value="">— Choose —</AppSelectOption>
-                {legendaryCreatures.map((name) => (
+                {commanderCandidates.map((name) => (
                   <AppSelectOption key={name} value={name}>
                     {name}
                   </AppSelectOption>

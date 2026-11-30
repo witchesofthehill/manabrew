@@ -46,6 +46,7 @@ export interface DeckPickerEntry {
 
 export interface CommanderImportOptions {
   formats: readonly string[];
+  isCandidate: (card: DeckCard, format: Deck["format"]) => boolean;
   validate: (input: DeckValidationInput) => DeckValidation;
 }
 
@@ -79,7 +80,7 @@ export interface DeckSelectionModel {
   selectedDeckEntry: DeckPickerEntry | undefined;
   selectedDeckCommanders: DeckCard[];
   selectedPartnerLabel: string | null;
-  legendaryCreatures: string[];
+  commanderCandidates: string[];
   needsCommander: boolean;
   selectedDeckValidation: DeckValidation;
   isReady: boolean;
@@ -411,22 +412,19 @@ export function useDeckSelection({
     selectedDeckCommanders,
     selectedDeckEntry?.sourceDeck.format,
   );
-  const legendaryCreatures = selectedDeckEntry
-    ? Array.from(
-        new Map([
-          ...(selectedDeckEntry.commanderName
-            ? [
-                [selectedDeckEntry.commanderName, selectedDeckEntry.commanderName] as [
-                  string,
-                  string,
-                ],
-              ]
-            : []),
-          ...selectedDeckEntry.cards
-            .filter((c) => c.supertypes?.includes("Legendary") && c.types?.includes("Creature"))
-            .map((c) => [c.identity.name, c.identity.name] as [string, string]),
-        ]).values(),
-      )
+  const commanderCandidates = selectedDeckEntry
+    ? [
+        ...new Set([
+          ...(selectedDeckEntry.commanderName ? [selectedDeckEntry.commanderName] : []),
+          ...(commanderImport ? selectedDeckEntry.sourceDeck.cards : selectedDeckEntry.cards)
+            .filter((card) =>
+              commanderImport
+                ? commanderImport.isCandidate(card, selectedDeckEntry.sourceDeck.format)
+                : card.supertypes?.includes("Legendary") && card.types?.includes("Creature"),
+            )
+            .map((card) => card.identity.name),
+        ]),
+      ]
     : [];
   const needsCommander = selectedFormat.deckRules.requiresCommander;
   const commanderValid = !needsCommander || selectedCommander !== "";
@@ -640,7 +638,7 @@ export function useDeckSelection({
     selectedDeckEntry,
     selectedDeckCommanders,
     selectedPartnerLabel,
-    legendaryCreatures,
+    commanderCandidates,
     needsCommander,
     selectedDeckValidation,
     isReady,

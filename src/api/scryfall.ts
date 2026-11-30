@@ -69,14 +69,6 @@ export function scryfallCardKey(name: string, setCode?: string, collectorNumber?
   return setCode && collectorNumber ? `${base}::${collectorNumber.toLowerCase()}` : base;
 }
 
-async function waitForScryfallSlot(signal?: AbortSignal | null): Promise<void> {
-  const now = Date.now();
-  const earliestRequestAt = Math.max(nextScryfallRequestAt, scryfallCooldownUntil);
-  const waitMs = Math.max(earliestRequestAt - now, 0);
-  nextScryfallRequestAt = Math.max(now, earliestRequestAt) + SCRYFALL_REQUEST_INTERVAL_MS;
-  if (waitMs > 0) await sleep(waitMs, signal);
-}
-
 function applyScryfallCooldown(response: Response): number {
   const retryAfterMs =
     parseRetryAfterMs(response.headers.get("retry-after")) ??
@@ -87,15 +79,25 @@ function applyScryfallCooldown(response: Response): number {
 }
 
 async function queuedScryfallFetch(url: string, init?: RequestInit): Promise<Response> {
-  const scheduled = scryfallQueue.then(
-    () => waitForScryfallSlot(init?.signal),
-    () => waitForScryfallSlot(init?.signal),
-  );
-  scryfallQueue = scheduled.catch(() => undefined);
-  await scheduled;
   const headers = new Headers(init?.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json;q=0.9,*/*;q=0.8");
-  return platformFetch(url, { ...init, headers });
+  const scheduled = scryfallQueue.then(async () => {
+    for (;;) {
+      init?.signal?.throwIfAborted();
+      const now = Date.now();
+      const waitMs = Math.max(nextScryfallRequestAt, scryfallCooldownUntil) - now;
+      if (waitMs <= 0) {
+        nextScryfallRequestAt = now + SCRYFALL_REQUEST_INTERVAL_MS;
+        return { response: platformFetch(url, { ...init, headers }) };
+      }
+      await sleep(waitMs, init?.signal);
+    }
+  });
+  scryfallQueue = scheduled.then(
+    () => undefined,
+    () => undefined,
+  );
+  return (await scheduled).response;
 }
 
 export async function scryfallFetch<T>(

@@ -2,7 +2,7 @@ import {
   canBeOathbreaker,
   canBeSignatureSpell,
   commanderPairLabel,
-  isCommanderEligible,
+  isLegalCommander,
 } from "@/lib/formats";
 import type { Deck, DeckCard } from "@/protocol/deck";
 import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
@@ -18,6 +18,10 @@ export function toCommanderRef(card: DeckCard): CompanionCommanderRef {
   return { name: card.identity.name, imageUrl: card.uris.art_crop || card.uris.small || undefined };
 }
 
+export function canImportCommander(card: DeckCard, format: Deck["format"]): boolean {
+  return format === "oathbreaker" ? canBeOathbreaker(card) : isLegalCommander(card, format);
+}
+
 export function commanderSlotsFromDeck(
   deck: Deck,
   oathbreaker: boolean,
@@ -30,7 +34,7 @@ export function commanderSlotsFromDeck(
       deck.cards.find(
         (card) =>
           card.identity.name === commanderName &&
-          (oathbreaker ? canBeOathbreaker(card) : isCommanderEligible(card)),
+          canImportCommander(card, oathbreaker ? "oathbreaker" : deck.format),
       ))
     : undefined;
   if (commanderName && !selected) return null;

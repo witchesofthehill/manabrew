@@ -72,6 +72,7 @@ Action enumeration must allow Forge's static-ability checks to run. Holding stat
 
 ## Remembered opponent hands
 
+- In `chooseCardsToDiscardFrom`, send `DelayedReveal` privately before the discard prompt when the chooser looks at another player's hand. The reveal may include ineligible cards; only `validCards` are selectable.
 - `host/HandKnowledge` belongs to one interactive session and records only human recipients' opponent-hand disclosures (`promptCard` and snapshots). Keep the last-disclosed `CardDto` unchanged; never rebuild from hidden live state. Forge AI, Manabot seats, spectators, and the viewer's own hand never seed it. It grants no Forge look permission and never feeds bot decisions.
 - Knowledge is keyed by card ID, game timestamp, and actual hand-zone owner because Forge reuses card IDs across zone changes. A public identifiable departure removes only that entry; an anonymous departure clears that owner's entire remembered hand. `ChangeZoneEffect` conceals exiled cards after `GameEventCardChangeZone`, so track recent departures per viewer and handle `GameEventCardStatsChanged` without letting another seat's projection consume pending tracking.
 - Use `captureSnapshot` / `restoreSnapshot` for checkpoints and mana-payment rollback so hand knowledge rolls back cleanly; unpaired Forge restore events clear knowledge.

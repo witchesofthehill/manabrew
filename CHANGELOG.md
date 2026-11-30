@@ -40,6 +40,12 @@
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 - **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
 
+## [3.99.0](https://github.com/witchesofthehill/manabrew/compare/v3.98.0...v3.99.0) (2026-11-30)
+
+### Features
+
+* **forge:** add opt-in deterministic bot rewind ([#1280](https://github.com/witchesofthehill/manabrew/issues/1280)) ([4e5da15](https://github.com/witchesofthehill/manabrew/commit/4e5da15d10aab185f9b39b21a5b0e40062b9acac))
+
 ## [3.98.0](https://github.com/witchesofthehill/manabrew/compare/v3.97.2...v3.98.0) (2026-11-29)
 
 ### Features

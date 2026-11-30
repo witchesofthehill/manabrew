@@ -19,6 +19,7 @@ import { GameIcon } from "./GameIcon";
 import { PlayerMenu } from "./PlayerMenu";
 import { PlayerResources } from "./PlayerResources";
 import { TapFlash } from "./TapFlash";
+import { toRadians } from "./layouts/freePosition";
 import { usePressHold } from "./usePressHold";
 interface PlayerTileProps {
   player: CompanionPlayer;
@@ -83,7 +84,6 @@ export function PlayerTile({
           : highest;
       }, 0)
     : 0;
-  const lifeZoneClass = "grid min-h-11 min-w-0 place-items-center text-2xl font-semibold";
   const activeRing = isActive
     ? `0 0 0 2px var(--foreground), 0 0 0 4px ${accent}`
     : `0 0 0 1px ${accent}`;
@@ -102,6 +102,21 @@ export function PlayerTile({
           height: isPerpendicular && !externalLifeInput ? "100cqw" : "100cqh",
           transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
           boxShadow: activeRing,
+        }}
+        onPointerMove={(event) => {
+          const { currentTarget: seat, target, pointerType, clientX, clientY } = event;
+          if (externalLifeInput || pointerType === "touch" || !seat.contains(target as Node)) {
+            return;
+          }
+          const { left, top, width, height } = seat.getBoundingClientRect();
+          const x = clientX - left - width / 2;
+          const y = clientY - top - height / 2;
+          const angle = toRadians(rotation);
+          const half = x * Math.cos(angle) + y * Math.sin(angle) < 0 ? "decrease" : "increase";
+          if (seat.dataset.lifeHover !== half) seat.dataset.lifeHover = half;
+        }}
+        onPointerLeave={({ currentTarget }) => {
+          delete currentTarget.dataset.lifeHover;
         }}
       >
         <CommanderArt refs={player.commanders} />
@@ -186,23 +201,11 @@ export function PlayerTile({
             </div>
 
             <div className="relative grid min-h-11 flex-1 shrink-0 grid-cols-[minmax(2.75rem,1fr)_minmax(0,auto)_minmax(2.75rem,1fr)] items-stretch gap-1 text-foreground">
-              {externalLifeInput ? (
-                <span aria-hidden className={lifeZoneClass}>
-                  −
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={`Decrease ${player.name}'s life`}
-                  className={cn(
-                    lifeZoneClass,
-                    "pointer-events-auto touch-none rounded-md hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring",
-                  )}
-                  {...decBindings}
-                >
-                  −
-                </button>
-              )}
+              <LifeZone
+                delta={-1}
+                playerName={player.name}
+                bindings={externalLifeInput ? undefined : decBindings}
+              />
               <div
                 data-companion-life-readout
                 className="pointer-events-auto grid min-w-0 touch-none place-items-center"
@@ -213,23 +216,11 @@ export function PlayerTile({
                   <span className="sr-only"> life</span>
                 </span>
               </div>
-              {externalLifeInput ? (
-                <span aria-hidden className={lifeZoneClass}>
-                  +
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={`Increase ${player.name}'s life`}
-                  className={cn(
-                    lifeZoneClass,
-                    "pointer-events-auto touch-none rounded-md hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring",
-                  )}
-                  {...incBindings}
-                >
-                  +
-                </button>
-              )}
+              <LifeZone
+                delta={1}
+                playerName={player.name}
+                bindings={externalLifeInput ? undefined : incBindings}
+              />
               {pendingAmount !== 0 && (
                 <span className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 rounded-full bg-background px-2 text-ui-meta font-bold tabular-nums">
                   {pendingAmount > 0 ? `+${pendingAmount}` : pendingAmount}
@@ -310,6 +301,41 @@ export function PlayerTile({
     </div>
   );
 }
+
+function LifeZone({
+  delta,
+  playerName,
+  bindings,
+}: {
+  delta: -1 | 1;
+  playerName: string;
+  bindings?: ReturnType<typeof usePressHold>;
+}) {
+  const sign = delta < 0 ? "−" : "+";
+  const zone = "grid min-h-11 min-w-0 place-items-center text-2xl font-semibold";
+  if (!bindings) {
+    return (
+      <span aria-hidden className={zone}>
+        {sign}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={`${delta < 0 ? "Decrease" : "Increase"} ${playerName}'s life`}
+      className={cn(
+        zone,
+        "pointer-events-auto cursor-pointer touch-none rounded-md focus-visible:ring-2 focus-visible:ring-ring",
+      )}
+      {...bindings}
+    >
+      {sign}
+    </button>
+  );
+}
+
 function hasCommanderArt(players: CompanionPlayer[]): boolean {
   return players.some((p) => p.commanders[0]?.imageUrl);
 }

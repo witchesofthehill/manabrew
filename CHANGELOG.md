@@ -34,6 +34,7 @@
 - **Life tracker:** Clear removes the picked Companion from the draft.
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
+- **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
 
 ## [3.98.0](https://github.com/witchesofthehill/manabrew/compare/v3.97.2...v3.98.0) (2026-11-29)
 

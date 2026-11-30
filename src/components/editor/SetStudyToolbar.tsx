@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SetStudyPicker } from "@/components/editor/SetStudyPicker";
 import { MAX_CARD_SIZE } from "@/components/editor/deckBuilder.utils";
@@ -9,6 +10,8 @@ import { manaSymbolUrl } from "@/api/scryfall";
 import type { ManaCode } from "@/types/scryfall";
 
 interface SetStudyToolbarProps {
+  showResultControls: boolean;
+  filtersToggle: ReactNode;
   setCode: string;
   onSetChange: (code: string) => void;
   colors: ReadonlyArray<{ id: string; title: string }>;
@@ -24,6 +27,7 @@ interface SetStudyToolbarProps {
   onCardSizeChange: (size: number) => void;
   grid: boolean;
   onReset: () => void;
+  children: ReactNode;
 }
 
 const RARITY_GROUPS = [
@@ -33,6 +37,8 @@ const RARITY_GROUPS = [
 ];
 
 export function SetStudyToolbar({
+  showResultControls,
+  filtersToggle,
   setCode,
   onSetChange,
   colors,
@@ -48,19 +54,54 @@ export function SetStudyToolbar({
   onCardSizeChange,
   grid,
   onReset,
+  children,
 }: SetStudyToolbarProps) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div>
-          <p className="text-ui-label font-semibold">Study a set</p>
-          <p className="text-ui-body text-muted-foreground">Get ready for draft or prerelease.</p>
+    <>
+      {showResultControls && (
+        <div className="flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11 lg:col-start-1 lg:row-start-1 lg:justify-end">
+          <SetStudyPicker
+            value={setCode}
+            onChange={onSetChange}
+            className="min-h-8 w-auto max-w-40 px-3 sm:w-auto"
+          />
+          <label className="touch:min-h-11 flex items-center gap-2 text-ui-label text-muted-foreground">
+            Sort
+            <AppSelect
+              value={sort || "cmc"}
+              onValueChange={onSortChange}
+              className="min-h-8 w-28 rounded-md border bg-background px-2 text-ui-label text-foreground touch:min-h-11"
+            >
+              {sortOptions.map(({ id, label }) => (
+                <AppSelectOption key={id} value={id}>
+                  {label}
+                </AppSelectOption>
+              ))}
+            </AppSelect>
+          </label>
         </div>
-        <SetStudyPicker value={setCode} onChange={onSetChange} />
+      )}
+      <div className="flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11 lg:col-start-3 lg:row-start-1 lg:justify-start">
+        {filtersToggle}
+        {showResultControls && grid && (
+          <label className="touch:min-h-11 flex items-center gap-2 text-ui-label text-muted-foreground">
+            Card size
+            <input
+              type="range"
+              min={1}
+              max={MAX_CARD_SIZE}
+              step={1}
+              value={cardSize}
+              onChange={(event) => onCardSizeChange(Number(event.target.value))}
+              className="min-h-8 w-20 cursor-pointer accent-primary touch:min-h-11"
+            />
+          </label>
+        )}
+        {showResultControls && children}
       </div>
       {setCode && (
-        <div className="space-y-3">
+        <div className="col-span-full w-full space-y-2">
           <Button
             variant={expanded ? "selected" : "outline"}
             size="sm"
@@ -121,43 +162,11 @@ export function SetStudyToolbar({
               </Button>
             </div>
           </div>
+          <p className="hidden text-ui-meta text-muted-foreground sm:block">
+            Tap a card to read it. Set listings can include cards outside draft boosters.
+          </p>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-5">
-        <label className="touch:min-h-11 flex items-center gap-2 text-ui-label text-muted-foreground">
-          Sort
-          <AppSelect
-            value={sort || "cmc"}
-            onValueChange={onSortChange}
-            className="min-h-8 w-28 rounded-md border bg-background px-2 text-ui-label text-foreground touch:min-h-11"
-          >
-            {sortOptions.map(({ id, label }) => (
-              <AppSelectOption key={id} value={id}>
-                {label}
-              </AppSelectOption>
-            ))}
-          </AppSelect>
-        </label>
-        {grid && (
-          <label className="touch:min-h-11 flex items-center gap-2 text-ui-label text-muted-foreground">
-            Card size
-            <input
-              type="range"
-              min={1}
-              max={MAX_CARD_SIZE}
-              step={1}
-              value={cardSize}
-              onChange={(event) => onCardSizeChange(Number(event.target.value))}
-              className="min-h-8 w-24 cursor-pointer accent-primary touch:min-h-11 sm:w-28"
-            />
-          </label>
-        )}
-      </div>
-      {setCode && (
-        <p className="hidden text-ui-meta text-muted-foreground sm:block">
-          Tap a card to read it. Set listings can include cards outside draft boosters.
-        </p>
-      )}
-    </div>
+    </>
   );
 }

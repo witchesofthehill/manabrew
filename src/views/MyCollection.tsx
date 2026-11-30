@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Download,
@@ -27,6 +27,7 @@ import {
 import { CollectionImportDialog } from "@/components/collection/CollectionImportDialog";
 import { CardPreviewDetails } from "@/components/game/CardPreviewDetails";
 import { CardPreviewRail } from "@/components/game/CardPreviewRail";
+import { HoverCardPreview } from "@/components/game/HoverCardPreview";
 import { isFeatureEnabled } from "@/featureFlags";
 import { useCardCollection } from "@/hooks/useCardCollection";
 import { useCardPreview } from "@/hooks/useCardPreview";
@@ -96,10 +97,15 @@ export default function MyCollection() {
       </div>
     );
   }
-  return <CollectionInventory tabs={tabs} />;
+  return (
+    <CollectionInventory
+      tabs={tabs}
+      scanSearch={scannerEnabled ? scanParams.toString() : undefined}
+    />
+  );
 }
 
-function CollectionInventory({ tabs }: { tabs: ReactNode }) {
+function CollectionInventory({ tabs, scanSearch }: { tabs: ReactNode; scanSearch?: string }) {
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
   const shortTouch = shortScreen && isTouch;
@@ -108,10 +114,15 @@ function CollectionInventory({ tabs }: { tabs: ReactNode }) {
   const setQuantity = useCollectionStore((state) => state.setQuantity);
   const mergeQuantities = useCollectionStore((state) => state.mergeQuantities);
   const replaceQuantities = useCollectionStore((state) => state.replaceQuantities);
+  const accountLoaded = useCollectionStore(
+    (state) => state.accountId === accountId && state.accountLoaded,
+  );
   const loading = useCollectionStore((state) => state.loading);
   const syncError = useCollectionStore((state) => state.error);
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
+  const queryInputRef = useRef<HTMLInputElement>(null);
+  const quickAddId = useId();
   const [importOpen, setImportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [view, setView] = useState<"text" | "grid">("grid");
@@ -132,6 +143,7 @@ function CollectionInventory({ tabs }: { tabs: ReactNode }) {
       ),
     [collectionRows, query],
   );
+  const firstUse = accountLoaded && !loading && !syncError && collectionRows.length === 0;
   const visibleRows = rows.slice(0, visibleRowCount);
   function exportCollection() {
     const csv = [
@@ -173,105 +185,160 @@ function CollectionInventory({ tabs }: { tabs: ReactNode }) {
       >
         {tabs}
         <div className="w-full">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <LibraryBig className="h-5 w-5 text-primary" />
-                <h1 className="text-2xl font-semibold">My Collection</h1>
+          {firstUse ? (
+            <section className="flex flex-col items-center gap-4 pt-5 text-center">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 60 56"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                className="size-14 text-muted-foreground"
+              >
+                <rect x="19" y="9" width="30" height="41" rx="5" transform="rotate(14 34 29)" />
+                <g transform="rotate(-11 22 27)">
+                  <rect x="7" y="7" width="30" height="41" rx="5" className="fill-background" />
+                  <path d="M14 22h12m-11 6h9" />
+                </g>
+                <path d="M53 2v12m-6-6h12" />
+              </svg>
+              <div className="space-y-1">
+                <h1 className="text-2xl font-semibold">Start your collection</h1>
+                <p className="text-ui-body text-muted-foreground">
+                  Keep track of the cards and printings you own.
+                </p>
               </div>
-              <p className="mt-1 text-ui-meta text-muted-foreground">
-                {loading
-                  ? `Syncing with your account\u2026`
-                  : `${Object.keys(quantities).length} collection entries`}
-              </p>
-              {syncError && (
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <p role="status" className="text-ui-body text-destructive">
-                    Account sync failed.
-                  </p>
-                  {accountId && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={loading}
-                      onClick={() => void useCollectionStore.getState().initialize(accountId)}
-                    >
-                      Retry sync
-                    </Button>
-                  )}
+              {scanSearch && (
+                <div className="flex w-full max-w-xs flex-col justify-center gap-2 sm:w-auto sm:flex-row">
+                  <Button asChild variant="primary" size="lg">
+                    <Link to={{ search: scanSearch }}>Scan cards</Link>
+                  </Button>
+                  <Button variant="outline" size="lg" onClick={() => setImportOpen(true)}>
+                    Import a list
+                  </Button>
+                </div>
+              )}
+            </section>
+          ) : (
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <LibraryBig className="h-5 w-5 text-primary" />
+                  <h1 className="text-2xl font-semibold">My Collection</h1>
+                </div>
+                <p className="mt-1 text-ui-meta text-muted-foreground">
+                  {loading
+                    ? `Syncing with your account\u2026`
+                    : `${Object.keys(quantities).length} collection entries`}
+                </p>
+                {syncError && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <p role="status" className="text-ui-body text-destructive">
+                      Account sync failed.
+                    </p>
+                    {accountId && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={loading}
+                        onClick={() => void useCollectionStore.getState().initialize(accountId)}
+                      >
+                        Retry sync
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+              {isTouch ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" disabled={loading} onClick={() => setImportOpen(true)}>
+                    <Upload className="h-4 w-4" /> Import
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline">
+                        <MoreHorizontal className="h-4 w-4" /> Actions
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        disabled={collectionRows.length === 0}
+                        onSelect={exportCollection}
+                      >
+                        <Download className="h-4 w-4" /> Export CSV
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={loading || collectionRows.length === 0}
+                        onSelect={() => setDeleteOpen(true)}
+                        className="text-destructive focus:text-destructive"
+                      >
+                        <Trash2 className="h-4 w-4" /> Delete collection
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" disabled={loading} onClick={() => setImportOpen(true)}>
+                    <Upload className="mr-1.5 h-4 w-4" /> Import
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={Object.keys(quantities).length === 0}
+                    onClick={exportCollection}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" /> Export CSV
+                  </Button>
+                  <Button
+                    variant="destructive-quiet"
+                    disabled={loading || collectionRows.length === 0}
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    <Trash2 className="mr-1.5 h-4 w-4" /> Delete collection
+                  </Button>
                 </div>
               )}
             </div>
-            {isTouch ? (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" disabled={loading} onClick={() => setImportOpen(true)}>
-                  <Upload className="h-4 w-4" /> Import
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline">
-                      <MoreHorizontal className="h-4 w-4" /> Actions
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      disabled={collectionRows.length === 0}
-                      onSelect={exportCollection}
-                    >
-                      <Download className="h-4 w-4" /> Export CSV
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={loading || collectionRows.length === 0}
-                      onSelect={() => setDeleteOpen(true)}
-                      className="text-destructive focus:text-destructive"
-                    >
-                      <Trash2 className="h-4 w-4" /> Delete collection
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+          )}
+
+          <div
+            className={cn(
+              "mt-6 flex gap-2",
+              firstUse
+                ? "mx-auto w-full max-w-xs flex-col border-t pt-4"
+                : "flex-wrap items-center",
+            )}
+          >
+            {firstUse ? (
+              <label htmlFor={quickAddId} className="text-ui-label font-semibold">
+                Add a card by name
+              </label>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={loading} onClick={() => setImportOpen(true)}>
-                  <Upload className="mr-1.5 h-4 w-4" /> Import
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={Object.keys(quantities).length === 0}
-                  onClick={exportCollection}
-                >
-                  <Download className="mr-1.5 h-4 w-4" /> Export CSV
-                </Button>
-                <Button
-                  variant="destructive-quiet"
-                  disabled={loading || collectionRows.length === 0}
-                  onClick={() => setDeleteOpen(true)}
-                >
-                  <Trash2 className="mr-1.5 h-4 w-4" /> Delete collection
-                </Button>
+              <div
+                className={cn(
+                  "relative min-w-0 basis-56 max-w-md flex-1",
+                  isTouch && "basis-full max-w-none",
+                )}
+              >
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  ref={queryInputRef}
+                  className="pl-9"
+                  aria-label="Search your collection"
+                  value={query}
+                  placeholder={`Search your collection`}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setVisibleRowCount(100);
+                  }}
+                />
               </div>
             )}
-          </div>
-
-          <div className="mt-6 flex flex-wrap items-center gap-2">
-            <div
-              className={cn(
-                "relative min-w-0 basis-56 max-w-md flex-1",
-                isTouch && "basis-full max-w-none",
-              )}
-            >
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-9"
-                value={query}
-                placeholder={`Search your collection`}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setVisibleRowCount(100);
-                }}
-              />
-            </div>
             <CollectionQuickAdd
+              id={quickAddId}
+              placeholder={firstUse ? "Type a card name…" : undefined}
+              className={firstUse ? "w-full" : "basis-56 flex-1 sm:max-w-xs"}
               disabled={loading}
               getCount={(name) => collectionQuantityForName(quantities, name)}
               onAdd={(name, quantity, setCode, collectorNumber, foil) => {
@@ -284,90 +351,109 @@ function CollectionInventory({ tabs }: { tabs: ReactNode }) {
                   return;
                 }
                 preview.handleMouseEnter(deckCardToPreviewDto(scryfallToDeckCard(card)), event, {
-                  placement: "pinned",
+                  placement: firstUse ? "auto" : "pinned",
                 });
               }}
               onLeave={preview.handleMouseLeave}
             />
-            <div className="flex shrink-0 overflow-hidden rounded-md border">
-              <button
-                type="button"
-                title={`Grid view`}
-                aria-label={`Grid view`}
-                aria-pressed={view === "grid"}
-                onClick={() => {
-                  setView("grid");
-                  setVisibleRowCount(100);
-                }}
-                className={cn(
-                  "flex h-9 w-9 items-center justify-center p-0 transition-colors touch:min-h-11 touch:min-w-11",
-                  view === "grid"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted",
-                )}
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                title={`Text view`}
-                aria-label={`Text view`}
-                aria-pressed={view === "text"}
-                onClick={() => {
-                  setView("text");
-                  setVisibleRowCount(100);
-                }}
-                className={cn(
-                  "flex h-9 w-9 items-center justify-center border-l p-0 transition-colors touch:min-h-11 touch:min-w-11",
-                  view === "text"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted",
-                )}
-              >
-                <List className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            className={cn(
-              "mt-4",
-              view === "text"
-                ? "overflow-hidden rounded-xl border"
-                : "grid grid-cols-2 gap-x-4 gap-y-6 @min-[36rem]:grid-cols-3 @min-[56rem]:grid-cols-4",
-            )}
-          >
-            {visibleRows.map(({ cardKey, name, setCode, collectorNumber, foil, quantity }) => (
-              <CollectionCard
-                key={cardKey}
-                name={name}
-                setCode={setCode}
-                collectorNumber={collectorNumber}
-                foil={foil}
-                quantity={quantity}
-                view={view}
-                onQuantityChange={(nextQuantity) => updateQuantity(cardKey, nextQuantity)}
-                onHover={(card, event) =>
-                  preview.handleMouseEnter(deckCardToPreviewDto(card), event, {
-                    placement: "pinned",
-                  })
-                }
-                onLeave={preview.handleMouseLeave}
-              />
-            ))}
-            {!loading && rows.length === 0 && (
-              <div
-                className={cn(
-                  "px-4 py-16 text-center text-ui-body text-muted-foreground",
-                  view === "grid" && "col-span-full rounded-xl border",
-                )}
-              >
-                {query
-                  ? `No cards match your search.`
-                  : `Import a CSV or text list to start your collection.`}
+            {firstUse ? (
+              !scanSearch && (
+                <Button
+                  variant="outline"
+                  onClick={() => setImportOpen(true)}
+                  className="mt-2 self-center"
+                >
+                  Import a list
+                </Button>
+              )
+            ) : (
+              <div className="flex shrink-0 overflow-hidden rounded-md border">
+                <button
+                  type="button"
+                  title={`Grid view`}
+                  aria-label={`Grid view`}
+                  aria-pressed={view === "grid"}
+                  onClick={() => {
+                    setView("grid");
+                    setVisibleRowCount(100);
+                  }}
+                  className={cn(
+                    "flex h-9 w-9 items-center justify-center p-0 transition-colors touch:min-h-11 touch:min-w-11",
+                    view === "grid"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title={`Text view`}
+                  aria-label={`Text view`}
+                  aria-pressed={view === "text"}
+                  onClick={() => {
+                    setView("text");
+                    setVisibleRowCount(100);
+                  }}
+                  className={cn(
+                    "flex h-9 w-9 items-center justify-center border-l p-0 transition-colors touch:min-h-11 touch:min-w-11",
+                    view === "text"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  <List className="h-4 w-4" />
+                </button>
               </div>
             )}
           </div>
+
+          {!loading && collectionRows.length > 0 && rows.length === 0 && (
+            <div className="space-y-2 py-8 text-center">
+              <p role="status" className="text-ui-body text-muted-foreground">
+                No cards match your search.
+              </p>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setQuery("");
+                  setVisibleRowCount(100);
+                  queryInputRef.current?.focus();
+                }}
+              >
+                Clear search
+              </Button>
+            </div>
+          )}
+          {visibleRows.length > 0 && (
+            <div
+              className={cn(
+                "mt-4",
+                view === "text"
+                  ? "overflow-hidden rounded-xl border"
+                  : "grid grid-cols-2 gap-x-4 gap-y-6 @min-[36rem]:grid-cols-3 @min-[56rem]:grid-cols-4",
+              )}
+            >
+              {visibleRows.map(({ cardKey, name, setCode, collectorNumber, foil, quantity }) => (
+                <CollectionCard
+                  key={cardKey}
+                  name={name}
+                  setCode={setCode}
+                  collectorNumber={collectorNumber}
+                  foil={foil}
+                  quantity={quantity}
+                  view={view}
+                  onQuantityChange={(nextQuantity) => updateQuantity(cardKey, nextQuantity)}
+                  onHover={(card, event) =>
+                    preview.handleMouseEnter(deckCardToPreviewDto(card), event, {
+                      placement: "pinned",
+                    })
+                  }
+                  onLeave={preview.handleMouseLeave}
+                />
+              ))}
+            </div>
+          )}
           {visibleRows.length < rows.length && (
             <div className="mt-6 flex justify-center">
               <Button variant="outline" onClick={() => setVisibleRowCount((count) => count + 100)}>
@@ -377,14 +463,18 @@ function CollectionInventory({ tabs }: { tabs: ReactNode }) {
           )}
         </div>
       </div>
-      <div className="hidden lg:contents">
-        <CardPreviewRail
-          preview={preview}
-          collapsed={previewCollapsed}
-          onCollapsedChange={setPreviewCollapsed}
-          renderDetails={(card) => <CardPreviewDetails card={card} />}
-        />
-      </div>
+      {firstUse ? (
+        <HoverCardPreview preview={preview} imageSize="normal" />
+      ) : (
+        <div className="hidden lg:contents">
+          <CardPreviewRail
+            preview={preview}
+            collapsed={previewCollapsed}
+            onCollapsedChange={setPreviewCollapsed}
+            renderDetails={(card) => <CardPreviewDetails card={card} />}
+          />
+        </div>
+      )}
       <CollectionImportDialog
         open={importOpen}
         onOpenChange={setImportOpen}

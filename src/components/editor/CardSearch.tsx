@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useCallback, useState, useRef, useEffect } from "react";
 import { useCardSearch } from "@/hooks/useCards";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import {
   Plus,
   SlidersHorizontal,
   PanelRightClose,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -26,14 +27,18 @@ import { CardDetailModal } from "@/components/editor/CardDetailModal";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
 import { CARD_WIDTH_MAP, DEFAULT_CARD_SIZE } from "@/components/editor/deckBuilder.utils";
 import { SetStudyToolbar } from "@/components/editor/SetStudyToolbar";
+import { SetStudyPicker } from "@/components/editor/SetStudyPicker";
 import { SetSelect } from "@/components/editor/SetSelect";
 import { deckCardToPreviewDto, scryfallToSearchResult } from "@/lib/scryfall.utils";
 import { shouldLocalizeScryfallSearchResults } from "@/lib/scryfallSearch";
 import { manaSymbolUrl } from "@/api/scryfall";
 import { ScryfallImg } from "@/components/ScryfallImg";
 import { GeneratedCardImage } from "@/components/game/GeneratedCardImage";
+import { CardPreviewDetails } from "@/components/game/CardPreviewDetails";
+import { CardPreviewRail } from "@/components/game/CardPreviewRail";
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
 import { useCardPreview, type CardPreviewController } from "@/hooks/useCardPreview";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { ManaCode } from "@/types/scryfall";
 const COLOR_FILTERS = [
   {
@@ -698,7 +703,7 @@ function DraggableCardGrid({
   onMoreInfo: () => void;
   onAdd?: () => void;
   standalone?: boolean;
-  onHover?: (card: DeckCard, e: React.MouseEvent) => void;
+  onHover?: (card: DeckCard, e?: React.MouseEvent) => void;
   onLeave?: () => void;
 }) {
   const dragDisabled = !!standalone;
@@ -712,6 +717,8 @@ function DraggableCardGrid({
       <button
         type="button"
         onClick={onMoreInfo}
+        onPointerEnter={(e) => e.pointerType !== "touch" && onHover?.(card, e)}
+        onFocus={() => onHover?.(card)}
         title={`Inspect ${displayName}`}
         className="touch:min-w-11 touch:min-h-11 block aspect-[5/7] w-full cursor-zoom-in rounded-lg text-left motion-safe:transition-transform motion-safe:hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -778,7 +785,7 @@ function DraggableCardRow({
   onMoreInfo: () => void;
   onAdd?: () => void;
   standalone?: boolean;
-  onHover?: (card: DeckCard, e: React.MouseEvent) => void;
+  onHover?: (card: DeckCard, e?: React.MouseEvent) => void;
   onLeave?: () => void;
 }) {
   const dragDisabled = !!standalone;
@@ -793,7 +800,9 @@ function DraggableCardRow({
       ref={dragDisabled ? undefined : setNodeRef}
       {...(dragDisabled ? {} : { ...listeners, ...attributes })}
       onPointerEnter={onHover ? (e) => e.pointerType !== "touch" && onHover(card, e) : undefined}
-      onPointerMove={onHover ? (e) => e.pointerType !== "touch" && onHover(card, e) : undefined}
+      onPointerMove={
+        !standalone && onHover ? (e) => e.pointerType !== "touch" && onHover(card, e) : undefined
+      }
       onPointerLeave={onLeave ? (e) => e.pointerType !== "touch" && onLeave() : undefined}
       className={cn(
         "flex touch:min-h-11 flex-wrap items-center gap-2 px-2 py-1.5 rounded hover:bg-muted/50 group border-b border-border/30 last:border-0",
@@ -829,11 +838,12 @@ function DraggableCardRow({
       <Button
         size="sm"
         variant="ghost"
-        className="touch:min-w-11 touch:min-h-11 min-h-6 px-2 text-ui-label gap-1 opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity shrink-0 pointer-events-none group-hover:pointer-events-auto touch:pointer-events-auto"
+        className="touch:min-w-11 touch:min-h-11 min-h-6 px-2 text-ui-label gap-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100 transition-opacity shrink-0 pointer-events-none group-hover:pointer-events-auto touch:pointer-events-auto"
         onClick={(e) => {
           e.stopPropagation();
           onMoreInfo();
         }}
+        onFocus={standalone && onHover ? () => onHover(card) : undefined}
       >
         <Info className="h-3 w-3" />
         Info
@@ -862,8 +872,6 @@ export function CardSearch({
   previewSlot,
   focusSignal,
 }: CardSearchProps) {
-  const internalPreview = useCardPreview();
-  const preview = previewController ?? internalPreview;
   const addToMain = useDeckStore((s) => s.addToMain);
   const locale = useScryfallStore((s) => s.locale);
   const addCard = (card: DeckCard) => {
@@ -879,6 +887,7 @@ export function CardSearch({
   const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
   const [detailCard, setDetailCard] = useState<ScryfallCard | null>(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [previewCollapsed, setPreviewCollapsed] = useState(true);
   const [advanced, setAdvanced] = useState<AdvancedFilters>(() => ({
     ...INITIAL_ADVANCED,
     set: initialSet,
@@ -889,17 +898,15 @@ export function CardSearch({
   const hasActiveFilters = basicCount > 0 || advCount > 0;
   const observerTarget = useRef(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const focusSearchInput = () => {
-    searchInputRef.current?.focus();
-    searchInputRef.current?.select();
-  };
-  // On the standalone search page CardSearch owns the `/` shortcut. As the
-  // deck-editor panel the editor owns it (so it can open the panel first)
-  // and drives focus through `focusSignal`.
-  useKeybindings(standalone ? { "card-search-focus": focusSearchInput } : {});
+  const searchQueryRef = useRef<HTMLTextAreaElement>(null);
+  const focusSearchInput = useCallback(() => {
+    const field = standalone ? searchQueryRef.current : searchInputRef.current;
+    field?.focus();
+    field?.select();
+  }, [standalone]);
   useEffect(() => {
     if (focusSignal) focusSearchInput();
-  }, [focusSignal]);
+  }, [focusSearchInput, focusSignal]);
   const effectiveQuery = buildScryfallQuery(
     debouncedText,
     activeColors,
@@ -907,15 +914,40 @@ export function CardSearch({
     activeCmc,
     advanced,
   );
+  const landing = standalone && !text.trim() && !effectiveQuery;
+  const fitsPreviewRail = useMediaQuery("(min-width: 64rem) and (any-hover: hover)");
+  const showPreviewRail = standalone && !landing && fitsPreviewRail;
+  const previewActive = showPreviewRail && !previewCollapsed;
+  useKeybindings({
+    ...(standalone && { "card-search-focus": focusSearchInput }),
+    ...(showPreviewRail && {
+      "deck-editor-toggle-preview": () => setPreviewCollapsed((collapsed) => !collapsed),
+    }),
+  });
+  const internalPreview = useCardPreview(
+    standalone ? [effectiveQuery, advanced.sort, advanced.sortDir, viewMode, previewActive] : [],
+    { subscribe: !standalone && !previewController },
+  );
+  const preview = previewController ?? internalPreview;
+  const previewResult =
+    !standalone || previewActive
+      ? (card: DeckCard, event?: React.MouseEvent) =>
+          preview.handleMouseEnter(deckCardToPreviewDto(card), event, { useDelay: !!event })
+      : undefined;
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } = useCardSearch(
     effectiveQuery,
     advanced.sort || undefined,
     advanced.sortDir !== "auto" ? advanced.sortDir : undefined,
   );
+  const enteringSearch = standalone && !!text.trim() && !effectiveQuery;
+  const hasClearableFilters = basicCount + advCount > Number(Boolean(advanced.set.trim()));
   useEffect(() => {
-    const handler = setTimeout(() => setDebouncedText(text), 500);
+    const handler = setTimeout(
+      () => setDebouncedText(standalone ? text.replace(/\n/g, " ") : text),
+      500,
+    );
     return () => clearTimeout(handler);
-  }, [text]);
+  }, [standalone, text]);
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -957,6 +989,12 @@ export function CardSearch({
   function toggleAdvString(key: keyof AdvancedFilters, value: string) {
     setAdvanced((prev) => ({ ...prev, [key]: prev[key] === value ? "" : value }));
   }
+  function clearSearchFilters(sort = advanced.sort) {
+    setActiveColors(new Set());
+    setActiveTypes(new Set());
+    setActiveCmc("any");
+    setAdvanced({ ...INITIAL_ADVANCED, set: advanced.set, sort });
+  }
   // Keep both DeckCard and raw ScryfallCard arrays in sync
   const rawCards: ScryfallCard[] = data?.pages.flatMap((p) => p.data) ?? [];
   const preserveSearchLanguage = !shouldLocalizeScryfallSearchResults(effectiveQuery);
@@ -975,98 +1013,204 @@ export function CardSearch({
       void fetchNextPage();
     }
   }, [detailIndex, rawCards.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const queryTextClass =
+    "border py-1.5 pr-3 pl-9 text-ui-input leading-[1.5] whitespace-pre-wrap wrap-break-word touch:py-2.5";
+  const viewToggle = (
+    <div className="flex shrink-0 overflow-hidden rounded-md border">
+      <button
+        type="button"
+        title="Grid view"
+        aria-pressed={viewMode === "grid"}
+        onClick={() => setViewMode("grid")}
+        className={cn(
+          "flex h-8 w-8 items-center justify-center text-ui-label transition-colors touch:min-h-11 touch:min-w-11",
+          viewMode === "grid"
+            ? "bg-selection text-selection-foreground"
+            : "hover:bg-muted text-muted-foreground",
+        )}
+      >
+        <LayoutGrid className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        title="List view"
+        aria-pressed={viewMode === "list"}
+        onClick={() => setViewMode("list")}
+        className={cn(
+          "flex h-8 w-8 items-center justify-center border-l text-ui-label transition-colors touch:min-h-11 touch:min-w-11",
+          viewMode === "list"
+            ? "bg-selection text-selection-foreground"
+            : "hover:bg-muted text-muted-foreground",
+        )}
+      >
+        <List className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+  const filtersToggle = (
+    <Button
+      size="sm"
+      variant={showFilters || hasActiveFilters ? "secondary" : "outline"}
+      aria-expanded={showFilters}
+      className={cn(
+        "touch:min-w-11 touch:min-h-11 min-h-8 px-2 gap-1 shrink-0",
+        standalone && "min-h-9 px-3",
+        hasActiveFilters && !showFilters && "border-primary",
+      )}
+      onClick={() => setShowFilters((v) => !v)}
+    >
+      <SlidersHorizontal className="h-3.5 w-3.5" />
+      <span className="text-ui-label">Filters</span>
+      {hasActiveFilters && (
+        <span className="bg-selection text-selection-foreground text-ui-meta rounded-full min-w-5 min-h-5 px-1 flex items-center justify-center">
+          {basicCount + advCount}
+        </span>
+      )}
+    </Button>
+  );
   return (
     <CardBrowsePanel>
-      <CardBrowsePanel.Toolbar standalone={standalone}>
-        {standalone && (
-          <SetStudyToolbar
-            setCode={advanced.set}
-            onSetChange={(code) => setAdv("set", code)}
-            colors={COLOR_FILTERS}
-            activeColors={activeColors}
-            onColorToggle={toggleColor}
-            onClearColors={() => setActiveColors(new Set())}
-            rarities={advanced.rarity}
-            onRaritiesChange={(rarities) => setAdv("rarity", rarities)}
-            sort={advanced.sort}
-            onSortChange={(sort) => setAdv("sort", sort)}
-            sortOptions={SORT_OPTIONS}
-            cardSize={cardSize}
-            onCardSizeChange={setCardSize}
-            grid={viewMode === "grid"}
-            onReset={() => {
-              setText("");
-              setDebouncedText("");
-              setActiveColors(new Set());
-              setActiveTypes(new Set());
-              setActiveCmc("any");
-              setAdvanced({ ...INITIAL_ADVANCED, set: advanced.set, sort: "color" });
-            }}
-          />
-        )}
-        <div className="flex gap-2">
-          {onClose && (
-            <Button
-              size="icon"
-              variant="ghost"
-              className="touch:min-w-11 touch:min-h-11 min-h-8 w-8 shrink-0"
-              title={`Close search panel`}
-              onClick={onClose}
+      <CardBrowsePanel.Toolbar
+        standalone={standalone}
+        className={landing ? "max-h-full border-b-0" : undefined}
+      >
+        <div>
+          {standalone && (
+            <div
+              aria-hidden={!landing}
+              className={cn(
+                "grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out [@media(max-height:480px)]:hidden",
+                landing ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+              )}
             >
-              <PanelRightClose className="h-4 w-4" />
-            </Button>
+              <div className="min-h-0 overflow-hidden">
+                <div className="mx-auto flex max-w-md flex-col items-center gap-4 pt-2 pb-3 text-center">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 60 56"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    className="size-14 text-muted-foreground"
+                  >
+                    <g transform="rotate(-9 25 26)">
+                      <rect x="10" y="5" width="30" height="42" rx="5" />
+                      <path d="M16 17h15m-15 6h8" />
+                    </g>
+                    <circle cx="39" cy="33" r="11" className="fill-background" />
+                    <path d="m47 41 10 10" />
+                  </svg>
+                  <div className="space-y-1">
+                    <h1 className="text-2xl font-semibold">Find a card</h1>
+                    <p className="text-ui-body text-muted-foreground">
+                      Look up a name, use a Scryfall query, or narrow with filters.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
-          <Input
-            ref={searchInputRef}
-            placeholder={`Search cards\u2026`}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="touch:min-h-11 flex-1"
-          />
-          <Button
-            size="sm"
-            variant={showFilters || hasActiveFilters ? "secondary" : "outline"}
+          <div
             className={cn(
-              "touch:min-w-11 touch:min-h-11 min-h-8 px-2 gap-1 shrink-0",
-              hasActiveFilters && !showFilters && "border-primary",
+              standalone &&
+                "flex flex-wrap items-start justify-center gap-2 lg:grid lg:grid-cols-[minmax(20rem,1fr)_minmax(0,var(--container-md))_minmax(20rem,1fr)] lg:gap-x-3",
             )}
-            onClick={() => setShowFilters((v) => !v)}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span className="text-ui-label">Filters</span>
-            {hasActiveFilters && (
-              <span className="bg-selection text-selection-foreground text-ui-meta rounded-full min-w-5 min-h-5 px-1 flex items-center justify-center">
-                {basicCount + advCount}
-              </span>
+            <div
+              className={cn(
+                "flex gap-2",
+                standalone && "w-full justify-center lg:col-start-2 lg:row-start-1",
+              )}
+            >
+              {onClose && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="touch:min-w-11 touch:min-h-11 min-h-8 w-8 shrink-0"
+                  title={`Close search panel`}
+                  onClick={onClose}
+                >
+                  <PanelRightClose className="h-4 w-4" />
+                </Button>
+              )}
+              <div className={cn("relative min-w-0 flex-1", standalone && "max-w-md")}>
+                {standalone ? (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        queryTextClass,
+                        "invisible min-h-9 max-h-[calc(6em+0.75rem+2px)] overflow-hidden touch:min-h-11 touch:max-h-[calc(6em+1.25rem+2px)]",
+                      )}
+                    >
+                      {text + "\u200b"}
+                    </div>
+                    <textarea
+                      ref={searchQueryRef}
+                      rows={1}
+                      aria-label="Search cards"
+                      placeholder="Search cards…"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      className={cn(
+                        queryTextClass,
+                        "absolute inset-0 size-full resize-none overflow-y-auto rounded-md border-foreground/50 bg-transparent shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                      )}
+                    />
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground touch:top-3.5"
+                    />
+                  </>
+                ) : (
+                  <Input
+                    ref={searchInputRef}
+                    aria-label="Search cards"
+                    placeholder="Search cards…"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                  />
+                )}
+              </div>
+              {!standalone && (
+                <>
+                  {filtersToggle}
+                  {viewToggle}
+                </>
+              )}
+            </div>
+            {standalone && (
+              <SetStudyToolbar
+                showResultControls={!landing}
+                filtersToggle={filtersToggle}
+                setCode={advanced.set}
+                onSetChange={(code) => setAdv("set", code)}
+                colors={COLOR_FILTERS}
+                activeColors={activeColors}
+                onColorToggle={toggleColor}
+                onClearColors={() => setActiveColors(new Set())}
+                rarities={advanced.rarity}
+                onRaritiesChange={(rarities) => setAdv("rarity", rarities)}
+                sort={advanced.sort}
+                onSortChange={(sort) => setAdv("sort", sort)}
+                sortOptions={SORT_OPTIONS}
+                cardSize={cardSize}
+                onCardSizeChange={setCardSize}
+                grid={viewMode === "grid"}
+                onReset={() => {
+                  setText("");
+                  setDebouncedText("");
+                  clearSearchFilters("color");
+                }}
+              >
+                {viewToggle}
+              </SetStudyToolbar>
             )}
-          </Button>
-          <div className="flex border rounded-md overflow-hidden shrink-0">
-            <button
-              type="button"
-              title={`Grid view`}
-              onClick={() => setViewMode("grid")}
-              className={cn(
-                "flex h-8 w-8 items-center justify-center text-ui-label transition-colors touch:min-h-11 touch:min-w-11",
-                viewMode === "grid"
-                  ? "bg-selection text-selection-foreground"
-                  : "hover:bg-muted text-muted-foreground",
-              )}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              title={`List view`}
-              onClick={() => setViewMode("list")}
-              className={cn(
-                "flex h-8 w-8 items-center justify-center border-l text-ui-label transition-colors touch:min-h-11 touch:min-w-11",
-                viewMode === "list"
-                  ? "bg-selection text-selection-foreground"
-                  : "hover:bg-muted text-muted-foreground",
-              )}
-            >
-              <List className="h-3.5 w-3.5" />
-            </button>
           </div>
         </div>
 
@@ -1418,82 +1562,127 @@ export function CardSearch({
             </FilterRow>
           </div>
         )}
+        {landing && (
+          <div className="mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <div>
+              <h2 className="text-ui-label font-semibold">Study a set</h2>
+              <p className="text-ui-meta text-muted-foreground">
+                Browse cards before a draft or prerelease.
+              </p>
+            </div>
+            <SetStudyPicker
+              value={advanced.set}
+              onChange={(code) => setAdv("set", code)}
+              className="w-auto sm:w-auto"
+            />
+          </div>
+        )}
       </CardBrowsePanel.Toolbar>
 
-      <CardBrowsePanel.Body standalone={standalone}>
-        {data && (
-          <p className="mb-3 text-ui-meta text-muted-foreground">
-            {rawCards.length} of {data.pages[0].total_cards} cards
-          </p>
-        )}
-        {status === "pending" && effectiveQuery && (
-          <div className="flex justify-center p-8">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        )}
-        {status === "error" && (
-          <div className="text-center p-8 text-destructive">
-            Error fetching cards. Please try again.
-          </div>
-        )}
-        {!effectiveQuery && (
-          <p className="text-center text-ui-body text-muted-foreground py-12">
-            {standalone
-              ? "Choose a set to start studying, or search for any card."
-              : "Enter a card name or select filters to search."}
-          </p>
-        )}
-        {status === "success" && effectiveQuery && rawCards.length === 0 && (
-          <p className="py-12 text-center text-ui-body text-muted-foreground">
-            No cards match these filters. Try another color or reset your filters.
-          </p>
-        )}
+      <div className="flex min-h-0 flex-1">
+        <CardBrowsePanel.Body standalone={standalone}>
+          {data && (
+            <p className="mb-3 text-ui-meta text-muted-foreground">
+              {rawCards.length} of {data.pages[0].total_cards} cards
+            </p>
+          )}
+          {((status === "pending" && effectiveQuery) || enteringSearch) && (
+            <div className="flex justify-center p-8">
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          )}
+          {status === "error" && (!standalone || effectiveQuery) && (
+            <div className="text-center p-8 text-destructive">
+              Error fetching cards. Please try again.
+            </div>
+          )}
+          {!standalone && !effectiveQuery && (
+            <p className="text-center text-ui-body text-muted-foreground py-12">
+              Enter a card name or select filters to search.
+            </p>
+          )}
+          {status === "success" &&
+            effectiveQuery &&
+            rawCards.length === 0 &&
+            (standalone ? (
+              <div className="space-y-2 py-8 text-center">
+                <p role="status" className="text-ui-body text-muted-foreground">
+                  No cards match this search.
+                </p>
+                {hasClearableFilters && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      clearSearchFilters();
+                      focusSearchInput();
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="py-12 text-center text-ui-body text-muted-foreground">
+                No cards match these filters. Try another color or reset your filters.
+              </p>
+            ))}
 
-        {viewMode === "grid" ? (
-          <div className="flex flex-wrap justify-center gap-3 pb-4 sm:justify-start">
-            {allCards.map((card, i) => (
-              <div
-                key={card.identity.id}
-                className="max-w-full shrink-0"
-                style={{ width: standalone ? CARD_WIDTH_MAP[cardSize] : 110 }}
-              >
-                <DraggableCardGrid
+          {viewMode === "grid" ? (
+            <div className="flex flex-wrap justify-center gap-3 pb-4 sm:justify-start">
+              {allCards.map((card, i) => (
+                <div
+                  key={card.identity.id}
+                  className="max-w-full shrink-0"
+                  style={{ width: standalone ? CARD_WIDTH_MAP[cardSize] : 110 }}
+                >
+                  <DraggableCardGrid
+                    card={card}
+                    displayName={searchResults[i].displayName}
+                    onMoreInfo={() => setDetailCard(rawCards[i])}
+                    onAdd={standalone ? undefined : () => addCard(card)}
+                    standalone={standalone}
+                    onHover={previewResult}
+                    onLeave={standalone ? undefined : preview.handleMouseLeave}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="pb-4">
+              {allCards.map((card, i) => (
+                <DraggableCardRow
+                  key={card.identity.id}
                   card={card}
                   displayName={searchResults[i].displayName}
                   onMoreInfo={() => setDetailCard(rawCards[i])}
                   onAdd={standalone ? undefined : () => addCard(card)}
                   standalone={standalone}
-                  onHover={(c, e) =>
-                    preview.handleMouseEnter(deckCardToPreviewDto(c), e, { useDelay: true })
-                  }
-                  onLeave={preview.handleMouseLeave}
+                  onHover={previewResult}
+                  onLeave={standalone ? undefined : preview.handleMouseLeave}
                 />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="pb-4">
-            {allCards.map((card, i) => (
-              <DraggableCardRow
-                key={card.identity.id}
-                card={card}
-                displayName={searchResults[i].displayName}
-                onMoreInfo={() => setDetailCard(rawCards[i])}
-                onAdd={standalone ? undefined : () => addCard(card)}
-                standalone={standalone}
-                onHover={(c, e) =>
-                  preview.handleMouseEnter(deckCardToPreviewDto(c), e, { useDelay: true })
-                }
-                onLeave={preview.handleMouseLeave}
-              />
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
 
-        <div ref={observerTarget} className="h-10 flex justify-center items-center">
-          {isFetchingNextPage && <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />}
-        </div>
-      </CardBrowsePanel.Body>
+          <div ref={observerTarget} className="h-10 flex justify-center items-center">
+            {isFetchingNextPage && (
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            )}
+          </div>
+        </CardBrowsePanel.Body>
+        {showPreviewRail && (
+          <CardPreviewRail
+            preview={preview}
+            collapsed={previewCollapsed}
+            onCollapsedChange={setPreviewCollapsed}
+            renderDetails={(card) => (
+              <div className="shrink-0">
+                <CardPreviewDetails card={card} />
+              </div>
+            )}
+          />
+        )}
+      </div>
 
       {detailCard && (
         <CardDetailModal
@@ -1515,7 +1704,7 @@ export function CardSearch({
           }
         />
       )}
-      {!previewController && (
+      {!standalone && !previewController && (
         <HoverCardPreview preview={preview} slot={previewSlot} pinned imageSize="normal" />
       )}
     </CardBrowsePanel>

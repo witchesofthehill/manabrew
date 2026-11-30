@@ -8,6 +8,9 @@ import { scryfallDisplayName, scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { chooseImageUrisForCard, useScryfallStore } from "@/stores/useScryfallStore";
 import type { ScryfallCard } from "@/types/scryfall";
 interface CollectionQuickAddProps {
+  id: string;
+  placeholder?: string;
+  className?: string;
   disabled?: boolean;
   getCount: (name: string) => number;
   onAdd: (
@@ -21,6 +24,9 @@ interface CollectionQuickAddProps {
   onLeave: () => void;
 }
 export function CollectionQuickAdd({
+  id,
+  placeholder = "Quick add card…",
+  className,
   disabled = false,
   getCount,
   onAdd,
@@ -89,13 +95,15 @@ export function CollectionQuickAdd({
     [],
   );
   return (
-    <div ref={containerRef} className="relative min-w-0 basis-56 flex-1 sm:max-w-xs">
+    <div ref={containerRef} className={cn("relative min-w-0", className)}>
       <div className="relative">
         <Plus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          id={id}
+          aria-label="Add a card by name"
           value={value}
           className="pl-9 pr-8 touch:pr-12"
-          placeholder={`Quick add card\u2026`}
+          placeholder={placeholder}
           disabled={disabled}
           onChange={(event) => updateSearch(event.target.value)}
           onFocus={() => results.length > 0 && setOpen(true)}

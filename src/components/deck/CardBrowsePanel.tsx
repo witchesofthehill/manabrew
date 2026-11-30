@@ -8,12 +8,13 @@ export function CardBrowsePanel({ children }: { children: ReactNode }) {
   return <div className="flex flex-col h-full w-full">{children}</div>;
 }
 
-function Toolbar({ children, standalone }: PanelSectionProps) {
+function Toolbar({ children, standalone, className }: PanelSectionProps & { className?: string }) {
   return (
     <div
       className={cn(
         "max-h-[60%] shrink-0 space-y-3 overflow-y-auto border-b py-3",
         standalone ? "px-4 sm:px-6 lg:px-8" : "px-3",
+        className,
       )}
     >
       {children}

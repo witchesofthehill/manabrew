@@ -3,6 +3,7 @@ import {
   Suspense,
   useEffect,
   useId,
+  useLayoutEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -52,6 +53,7 @@ export function DeckTextInput({
   const fallbackInput = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<DeckTextEditorHandle>(null);
   const [editorReady, setEditorReady] = useState(false);
+  const searchRequested = useRef(false);
   const [missingNames, setMissingNames] = useState<ReadonlySet<string>>(() => new Set());
   const unknownCards = useMemo(
     () => cardNames.filter(({ name }) => missingNames.has(canonicalCardName(name))),
@@ -97,6 +99,17 @@ export function DeckTextInput({
     };
   }, [cardNames]);
 
+  useLayoutEffect(() => {
+    if (!editorReady || !searchRequested.current) return;
+    searchRequested.current = false;
+    editor.current?.openSearch();
+  }, [editorReady]);
+
+  function openSearch() {
+    if (editor.current) editor.current.openSearch();
+    else searchRequested.current = true;
+  }
+
   useImperativeHandle(
     ref,
     () => ({
@@ -113,6 +126,7 @@ export function DeckTextInput({
       dismissCompletion() {
         return editor.current?.dismissCompletion() ?? false;
       },
+      openSearch,
     }),
     [],
   );
@@ -153,6 +167,19 @@ export function DeckTextInput({
             placeholder={"4 Lightning Bolt\n2 Counterspell"}
             onChange={(event) => onChange(event.target.value)}
             onPaste={onNativePaste}
+            onKeyDown={(event) => {
+              if (
+                !workspace ||
+                event.nativeEvent.isComposing ||
+                !(event.metaKey || event.ctrlKey) ||
+                event.altKey ||
+                event.shiftKey ||
+                event.key.toLowerCase() !== "f"
+              )
+                return;
+              event.preventDefault();
+              openSearch();
+            }}
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}

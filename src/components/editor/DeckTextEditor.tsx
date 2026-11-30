@@ -1,6 +1,7 @@
 import { closeCompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { StateEffect, StateField } from "@codemirror/state";
+import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
 import {
   Decoration,
@@ -14,6 +15,7 @@ import type { DecorationSet } from "@codemirror/view";
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { Ref, RefObject } from "react";
 import type { DeckListCardName, DeckListIssue, DeckListSpan } from "@/lib/deckImport";
+import { TOUCH_CAPABLE_QUERY } from "@/lib/responsive";
 import { useScryfallStore } from "@/stores/useScryfallStore";
 import type { CardDto } from "@/protocol/game";
 import { deckTextCompletion, deckTextPreviewActive } from "./deckTextCompletion";
@@ -22,6 +24,7 @@ export interface DeckTextEditorHandle {
   focus: (issue?: { from: number }) => void;
   rememberScroll: () => void;
   dismissCompletion: () => boolean;
+  openSearch: () => void;
 }
 
 interface DeckTextEditorProps {
@@ -92,6 +95,18 @@ class SetIconWidget extends WidgetType {
   }
 }
 
+const searchPhrases = EditorState.phrases.of({
+  next: "Next",
+  previous: "Previous",
+  all: "Select all",
+  "match case": "Match case",
+  regexp: "Regex",
+  "by word": "Whole word",
+  replace: "Replace",
+  "replace all": "Replace all",
+  close: "Close find and replace",
+});
+
 const deckTheme = EditorView.theme({
   // CodeMirror also applies theme classes to its external tooltip container.
   "&.cm-editor": { height: "100%" },
@@ -111,6 +126,82 @@ const deckTheme = EditorView.theme({
   ".cm-deck-warning": {
     textDecoration: "underline wavy var(--warning)",
     textUnderlineOffset: "0.2em",
+  },
+  ".cm-panels.cm-panels-top": {
+    flexShrink: 0,
+    maxHeight: "min(100%, max(5.25rem, 65%))",
+    overflowY: "auto",
+    backgroundColor: "var(--card)",
+    color: "var(--card-foreground)",
+    borderColor: "var(--border)",
+  },
+  ".cm-panel.cm-search": {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "0.375rem",
+    padding: "0.375rem 2.75rem 0.375rem 0.75rem",
+    fontFamily: "var(--font-sans)",
+    fontSize: "var(--text-ui-label)",
+    lineHeight: "var(--text-ui-label--line-height)",
+    "& > br": { flexBasis: "100%", height: 0, marginBlockEnd: "-0.375rem" },
+    "& .cm-textfield, & .cm-button, & > label": {
+      minHeight: "2rem",
+      margin: 0,
+      borderRadius: "var(--radius-sm)",
+      font: "inherit",
+    },
+    "& .cm-textfield": {
+      width: "min(18rem, 100%)",
+      border: "1px solid var(--input)",
+      background: "var(--background)",
+      fontSize: "var(--text-ui-input)",
+      padding: "0.25rem 0.625rem",
+    },
+    "& .cm-textfield::placeholder": { color: "var(--muted-foreground)" },
+    "& .cm-button": {
+      border: "1px solid transparent",
+      background: "transparent",
+      padding: "0.25rem 0.5rem",
+      fontWeight: 500,
+    },
+    "& button[name=replace], & button[name=replaceAll]": { borderColor: "var(--border)" },
+    "& > label": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "0.375rem",
+      paddingInline: "0.375rem",
+      color: "var(--muted-foreground)",
+    },
+    "& input[type=checkbox]": { margin: 0, accentColor: "var(--selection-border)" },
+    "& .cm-button:hover, & [name=close]:hover, & label:hover": {
+      background: "var(--accent)",
+      color: "var(--accent-foreground)",
+    },
+    "& input:focus-visible, & button:focus-visible": {
+      outline: "2px solid var(--ring)",
+      outlineOffset: "-2px",
+    },
+    "& [name=close]": {
+      top: "0.25rem",
+      width: "2rem",
+      minHeight: "2rem",
+      color: "var(--muted-foreground)",
+      fontSize: "1.125rem",
+      borderRadius: "var(--radius-sm)",
+    },
+  },
+  ".cm-searchMatch": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "var(--selection)",
+    color: "var(--selection-foreground)",
+  },
+  [`@media ${TOUCH_CAPABLE_QUERY}`]: {
+    ".cm-panel.cm-search": {
+      paddingInlineEnd: "3.5rem",
+      "& .cm-textfield, & button, & > label": { minHeight: "max(2.75rem, 44px)" },
+      "& [name=close]": { width: "max(2.75rem, 44px)" },
+    },
   },
 });
 
@@ -167,6 +258,9 @@ export default function DeckTextEditor({
         const view = viewRef.current;
         return view?.hasFocus ? closeCompletion(view) : false;
       },
+      openSearch() {
+        if (viewRef.current) openSearchPanel(viewRef.current);
+      },
     }),
     [],
   );
@@ -188,6 +282,7 @@ export default function DeckTextEditor({
         highlightActiveLine(),
         EditorView.lineWrapping,
         history(),
+        workspace ? [search({ top: true }), keymap.of(searchKeymap), searchPhrases] : [],
         keymap.of([...defaultKeymap, ...historyKeymap]),
         placeholder("4 Lightning Bolt\n2 Counterspell"),
         EditorView.contentAttributes.of({

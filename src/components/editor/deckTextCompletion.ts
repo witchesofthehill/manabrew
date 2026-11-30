@@ -147,36 +147,48 @@ function previewCard(target: PreviewTarget) {
 }
 
 const setQueryPattern = /^[^()[\]#^]*$/;
+const collectorQueryPattern = /^[^\s()[\]#^]*$/;
 const setSuffixPattern = /^\)(?:\s+(?!(?:\*F\*|F)(?:\s|$))([^\s()[\]#^]+))?/i;
 
-interface SetQuery {
+interface PrintingQuery {
   name: string;
   from: number;
   to: number;
+  setCode?: string;
   collectorNumber?: string;
 }
 
-function setQuery(line: string, cursor: number): SetQuery | null {
+function printingQuery(line: string, cursor: number): PrintingQuery | null {
   if (cursor === 0) return null;
   const open = line.lastIndexOf("(", cursor - 1);
   if (open < 1 || !/\s/.test(line[open - 1])) return null;
   const close = line.indexOf(")", open + 1);
-  const to = close < 0 ? cursor : close;
-  if (cursor > to || !setQueryPattern.test(line.slice(open + 1, to))) return null;
   const card = deckListCardAtLine(line.slice(0, open));
   if (!card || line.slice(card.to, open).trim()) return null;
+  const collectorNumber = close < 0 ? undefined : setSuffixPattern.exec(line.slice(close))?.[1];
+  if (close >= 0 && cursor > close) {
+    const setCode = line.slice(open + 1, close).toLowerCase();
+    const spacing = /^[ \t]+/.exec(line.slice(close + 1));
+    if (!/^[a-z0-9]{2,6}$/.test(setCode) || !spacing || cursor === close + 1) return null;
+    const start = close + 1 + spacing[0].length;
+    const from = collectorNumber ? start : Math.min(start, cursor);
+    const to = from + (collectorNumber?.length ?? 0);
+    return cursor >= from && cursor <= to ? { name: card.entry.name, from, to, setCode } : null;
+  }
+  const to = close < 0 ? cursor : close;
+  if (!setQueryPattern.test(line.slice(open + 1, to))) return null;
   return {
     name: card.entry.name,
     from: open + 1,
     to,
-    collectorNumber: setSuffixPattern.exec(line.slice(to))?.[1]?.toLowerCase(),
+    collectorNumber: collectorNumber?.toLowerCase(),
   };
 }
 
-async function completeSet(
+async function completePrinting(
   context: CompletionContext,
   offset: number,
-  query: SetQuery,
+  query: PrintingQuery,
   workspace: boolean,
 ): Promise<CompletionResult | null> {
   const controller = new AbortController();
@@ -188,33 +200,34 @@ async function completeSet(
     .catch(() => null);
   if (context.aborted || context.view?.hasFocus === false || !printings) return null;
 
-  const bySet = new Map<string, ScryfallCard>();
+  const byPrinting = new Map<string, ScryfallCard>();
   for (const print of printings.get(cardKey(lookup)) ?? []) {
-    if (!bySet.has(print.set) || print.collector_number.toLowerCase() === query.collectorNumber) {
-      bySet.set(print.set, print);
-    }
+    if (query.setCode && print.set !== query.setCode) continue;
+    const number = print.collector_number.toLowerCase();
+    const key = query.setCode ? number : print.set;
+    if (!byPrinting.has(key) || number === query.collectorNumber) byPrinting.set(key, print);
   }
 
   const options: DeckCompletion[] = [];
-  for (const [set, print] of bySet) {
-    const code = set.toUpperCase();
+  for (const print of byPrinting.values()) {
+    const code = print.set.toUpperCase();
     const preview = {
       name: print.name,
       setCode: print.set,
       collectorNumber: print.collector_number,
     };
     options.push({
-      label: `${code} · ${print.set_name}`,
+      label: query.setCode ? preview.collectorNumber : `${code} · ${print.set_name}`,
       apply(view, completion, from, to) {
         const { state } = view;
-        const suffix = setSuffixPattern.exec(state.sliceDoc(to, state.doc.lineAt(to).to));
+        const suffix = query.setCode
+          ? null
+          : setSuffixPattern.exec(state.sliceDoc(to, state.doc.lineAt(to).to));
+        const insert = query.setCode
+          ? preview.collectorNumber + (/\S/.test(state.sliceDoc(to, to + 1)) ? " " : "")
+          : `${code}) ${preview.collectorNumber}`;
         view.dispatch({
-          ...insertCompletionText(
-            state,
-            `${code}) ${preview.collectorNumber}`,
-            from,
-            to + (suffix?.[0].length ?? 0),
-          ),
+          ...insertCompletionText(state, insert, from, to + (suffix?.[0].length ?? 0)),
           annotations: pickedCompletion.of(completion),
         });
       },
@@ -223,7 +236,12 @@ async function completeSet(
     });
   }
   return options.length
-    ? { from: offset + query.from, to: offset + query.to, options, validFor: setQueryPattern }
+    ? {
+        from: offset + query.from,
+        to: offset + query.to,
+        options,
+        validFor: query.setCode ? collectorQueryPattern : setQueryPattern,
+      }
     : null;
 }
 
@@ -232,8 +250,8 @@ function deckListCompletion(workspace: boolean): CompletionSource {
     if (!context.state.selection.main.empty || context.view?.composing) return null;
     const line = context.state.doc.lineAt(context.pos);
     const cursor = context.pos - line.from;
-    const set = setQuery(line.text, cursor);
-    if (set) return completeSet(context, line.from, set, workspace);
+    const printing = printingQuery(line.text, cursor);
+    if (printing) return completePrinting(context, line.from, printing, workspace);
     const range = deckListCardNameRange(line.text, cursor);
     if (!range) return null;
     const query = line.text.slice(range.from, cursor).trimEnd();

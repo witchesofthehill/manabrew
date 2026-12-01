@@ -97,12 +97,7 @@ export async function hubRequest(
     }
     if (response.status === 401) {
       if (token && useAuthStore.getState().refreshToken === refreshToken) {
-        useAuthStore.setState({
-          refreshToken: null,
-          account: null,
-          identities: [],
-          status: "signedOut",
-        });
+        useAuthStore.getState().expireSession();
       }
       throw new HubRequestError(
         response.status,
@@ -143,7 +138,9 @@ export function fetchHubCapabilities(): Promise<HubCapabilities> {
 }
 
 export function fetchAccountCollection(): Promise<CardCollection> {
-  return hubRequest("/api/collection", undefined, true).then((response) => response.json());
+  return hubRequest("/api/collection", { signal: AbortSignal.timeout(15_000) }, true).then(
+    (response) => response.json(),
+  );
 }
 
 export async function verifyCardPrintings(
@@ -174,6 +171,7 @@ export function saveAccountCollection(collection: CardCollection): Promise<CardC
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(collection),
+      signal: AbortSignal.timeout(15_000),
     },
     true,
   ).then(async (response) => {

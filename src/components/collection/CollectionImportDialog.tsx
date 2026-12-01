@@ -19,10 +19,37 @@ import {
   previewCollectionImport,
   type CollectionImportMapping,
 } from "@/lib/collectionImport";
+import {
+  CollectionReplacementError,
+  PendingCollectionSyncError,
+} from "@/stores/useCollectionStore";
+import { CollectionSyncNotice } from "./CollectionSyncNotice";
+
+const EMPTY_MAPPING: CollectionImportMapping = {
+  nameColumn: null,
+  quantityColumn: null,
+  setColumn: null,
+  collectorNumberColumn: null,
+  foilColumn: null,
+};
+
+interface ImportDraft {
+  text: string;
+  fileName: string;
+  mapping: CollectionImportMapping;
+  mode: "merge" | "replace";
+}
 interface CollectionImportDialogProps {
+  accountId: string;
+  sessionExpired: boolean;
+  canImport: boolean;
+  canReplace: boolean;
+  collectionVersion: number;
+  recovery?: { label: string; run: () => void };
+  recoveryBusy: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onImport: (quantities: Record<string, number>, mode: "merge" | "replace") => Promise<void>;
+  onImport: (quantities: Record<string, number>, replaceVersion: number | null) => Promise<void>;
 }
 const SOURCE_LABELS = {
   manabox: `ManaBox`,
@@ -39,21 +66,34 @@ function printingValidationKey(
   return collectionCardKey(name, setCode, collectorNumber, foil);
 }
 export function CollectionImportDialog({
+  accountId,
+  sessionExpired,
+  canImport,
+  canReplace,
+  collectionVersion,
+  recovery,
+  recoveryBusy,
   open,
   onOpenChange,
   onImport,
 }: CollectionImportDialogProps) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [mapping, setMapping] = useState<CollectionImportMapping>({
-    nameColumn: null,
-    quantityColumn: null,
-    setColumn: null,
-    collectorNumberColumn: null,
-    foilColumn: null,
+  const draftKey = `manabrew-collection-import:${accountId}`;
+  const [draft] = useState<ImportDraft | null>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as ImportDraft | null;
+    } catch {
+      return null;
+    }
   });
-  const [mode, setMode] = useState<"merge" | "replace">("merge");
+  const [restoredOpen, setRestoredOpen] = useState(!!draft);
+  const [text, setText] = useState(draft?.text ?? "");
+  const [fileName, setFileName] = useState(draft?.fileName ?? "");
+  const [mapping, setMapping] = useState(draft?.mapping ?? EMPTY_MAPPING);
+  const [mode, setMode] = useState<"merge" | "replace">(draft?.mode ?? "merge");
+  const [replaceVersion, setReplaceVersion] = useState<number | null>(null);
+  const replacementReady = canReplace && replaceVersion === collectionVersion;
+  const [saveError, setSaveError] = useState<string>();
   const [previewFilter, setPreviewFilter] = useState<"all" | "ready" | "skipped">("all");
   const [saving, setSaving] = useState(false);
   const [printingValidation, setPrintingValidation] = useState<Record<string, boolean | "error">>(
@@ -185,6 +225,7 @@ export function CollectionImportDialog({
     setFileName(nextFileName);
     setMapping(nextParsed.mapping);
     setPreviewFilter("all");
+    setSaveError(undefined);
   }
   async function pasteFromClipboard() {
     try {
@@ -195,14 +236,29 @@ export function CollectionImportDialog({
     }
   }
   async function applyImport() {
-    if (Object.keys(imported).length === 0 || saving) return;
+    if (
+      !canImport ||
+      (mode === "replace" && !replacementReady) ||
+      !Object.keys(imported).length ||
+      saving
+    )
+      return;
+    setSaveError(undefined);
     setSaving(true);
     try {
-      await onImport(imported, mode);
+      await onImport(imported, mode === "replace" ? replaceVersion : null);
       toast.success(`Imported ${Object.keys(imported).length} collection entries`);
       resetAndClose();
-    } catch {
-      toast.error(`Collection import failed`);
+    } catch (error) {
+      if (error instanceof PendingCollectionSyncError) resetAndClose();
+      else {
+        if (mode === "replace") setReplaceVersion(null);
+        setSaveError(
+          error instanceof CollectionReplacementError
+            ? error.message
+            : "Couldn’t save this import. Your list is still here.",
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -210,23 +266,38 @@ export function CollectionImportDialog({
   function resetAndClose() {
     setText("");
     setFileName("");
-    setMapping({
-      nameColumn: null,
-      quantityColumn: null,
-      setColumn: null,
-      collectorNumberColumn: null,
-      foilColumn: null,
-    });
+    setMapping(EMPTY_MAPPING);
     setMode("merge");
+    setReplaceVersion(null);
     setPreviewFilter("all");
+    setSaveError(undefined);
+    setRestoredOpen(false);
     onOpenChange(false);
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      return;
+    }
   }
   function closeDialog() {
     if (!saving) resetAndClose();
   }
+  function recoverImport() {
+    if (sessionExpired && text) {
+      try {
+        sessionStorage.setItem(draftKey, JSON.stringify({ text, fileName, mapping, mode }));
+      } catch {
+        setSaveError(
+          "Couldn’t keep this list through sign-in. Keep a copy before leaving this dialog.",
+        );
+        return;
+      }
+    }
+    recovery?.run();
+  }
   return (
     <Dialog
-      open={open}
+      open={open || restoredOpen}
       onOpenChange={(next) => {
         if (next) onOpenChange(true);
         else closeDialog();
@@ -459,28 +530,52 @@ export function CollectionImportDialog({
                   title={`Add to collection`}
                   description={`Add imported quantities to cards you already own.`}
                   onChange={() => setMode("merge")}
+                  disabled={saving}
                 />
                 <ImportMode
-                  checked={mode === "replace"}
+                  checked={mode === "replace" && replacementReady}
                   title={`Replace collection`}
                   description={`Remove current entries and use only this import.`}
-                  onChange={() => setMode("replace")}
+                  disabled={!canReplace || saving}
+                  onChange={() => {
+                    setMode("replace");
+                    setReplaceVersion(collectionVersion);
+                  }}
                 />
               </div>
             </fieldset>
           </div>
         )}
 
+        {recovery ? (
+          <CollectionSyncNotice
+            title={sessionExpired ? "Sign in again to finish importing" : "Reload your collection"}
+            description={saveError ?? "Your import list is still here."}
+            action={{ label: recovery.label, run: recoverImport }}
+            busy={recoveryBusy || saving}
+          />
+        ) : (
+          (saveError || (mode === "replace" && !replacementReady)) && (
+            <p role="status" className="rounded-lg border bg-muted/25 p-3 text-ui-body">
+              {saveError ??
+                (canReplace
+                  ? "Review the import and select Replace collection again."
+                  : "Sync pending changes before replacing your collection.")}
+            </p>
+          )
+        )}
         <DialogFooter>
           <Button variant="ghost" onClick={closeDialog} disabled={saving}>
             Cancel
           </Button>
           {parsed && (
             <Button
-              variant="primary"
+              variant={mode === "replace" ? "destructive" : "primary"}
               onClick={() => void applyImport()}
               disabled={
                 saving ||
+                !canImport ||
+                (mode === "replace" && !replacementReady) ||
                 validatingPrintings ||
                 mapping.nameColumn === null ||
                 validRows.length === 0
@@ -491,7 +586,9 @@ export function CollectionImportDialog({
                 ? `Importing\u2026`
                 : validatingPrintings
                   ? `Checking printings\u2026`
-                  : `Import ${Object.keys(imported).length} entries`}
+                  : mode === "replace"
+                    ? "Replace collection"
+                    : `Import ${Object.keys(imported).length} entries`}
             </Button>
           )}
         </DialogFooter>
@@ -536,16 +633,24 @@ function ImportMode({
   checked,
   title,
   description,
+  disabled = false,
   onChange,
 }: {
   checked: boolean;
   title: string;
   description: string;
+  disabled?: boolean;
   onChange: () => void;
 }) {
   return (
     <label className="flex min-w-0 cursor-pointer gap-3 rounded-lg border p-3 has-[:checked]:border-selection-border has-[:checked]:bg-selection touch:min-h-11 touch:min-w-11">
-      <input type="radio" name="collection-import-mode" checked={checked} onChange={onChange} />
+      <input
+        type="radio"
+        name="collection-import-mode"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
       <span className="min-w-0">
         <span className="block text-ui-label font-medium">{title}</span>
         <span className="block text-ui-meta text-muted-foreground">{description}</span>

@@ -19,7 +19,7 @@ interface CollectionQuickAddProps {
     setCode: string,
     collectorNumber: string,
     foil: boolean,
-  ) => void;
+  ) => Promise<boolean>;
   onHover: (card: ScryfallCard, event: MouseEvent) => void;
   onLeave: () => void;
 }
@@ -43,6 +43,7 @@ export function CollectionQuickAdd({
   const containerRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchIdRef = useRef(0);
+  const adding = useRef(false);
   const runSearch = useCallback((query: string) => {
     const searchId = ++searchIdRef.current;
     if (query.trim().length < 2) {
@@ -73,10 +74,25 @@ export function CollectionQuickAdd({
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => runSearch(nextValue), 400);
   }
-  function add(card: ScryfallCard, count = 1) {
-    onAdd(card.name, count, card.set, card.collector_number, !card.finishes?.includes("nonfoil"));
-    setQuantityCard(null);
-    setOpen(true);
+  async function add(card: ScryfallCard, count = 1) {
+    if (disabled || adding.current) return;
+    adding.current = true;
+    try {
+      if (
+        await onAdd(
+          card.name,
+          count,
+          card.set,
+          card.collector_number,
+          !card.finishes?.includes("nonfoil"),
+        )
+      ) {
+        setQuantityCard(null);
+        setOpen(true);
+      }
+    } finally {
+      adding.current = false;
+    }
   }
   useEffect(() => {
     function dismiss(event: globalThis.MouseEvent) {
@@ -116,7 +132,7 @@ export function CollectionQuickAdd({
               setActiveIndex((index) => Math.max(index - 1, 0));
             } else if (event.key === "Enter" && results[activeIndex]) {
               event.preventDefault();
-              add(results[activeIndex]);
+              void add(results[activeIndex]);
             } else if (event.key === "Escape") {
               setOpen(false);
             }
@@ -163,8 +179,9 @@ export function CollectionQuickAdd({
             <Button
               variant="primary"
               size="sm"
+              disabled={disabled}
               className="ml-auto"
-              onClick={() => add(quantityCard, quantity)}
+              onClick={() => void add(quantityCard, quantity)}
             >
               Add {quantity}
             </Button>
@@ -192,9 +209,10 @@ export function CollectionQuickAdd({
               >
                 <button
                   type="button"
+                  disabled={disabled}
                   className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left touch:min-h-11 touch:min-w-11"
                   title={`Add one ${displayName}`}
-                  onClick={() => add(card)}
+                  onClick={() => void add(card)}
                 >
                   {chooseImageUrisForCard(card, { frontOnly: true }) && (
                     <GeneratedCardImage
@@ -214,6 +232,7 @@ export function CollectionQuickAdd({
                 </button>
                 <button
                   type="button"
+                  disabled={disabled}
                   className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground touch:min-h-11 touch:min-w-11"
                   title={`Add multiple ${displayName}`}
                   onClick={() => {

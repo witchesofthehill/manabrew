@@ -5,15 +5,65 @@ import { useAuthStore } from "@/stores/useAuthStore";
 
 const LOCAL_COLLECTION_KEY = "manabrew-card-collection";
 const PENDING_ACCOUNT_COLLECTION_KEY = "manabrew-pending-account-collection";
-let accountSaveQueue: Promise<void> | undefined;
-let collectionInitialization = Promise.resolve();
-let collectionInitializationId = 0;
+let collectionQueue: Promise<unknown> = Promise.resolve();
+let collectionLoad: Promise<void> | undefined;
+let collectionGeneration = 0;
 
 export class PendingCollectionSyncError extends Error {
   constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : "Collection sync failed", { cause });
+    super(cause instanceof Error ? cause.message : "Saved on this device. Waiting to sync.", {
+      cause,
+    });
     this.name = "PendingCollectionSyncError";
   }
+}
+
+export class CollectionReplacementError extends Error {}
+
+class CollectionSyncUnconfirmedError extends Error {}
+
+type SyncFailure = "transient" | "rate-limit" | "rejected" | "storage" | "unconfirmed";
+type Quantities = Record<string, number>;
+
+function syncFailure(error: unknown): SyncFailure {
+  if (error instanceof CollectionSyncUnconfirmedError) return "unconfirmed";
+  if (error instanceof DOMException && error.name === "QuotaExceededError") return "storage";
+  if (error instanceof HubRequestError) {
+    if (error.status === 429) return "rate-limit";
+    if (error.status >= 400 && error.status < 500 && ![408, 409].includes(error.status)) {
+      return "rejected";
+    }
+  }
+  return "transient";
+}
+
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const task = collectionQueue.then(operation);
+  collectionQueue = task.catch(() => undefined);
+  return task;
+}
+
+function equalQuantities(a: Quantities, b: Quantities): boolean {
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([key, quantity]) => b[key] === quantity)
+  );
+}
+
+function mergeDeviceCollection(device: Quantities, remote: Quantities): Quantities {
+  const quantities = { ...remote };
+  for (const [key, quantity] of Object.entries(device)) {
+    quantities[key] = Math.max(quantities[key] ?? 0, quantity);
+  }
+  return quantities;
+}
+
+async function readAccountCollection() {
+  const { version, cards } = await fetchAccountCollection();
+  return {
+    version: version ?? 0,
+    quantities: Object.fromEntries(cards.map(({ cardKey, quantity }) => [cardKey, quantity])),
+  };
 }
 
 function readLocalCollection(): Record<string, number> {
@@ -35,6 +85,9 @@ function toPayload(quantities: Record<string, number>, version: number) {
 interface PendingAccountCollection {
   quantities: Record<string, number>;
   syncedQuantities?: Record<string, number>;
+  attemptedVersion?: number;
+  attemptedQuantities?: Quantities;
+  rejected?: true;
 }
 
 function readPendingAccountCollections(): Record<string, PendingAccountCollection> {
@@ -53,19 +106,15 @@ function readPendingAccountCollections(): Record<string, PendingAccountCollectio
         },
       };
     }
-    return parsed as Record<string, PendingAccountCollection>;
+    return (parsed ?? {}) as Record<string, PendingAccountCollection>;
   } catch {
     return {};
   }
 }
 
-function writePendingAccountCollection(
-  accountId: string,
-  quantities: Record<string, number>,
-  syncedQuantities?: Record<string, number>,
-) {
+function writePendingAccountCollection(accountId: string, draft: PendingAccountCollection) {
   const pending = readPendingAccountCollections();
-  pending[accountId] = { quantities, syncedQuantities };
+  pending[accountId] = draft;
   localStorage.setItem(PENDING_ACCOUNT_COLLECTION_KEY, JSON.stringify(pending));
 }
 
@@ -102,85 +151,173 @@ function applyCollectionDelta(
   return merged;
 }
 
-function queueAccountSave(
-  accountId: string,
-  quantities: Record<string, number>,
-  baseQuantities: Record<string, number>,
-  pendingOnDisk = false,
-): Promise<void> {
-  const prewritten = pendingOnDisk ? readPendingAccountCollection(accountId) : null;
-  const request = (accountSaveQueue ?? Promise.resolve())
-    .catch(() => undefined)
-    .then(async () => {
-      const checkAccount = () => {
-        if (useAuthStore.getState().account?.id !== accountId) {
-          throw new Error("Collection account changed before this edit could sync");
-        }
-      };
-      const state = useCollectionStore.getState();
-      const initializationId = collectionInitializationId;
-      const pendingToClear = prewritten ?? readPendingAccountCollection(accountId);
-      let pending = quantities;
-      let pendingBase = baseQuantities;
-      let desired = pending;
-      let version = state.version;
-      try {
-        checkAccount();
+function setAccountSnapshot(
+  version: number,
+  syncedQuantities: Quantities,
+  quantities = syncedQuantities,
+) {
+  useCollectionStore.setState({
+    accountLoaded: true,
+    version,
+    syncedQuantities,
+    quantities,
+    loadError: null,
+  });
+}
+
+function isCurrentAccount(accountId: string, generation: number): boolean {
+  return (
+    collectionGeneration === generation &&
+    useCollectionStore.getState().accountId === accountId &&
+    useAuthStore.getState().account?.id === accountId
+  );
+}
+
+function requireCurrentAccount(accountId: string, generation: number) {
+  if (!isCurrentAccount(accountId, generation)) {
+    throw new Error("Collection account changed before this edit could sync");
+  }
+}
+
+function rebaseDraft(draft: PendingAccountCollection, remote: Quantities): Quantities {
+  return draft.syncedQuantities
+    ? applyCollectionDelta(draft.syncedQuantities, draft.quantities, remote)
+    : mergeDeviceCollection(draft.quantities, remote);
+}
+
+async function uploadDraft(accountId: string, generation: number, draft: PendingAccountCollection) {
+  requireCurrentAccount(accountId, generation);
+  let { quantities, syncedQuantities, version } = useCollectionStore.getState();
+  for (let attempt = 0; !equalQuantities(quantities, syncedQuantities); attempt++) {
+    const uncertain = draft.attemptedVersion !== undefined;
+    if (
+      uncertain &&
+      draft.attemptedVersion !== version &&
+      !equalQuantities(
+        rebaseDraft(
+          {
+            quantities: draft.attemptedQuantities ?? draft.quantities,
+            syncedQuantities: draft.syncedQuantities,
+          },
+          syncedQuantities,
+        ),
+        syncedQuantities,
+      )
+    ) {
+      throw new CollectionSyncUnconfirmedError();
+    }
+    const sending = {
+      quantities,
+      syncedQuantities,
+      attemptedVersion: version,
+      attemptedQuantities:
+        uncertain && draft.attemptedVersion === version
+          ? (draft.attemptedQuantities ?? draft.quantities)
+          : undefined,
+    };
+    writePendingAccountCollection(accountId, sending);
+    try {
+      const saved = await saveAccountCollection(toPayload(quantities, version));
+      draft = sending;
+      version = saved.version ?? version + 1;
+      break;
+    } catch (error) {
+      if (!(error instanceof HubRequestError)) throw error;
+      const failure = syncFailure(error);
+      if (error.status === 409 && attempt === 0) {
+        draft = uncertain ? sending : { quantities, syncedQuantities };
+        writePendingAccountCollection(accountId, draft);
+        requireCurrentAccount(accountId, generation);
+        let remote;
         try {
-          const saved = await saveAccountCollection(toPayload(desired, version));
-          version = saved.version ?? version + 1;
-        } catch (error) {
-          if (!(error instanceof HubRequestError) || error.status !== 409) throw error;
-          checkAccount();
-          const remote = await fetchAccountCollection();
-          checkAccount();
-          const remoteQuantities = Object.fromEntries(
-            remote.cards.map((card) => [card.cardKey, card.quantity]),
-          );
-          desired = applyCollectionDelta(state.syncedQuantities, desired, remoteQuantities);
-          pending = desired;
-          pendingBase = remoteQuantities;
-          version = remote.version ?? 0;
-          const saved = await saveAccountCollection(toPayload(desired, version));
-          version = saved.version ?? version + 1;
-        }
-      } catch (error) {
-        try {
-          if (
-            JSON.stringify(readPendingAccountCollection(accountId)) ===
-            JSON.stringify(pendingToClear)
-          ) {
-            writePendingAccountCollection(accountId, pending, pendingBase);
+          remote = await readAccountCollection();
+        } catch (readError) {
+          if (isCurrentAccount(accountId, generation)) {
+            useCollectionStore.setState({ loadError: syncFailure(readError) });
           }
-        } catch (storageError) {
-          if (!pendingOnDisk) throw storageError;
+          throw readError;
         }
-        throw new PendingCollectionSyncError(error);
-      }
-      try {
-        clearPendingAccountCollection(accountId, pendingToClear);
-      } catch {
-        // Do not report an acknowledged write as failed.
+        requireCurrentAccount(accountId, generation);
+        quantities = rebaseDraft(draft, remote.quantities);
+        syncedQuantities = remote.quantities;
+        version = remote.version;
+        setAccountSnapshot(version, syncedQuantities, quantities);
+        continue;
       }
       if (
-        collectionInitializationId === initializationId &&
-        useCollectionStore.getState().accountId === accountId &&
-        useAuthStore.getState().account?.id === accountId
+        !uncertain &&
+        (error.status === 409 || failure === "rate-limit" || failure === "rejected")
       ) {
-        useCollectionStore.setState({
-          version,
-          quantities: desired,
-          syncedQuantities: desired,
-          error: null,
+        writePendingAccountCollection(accountId, {
+          quantities,
+          syncedQuantities,
+          rejected: failure === "rejected" && error.status !== 401 ? true : undefined,
         });
       }
-    });
-  accountSaveQueue = request;
-  const finish = () => {
-    if (accountSaveQueue === request) accountSaveQueue = undefined;
-  };
-  void request.then(finish, finish);
-  return request;
+      throw error;
+    }
+  }
+  try {
+    clearPendingAccountCollection(accountId, draft);
+  } catch {
+    // The persisted attempt still has its original version, so it cannot overwrite newer rows on retry.
+  }
+  if (isCurrentAccount(accountId, generation)) {
+    setAccountSnapshot(version, quantities);
+    useCollectionStore.setState({ pendingSync: false, syncError: null });
+  }
+}
+
+function editCollection(
+  update: (current: Quantities) => Quantities,
+  expectedAccountId = useAuthStore.getState().account?.id ?? null,
+): Promise<void> {
+  const generation = collectionGeneration;
+  return enqueue(async () => {
+    const state = useCollectionStore.getState();
+    if (!expectedAccountId) {
+      if (useAuthStore.getState().account || state.accountId)
+        throw new Error("Collection account changed");
+      const quantities = update(state.quantities);
+      localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(quantities));
+      useCollectionStore.setState({ quantities });
+      return;
+    }
+    requireCurrentAccount(expectedAccountId, generation);
+    if (
+      !state.accountLoaded ||
+      state.loadError ||
+      state.syncError === "unconfirmed" ||
+      (state.syncError === "storage" && !state.pendingSync)
+    ) {
+      throw new Error("Load your collection before editing it");
+    }
+    const quantities = update(state.quantities);
+    if (equalQuantities(quantities, state.quantities)) return;
+    const previous = state.pendingSync ? readPendingAccountCollection(expectedAccountId) : null;
+    const draft = {
+      quantities,
+      syncedQuantities: state.syncedQuantities,
+      attemptedVersion: previous?.attemptedVersion,
+      attemptedQuantities:
+        previous?.attemptedVersion !== undefined
+          ? (previous.attemptedQuantities ?? previous.quantities)
+          : undefined,
+    };
+    writePendingAccountCollection(expectedAccountId, draft);
+    useCollectionStore.setState({ quantities, pendingSync: true });
+    if (state.syncError && state.syncError !== "rejected" && state.syncError !== "storage") {
+      throw new PendingCollectionSyncError(state.syncError);
+    }
+    try {
+      await uploadDraft(expectedAccountId, generation, draft);
+    } catch (error) {
+      if (isCurrentAccount(expectedAccountId, generation)) {
+        useCollectionStore.setState({ syncError: syncFailure(error) });
+      }
+      throw new PendingCollectionSyncError(error);
+    }
+  });
 }
 
 interface CollectionState {
@@ -190,14 +327,26 @@ interface CollectionState {
   quantities: Record<string, number>;
   syncedQuantities: Record<string, number>;
   loading: boolean;
-  error: string | null;
+  loadError: SyncFailure | null;
+  syncError: SyncFailure | null;
+  pendingSync: boolean;
+  replacing: boolean;
+  discardUnconfirmedChanges: (accountId: string) => Promise<void>;
   initialize: (accountId: string | null) => Promise<void>;
-  setQuantity: (cardKey: string, quantity: number) => Promise<void>;
+  setQuantity: (
+    cardKey: string,
+    quantity: number,
+    expectedAccountId?: string | null,
+  ) => Promise<void>;
   mergeQuantities: (
     quantities: Record<string, number>,
     expectedAccountId?: string,
   ) => Promise<void>;
-  replaceQuantities: (quantities: Record<string, number>) => Promise<void>;
+  replaceQuantities: (
+    quantities: Quantities,
+    expectedAccountId?: string,
+    expectedVersion?: number,
+  ) => Promise<void>;
 }
 
 export const useCollectionStore = create<CollectionState>((set, get) => ({
@@ -207,17 +356,18 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
   quantities: {},
   syncedQuantities: {},
   loading: false,
-  error: null,
+  loadError: null,
+  syncError: null,
+  pendingSync: false,
+  replacing: false,
   initialize: async (accountId) => {
-    if (get().accountId === accountId && get().loading) {
-      await collectionInitialization;
-      return;
-    }
-    if (accountId && get().accountId === accountId && get().accountLoaded && !get().error) {
-      return;
-    }
+    if (accountId !== (useAuthStore.getState().account?.id ?? null)) return;
+    const previous = get();
+    const sameAccount = previous.accountId === accountId;
+    if (sameAccount && collectionLoad) return collectionLoad;
     if (!accountId) {
-      collectionInitializationId += 1;
+      collectionGeneration += 1;
+      collectionLoad = undefined;
       set({
         accountId: null,
         accountLoaded: false,
@@ -225,263 +375,192 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
         quantities: readLocalCollection(),
         syncedQuantities: {},
         loading: false,
-        error: null,
+        loadError: null,
+        syncError: null,
+        pendingSync: false,
+        replacing: false,
       });
       return;
     }
-    const initializationId = ++collectionInitializationId;
-    const local = readLocalCollection();
-    const pendingAtStart = readPendingAccountCollection(accountId);
-    const previous = get();
-    const sameAccount = previous.accountId === accountId;
-    set({
-      accountId,
-      accountLoaded: sameAccount && previous.accountLoaded,
-      version: sameAccount ? previous.version : 0,
-      quantities:
-        pendingAtStart?.quantities ??
-        (sameAccount ? previous.quantities : previous.accountId === null ? local : {}),
-      syncedQuantities:
-        pendingAtStart?.syncedQuantities ?? (sameAccount ? previous.syncedQuantities : {}),
-      loading: true,
-      error: null,
-    });
-    const initialize = async () => {
+    if (
+      sameAccount &&
+      previous.accountLoaded &&
+      !previous.loadError &&
+      !previous.syncError &&
+      !previous.pendingSync
+    )
+      return;
+    const generation = sameAccount ? collectionGeneration : ++collectionGeneration;
+    if (!sameAccount) {
+      const pending = readPendingAccountCollection(accountId);
+      set({
+        accountId,
+        accountLoaded: false,
+        version: 0,
+        quantities: {},
+        syncedQuantities: {},
+        loadError: null,
+        syncError: null,
+        pendingSync: !!pending,
+        replacing: false,
+      });
+    }
+    set({ loading: true });
+    const task = enqueue(async () => {
+      if (!isCurrentAccount(accountId, generation)) return;
+      let remote;
       try {
-        if (accountSaveQueue) await accountSaveQueue.catch(() => undefined);
-        if (
-          initializationId !== collectionInitializationId ||
-          useAuthStore.getState().account?.id !== accountId
-        ) {
-          return;
-        }
-        const pendingAccountCollection = readPendingAccountCollection(accountId);
-        const remote = await fetchAccountCollection();
-        if (
-          initializationId !== collectionInitializationId ||
-          useAuthStore.getState().account?.id !== accountId
-        ) {
-          return;
-        }
-        const remoteQuantities = Object.fromEntries(
-          remote.cards.map((card) => [card.cardKey, card.quantity]),
-        );
-        let quantities = { ...remoteQuantities };
-        if (pendingAccountCollection) {
-          quantities = pendingAccountCollection.syncedQuantities
-            ? applyCollectionDelta(
-                pendingAccountCollection.syncedQuantities,
-                pendingAccountCollection.quantities,
-                remoteQuantities,
-              )
-            : { ...pendingAccountCollection.quantities };
-        } else {
-          for (const [cardKey, quantity] of Object.entries(local)) {
-            quantities[cardKey] = Math.max(quantities[cardKey] ?? 0, quantity);
-          }
-        }
-        if (pendingAccountCollection || Object.keys(local).length > 0) {
-          let version = remote.version ?? 0;
+        remote = await readAccountCollection();
+      } catch (error) {
+        if (isCurrentAccount(accountId, generation)) set({ loadError: syncFailure(error) });
+        return;
+      }
+      if (!isCurrentAccount(accountId, generation)) return;
+      let draft = readPendingAccountCollection(accountId);
+      if (!draft) {
+        const device = readLocalCollection();
+        if (Object.keys(device).length > 0) {
+          draft = {
+            quantities: mergeDeviceCollection(device, remote.quantities),
+            syncedQuantities: remote.quantities,
+          };
           try {
-            const saved = await saveAccountCollection(toPayload(quantities, version));
-            version = saved.version ?? version + 1;
-          } catch (error) {
-            if (!(error instanceof HubRequestError) || error.status !== 409) throw error;
-            if (
-              initializationId !== collectionInitializationId ||
-              useAuthStore.getState().account?.id !== accountId
-            ) {
-              return;
-            }
-            const latest = await fetchAccountCollection();
-            if (
-              initializationId !== collectionInitializationId ||
-              useAuthStore.getState().account?.id !== accountId
-            ) {
-              return;
-            }
-            const latestQuantities = Object.fromEntries(
-              latest.cards.map((card) => [card.cardKey, card.quantity]),
-            );
-            if (pendingAccountCollection?.syncedQuantities) {
-              quantities = applyCollectionDelta(
-                pendingAccountCollection.syncedQuantities,
-                quantities,
-                latestQuantities,
-              );
-            } else if (!pendingAccountCollection) {
-              quantities = applyCollectionDelta(remoteQuantities, quantities, latestQuantities);
-            }
-            version = latest.version ?? 0;
-            const saved = await saveAccountCollection(toPayload(quantities, version));
-            version = saved.version ?? version + 1;
-          }
-          remote.version = version;
-          clearPendingAccountCollection(accountId, pendingAccountCollection);
-          if (
-            initializationId !== collectionInitializationId ||
-            useAuthStore.getState().account?.id !== accountId
-          ) {
+            writePendingAccountCollection(accountId, draft);
+          } catch {
+            setAccountSnapshot(remote.version, remote.quantities);
+            set({ syncError: "storage" });
             return;
           }
-          localStorage.removeItem(LOCAL_COLLECTION_KEY);
-        }
-        if (get().accountId === accountId) {
-          set({
-            accountLoaded: true,
-            version: remote.version ?? 0,
-            quantities,
-            syncedQuantities: quantities,
-            loading: false,
-            error: null,
-          });
-        }
-      } catch (error) {
-        if (initializationId === collectionInitializationId && get().accountId === accountId) {
-          set({
-            loading: false,
-            error: error instanceof Error ? error.message : "Collection sync failed",
-          });
+          try {
+            localStorage.removeItem(LOCAL_COLLECTION_KEY);
+          } catch {
+            // The migrated rows are already durable in the account's pending draft.
+          }
         }
       }
-    };
-    const pending = initialize();
-    collectionInitialization = pending.catch(() => undefined);
-    await pending;
-  },
-  setQuantity: async (cardKey, quantity) => {
-    const intendedAccountId = get().accountId;
-    const normalized = cardKey.toLowerCase();
-    const pendingQuantities = { ...get().quantities };
-    if (quantity > 0) pendingQuantities[normalized] = Math.floor(quantity);
-    else delete pendingQuantities[normalized];
-    const pendingBaseQuantities = get().syncedQuantities;
-    await collectionInitialization;
-    if (get().accountId !== intendedAccountId) {
-      if (intendedAccountId) {
-        writePendingAccountCollection(intendedAccountId, pendingQuantities, pendingBaseQuantities);
-      } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(pendingQuantities));
-      throw new Error("Collection account changed before this edit could be applied");
-    }
-    const baseQuantities = get().syncedQuantities;
-    const quantities = { ...get().quantities };
-    if (quantity > 0) quantities[normalized] = Math.floor(quantity);
-    else delete quantities[normalized];
-    set({ quantities });
-    const accountId = intendedAccountId;
-    if (accountId) {
+      const quantities = draft ? rebaseDraft(draft, remote.quantities) : remote.quantities;
+      setAccountSnapshot(remote.version, remote.quantities, quantities);
+      set({ pendingSync: !!draft });
+      if (!draft) {
+        set({ syncError: null });
+        return;
+      }
+      if (draft.rejected) {
+        set({ syncError: "rejected" });
+        return;
+      }
       try {
-        await queueAccountSave(accountId, quantities, baseQuantities);
-        if (get().accountId === accountId) {
-          localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          set({ error: null });
-        }
+        await uploadDraft(accountId, generation, draft);
       } catch (error) {
-        if (get().accountId === accountId) {
-          set({ error: error instanceof Error ? error.message : "Collection sync failed" });
-        }
-        throw error;
+        if (isCurrentAccount(accountId, generation)) set({ syncError: syncFailure(error) });
       }
-    } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(quantities));
+    });
+    collectionLoad = task;
+    try {
+      await task;
+    } finally {
+      if (collectionLoad === task) {
+        collectionLoad = undefined;
+        if (isCurrentAccount(accountId, generation)) set({ loading: false });
+      }
+    }
   },
-  mergeQuantities: async (imported, expectedAccountId) => {
-    const intendedAccountId = get().accountId;
-    if (expectedAccountId !== undefined && intendedAccountId !== expectedAccountId) {
-      throw new Error("Collection account changed before this scan could be applied");
-    }
-    const pendingBaseQuantities = get().syncedQuantities;
-    const pendingQuantities = { ...get().quantities };
-    for (const [cardKey, quantity] of Object.entries(imported)) {
-      const normalized = cardKey.toLowerCase();
-      const amount = Math.max(0, Math.floor(quantity));
-      if (amount > 0) {
-        pendingQuantities[normalized] = (pendingQuantities[normalized] ?? 0) + amount;
+  discardUnconfirmedChanges: (accountId) => {
+    const generation = collectionGeneration;
+    return enqueue(async () => {
+      requireCurrentAccount(accountId, generation);
+      const { loadError, syncError, syncedQuantities, loading } = get();
+      if (loading || loadError || syncError !== "unconfirmed") {
+        throw new Error("Reload your collection before discarding changes.");
       }
-    }
-    await collectionInitialization;
-    if (expectedAccountId !== undefined) {
-      await accountSaveQueue?.catch(() => undefined);
-      if (
-        get().accountId !== expectedAccountId ||
-        useAuthStore.getState().account?.id !== expectedAccountId
-      ) {
-        throw new Error("Collection account changed before this scan could be applied");
-      }
-      if (!get().accountLoaded || get().loading) {
-        throw new Error("Load your collection before saving scans");
-      }
-    }
-    if (get().accountId !== intendedAccountId) {
-      if (intendedAccountId) {
-        writePendingAccountCollection(intendedAccountId, pendingQuantities, pendingBaseQuantities);
-      } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(pendingQuantities));
-      throw new Error("Collection account changed before this import could be applied");
-    }
-    const baseQuantities = get().syncedQuantities;
-    const quantities = { ...get().quantities };
-    for (const [cardKey, quantity] of Object.entries(imported)) {
-      const normalized = cardKey.toLowerCase();
-      const amount = Math.max(0, Math.floor(quantity));
-      if (amount > 0) quantities[normalized] = (quantities[normalized] ?? 0) + amount;
-    }
-    if (expectedAccountId !== undefined) {
-      writePendingAccountCollection(expectedAccountId, quantities, baseQuantities);
-    }
-    set({ quantities });
-    const accountId = intendedAccountId;
-    if (accountId) {
-      try {
-        await queueAccountSave(
-          accountId,
-          quantities,
-          baseQuantities,
-          expectedAccountId !== undefined,
-        );
-        if (expectedAccountId === undefined && get().accountId === accountId) {
-          localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          set({ error: null });
-        }
-      } catch (error) {
-        if (get().accountId === accountId) {
-          set({ error: error instanceof Error ? error.message : "Collection sync failed" });
-        }
-        throw error;
-      }
-    } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(quantities));
+      clearPendingAccountCollection(accountId, readPendingAccountCollection(accountId));
+      set({ quantities: syncedQuantities, pendingSync: false, syncError: null });
+    });
   },
-  replaceQuantities: async (quantities) => {
-    const intendedAccountId = get().accountId;
-    const baseQuantities = get().syncedQuantities;
-    const normalized = Object.fromEntries(
-      Object.entries(quantities)
-        .map(
-          ([cardKey, quantity]) =>
-            [cardKey.toLowerCase(), Math.max(0, Math.floor(quantity))] as const,
-        )
+  setQuantity: (cardKey, quantity, expectedAccountId) =>
+    editCollection((current) => {
+      const quantities = { ...current };
+      const key = cardKey.toLowerCase();
+      if (quantity > 0) quantities[key] = Math.floor(quantity);
+      else delete quantities[key];
+      return quantities;
+    }, expectedAccountId),
+  mergeQuantities: (imported, expectedAccountId) =>
+    editCollection((current) => {
+      const quantities = { ...current };
+      for (const [cardKey, quantity] of Object.entries(imported)) {
+        const key = cardKey.toLowerCase();
+        const amount = Math.max(0, Math.floor(quantity));
+        if (amount > 0) quantities[key] = (quantities[key] ?? 0) + amount;
+      }
+      return quantities;
+    }, expectedAccountId),
+  replaceQuantities: (
+    replacement,
+    accountId = useAuthStore.getState().account?.id,
+    expectedVersion = get().version,
+  ) => {
+    const generation = collectionGeneration;
+    const quantities = Object.fromEntries(
+      Object.entries(replacement)
+        .map(([key, quantity]) => [key.toLowerCase(), Math.floor(quantity)] as const)
         .filter(([, quantity]) => quantity > 0),
     );
-    await collectionInitialization;
-    if (get().accountId !== intendedAccountId) {
-      if (intendedAccountId) {
-        writePendingAccountCollection(intendedAccountId, normalized, baseQuantities);
-      } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(normalized));
-      throw new Error("Collection account changed before this import could be applied");
-    }
-    set({ quantities: normalized });
-    const accountId = intendedAccountId;
-    if (accountId) {
-      try {
-        await queueAccountSave(accountId, normalized, baseQuantities);
-        if (get().accountId === accountId) {
-          localStorage.removeItem(LOCAL_COLLECTION_KEY);
-          set({ error: null });
-        }
-      } catch (error) {
-        if (get().accountId === accountId) {
-          set({ error: error instanceof Error ? error.message : "Collection sync failed" });
-        }
-        throw error;
+    return enqueue(async () => {
+      if (!accountId || !isCurrentAccount(accountId, generation)) {
+        throw new CollectionReplacementError("Sign in to the same account to continue.");
       }
-    } else localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(normalized));
+      const state = get();
+      if (!state.accountLoaded || state.loadError || state.pendingSync || state.syncError) {
+        throw new CollectionReplacementError(
+          "Load your collection and sync pending changes first.",
+        );
+      }
+      if (state.version !== expectedVersion) {
+        throw new CollectionReplacementError(
+          "Your collection changed. Review it before trying again.",
+        );
+      }
+      set({ replacing: true });
+      try {
+        try {
+          const saved = await saveAccountCollection(toPayload(quantities, state.version));
+          if (isCurrentAccount(accountId, generation)) {
+            setAccountSnapshot(saved.version ?? state.version + 1, quantities);
+          }
+          return;
+        } catch (error) {
+          const failure = syncFailure(error);
+          if (failure === "rejected" || failure === "rate-limit") {
+            throw new CollectionReplacementError(
+              failure === "rate-limit"
+                ? "Too many sync requests. Wait a moment, then try again."
+                : "The server rejected this change. Check the collection or import list before trying again.",
+            );
+          }
+          const conflict = error instanceof HubRequestError && error.status === 409;
+          let remote;
+          try {
+            requireCurrentAccount(accountId, generation);
+            remote = await readAccountCollection();
+            requireCurrentAccount(accountId, generation);
+          } catch (readError) {
+            if (isCurrentAccount(accountId, generation)) set({ loadError: syncFailure(readError) });
+            throw new CollectionReplacementError(
+              "Couldn’t confirm the change. Reload your collection before trying again.",
+            );
+          }
+          setAccountSnapshot(remote.version, remote.quantities);
+          if (!conflict && equalQuantities(quantities, remote.quantities)) return;
+          throw new CollectionReplacementError(
+            conflict
+              ? "Your collection changed on another device. Review the latest collection before trying again."
+              : "The change wasn’t confirmed. Review your collection before trying again.",
+          );
+        }
+      } finally {
+        if (isCurrentAccount(accountId, generation)) set({ replacing: false });
+      }
+    });
   },
 }));

@@ -21,23 +21,43 @@ import type { DeckCard } from "@/protocol/deck";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { PendingCollectionSyncError, useCollectionStore } from "@/stores/useCollectionStore";
 import { useDeckStore } from "@/stores/useDeckStore";
+import { useSignInDialog } from "@/stores/useSignInDialogStore";
 import type { ScryfallCard } from "@/types/scryfall";
 import { CollectionScannerCamera } from "./CollectionScannerCamera";
 import type { ScannerEntry } from "./CollectionScannerCard";
 import { CollectionScannerPanel } from "./CollectionScannerPanel";
 import { CollectionScannerReview } from "./CollectionScannerReview";
 import { CollectionScannerSettings } from "./CollectionScannerSettings";
+import { CollectionSyncNotice } from "./CollectionSyncNotice";
 import { CardPresentation } from "./collectionScannerEvidence";
 import { resolveScan } from "./collectionScannerResolve";
 import { useCollectionScannerCapture } from "./useCollectionScannerCapture";
 
 export default function CollectionScanner({ accountId }: { accountId: string }) {
   const navigate = useNavigate();
-  const loadingCollection = useCollectionStore((state) => state.loading);
-  const collectionLoaded = useCollectionStore(
-    (state) => state.accountLoaded && state.accountId === accountId,
+  const sessionExpired = useAuthStore((state) => state.expiredAccountId === accountId);
+  const loadingCollection = useCollectionStore(
+    (state) => state.loading || state.accountId !== accountId,
   );
-  const collectionReady = collectionLoaded && !loadingCollection;
+  const collectionIssue = useCollectionStore((state) =>
+    state.accountId !== accountId
+      ? null
+      : state.loadError
+        ? "load"
+        : state.syncError === "unconfirmed"
+          ? "unconfirmed"
+          : state.syncError === "storage" && !state.pendingSync
+            ? "storage"
+            : null,
+  );
+  const collectionLoaded = useCollectionStore(
+    (state) => state.accountLoaded && state.accountId === accountId && !state.replacing,
+  );
+  const collectionReady =
+    !sessionExpired && collectionLoaded && !loadingCollection && !collectionIssue;
+  const showSignIn = useSignInDialog((state) => state.show);
+  const signingIn = useSignInDialog((state) => state.open);
+  const draftKey = `manabrew-collection-scan:${accountId}`;
   const web = getPlatformType() === "web";
   const cameraAllowed =
     (web || isFeatureEnabled("collectionScannerNativeCamera")) &&
@@ -45,8 +65,15 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   const continuousAllowed = web && isFeatureEnabled("collectionScannerContinuous");
   const desktop = useIsDesktop();
   const [continuous, setContinuous] = useState(continuousAllowed);
-  const [entries, setEntries] = useState<ScannerEntry[]>([]);
-  const [reviewing, setReviewing] = useState(false);
+  const [restoredEntries] = useState<ScannerEntry[]>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(draftKey) ?? "[]") as ScannerEntry[];
+    } catch {
+      return [];
+    }
+  });
+  const [entries, setEntries] = useState(restoredEntries);
+  const [reviewing, setReviewing] = useState(restoredEntries.length > 0);
   const [panelPreference, setPanelPreference] = useState<boolean | null>(null);
   const panelOpen = panelPreference ?? desktop;
   const [selected, setSelected] = useState<number | "manual" | null>(null);
@@ -58,21 +85,25 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   const [presentation] = useState(() => new CardPresentation());
   const panelTrigger = useRef<HTMLButtonElement>(null);
   const stageTitle = useRef<HTMLHeadingElement>(null);
-  const nextId = useRef(0);
+  const nextId = useRef(restoredEntries.reduce((max, entry) => Math.max(max, entry.id), 0));
   const outputInFlight = useRef(false);
   const committed = useRef(false);
+  const draftSavedForSignIn = useRef(false);
   const accountIsCurrent = () => useAuthStore.getState().account?.id === accountId;
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       entries.length > 0 &&
       !committed.current &&
-      accountIsCurrent() &&
+      !(draftSavedForSignIn.current && signingIn) &&
+      (accountIsCurrent() || useAuthStore.getState().expiredAccountId === accountId) &&
       (currentLocation.pathname !== nextLocation.pathname ||
         currentLocation.search !== nextLocation.search),
   );
   const leaving = blocker.state === "blocked";
   useBeforeUnload((event) => {
-    if (entries.length && !committed.current) event.preventDefault();
+    if (entries.length && !committed.current && !(draftSavedForSignIn.current && signingIn)) {
+      event.preventDefault();
+    }
   });
 
   const drawerOpen = panelOpen && !desktop && !reviewing && !leaving && !setPickerOpen;
@@ -89,7 +120,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
 
   const capture = useCollectionScannerCapture({
     continuous: continuousAllowed && continuous,
-    paused: reviewing || captureOverlayOpen || leaving,
+    paused: reviewing || captureOverlayOpen || leaving || sessionExpired,
     set: setLock,
     onInterrupt: () => presentation.interrupt(),
     onFrame: async (frame, mode, ocr, current, fromPhoto) => {
@@ -114,6 +145,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     },
   });
   const captureDisabled =
+    sessionExpired ||
     capture.takingPhoto ||
     capture.progress !== null ||
     capture.camera === "starting" ||
@@ -121,8 +153,8 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     leaving;
   const stopCapture = capture.stop;
   useEffect(() => {
-    if (leaving) stopCapture();
-  }, [leaving, stopCapture]);
+    if (leaving || sessionExpired) stopCapture();
+  }, [leaving, sessionExpired, stopCapture]);
 
   function addPrinting(card: ScryfallCard, target: ScannerEntry | "manual" | null) {
     const existing = target && target !== "manual" ? target : null;
@@ -158,6 +190,31 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     setError("");
   }
 
+  function recoverCollection() {
+    if (!sessionExpired) {
+      void useCollectionStore.getState().initialize(accountId);
+      return;
+    }
+    try {
+      if (entries.length > 0) sessionStorage.setItem(draftKey, JSON.stringify(entries));
+      draftSavedForSignIn.current = true;
+    } catch {
+      setError(
+        "Couldn’t keep this batch through sign-in. Keep this review open or create a deck draft.",
+      );
+      return;
+    }
+    showSignIn();
+  }
+
+  function clearSavedDraft() {
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      return;
+    }
+  }
+
   async function addToCollection() {
     if (!canOutput || !collectionReady || outputInFlight.current || !accountIsCurrent()) return;
     outputInFlight.current = true;
@@ -182,15 +239,16 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   }
 
   function finishCollectionSave(pendingSync: boolean) {
-    if (!accountIsCurrent()) return;
+    const { expiredAccountId } = useAuthStore.getState();
+    if (!accountIsCurrent() && expiredAccountId !== accountId) return;
     committed.current = true;
-    if (pendingSync) toast.warning("Cards are saved on this device. Retry sync in My Collection.");
-    else toast.success("Scanned cards added to My Collection.");
+    clearSavedDraft();
+    if (!pendingSync) toast.success("Scanned cards added to My Collection.");
     navigate(ROUTES.MY_COLLECTION, { replace: true });
   }
 
   function createDeck() {
-    if (!canOutput || outputInFlight.current || !accountIsCurrent()) return;
+    if (!canOutput || outputInFlight.current || (!accountIsCurrent() && !sessionExpired)) return;
     outputInFlight.current = true;
     try {
       const cards: DeckCard[] = [];
@@ -208,6 +266,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
         sideboard: [],
       });
       committed.current = true;
+      clearSavedDraft();
       navigate(`${ROUTES.DECK_EDITOR}?deck=${encodeURIComponent(id)}`, { replace: true });
     } catch {
       setError("Couldn't create the deck draft. Your review is still here.");
@@ -281,6 +340,14 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
             )}
           </div>
         </div>
+        {sessionExpired && !reviewing && (
+          <CollectionSyncNotice
+            title="Sign in again to keep scanning"
+            description={error || "Sign in to the same account to continue."}
+            action={{ label: "Sign in again", run: recoverCollection }}
+            className="mb-4"
+          />
+        )}
         {!reviewing && (
           <p role="status" className="sr-only">
             {copies} scanned
@@ -294,7 +361,9 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
             canSave={canOutput}
             collectionReady={collectionReady}
             loadingCollection={loadingCollection}
-            onLoadCollection={() => void useCollectionStore.getState().initialize(accountId)}
+            sessionExpired={sessionExpired}
+            collectionIssue={collectionIssue}
+            onRecoverCollection={recoverCollection}
             error={error}
             onResume={() => {
               setError("");
@@ -370,7 +439,14 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
             <Button variant="outline" onClick={() => blocker.reset?.()}>
               Stay
             </Button>
-            <Button variant="destructive" disabled={saving} onClick={() => blocker.proceed?.()}>
+            <Button
+              variant="destructive"
+              disabled={saving}
+              onClick={() => {
+                clearSavedDraft();
+                blocker.proceed?.();
+              }}
+            >
               Discard session
             </Button>
           </DialogFooter>

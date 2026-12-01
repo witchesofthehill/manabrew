@@ -12,6 +12,7 @@ interface CollectionCardProps {
   foil?: boolean;
   quantity: number;
   view: "text" | "grid";
+  readOnly?: boolean;
   onQuantityChange: (quantity: number) => void;
   onHover: (card: DeckCard, event: MouseEvent) => void;
   onLeave: () => void;
@@ -23,6 +24,7 @@ export function CollectionCard({
   foil,
   quantity,
   view,
+  readOnly,
   onQuantityChange,
   onHover,
   onLeave,
@@ -40,6 +42,7 @@ export function CollectionCard({
       className="w-20 shrink-0 text-right font-mono"
       value={quantity}
       aria-label={`Owned copies of ${displayName}`}
+      readOnly={readOnly}
       onChange={(event) => onQuantityChange(Number(event.target.value))}
     />
   );

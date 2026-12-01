@@ -36,7 +36,7 @@ async function mintAccessToken(refreshToken: string): Promise<string | null> {
       err.status === 400 &&
       useAuthStore.getState().refreshToken === refreshToken
     ) {
-      await useAuthStore.getState().signOut();
+      useAuthStore.getState().expireSession();
     }
     return null;
   }
@@ -63,10 +63,12 @@ interface AuthState {
   account: AuthAccount | null;
   identities: AuthIdentity[];
   status: AuthStatus;
+  expiredAccountId: string | null;
   signIn: (session: AuthSessionResponse) => void;
   setAccount: (account: AuthAccount) => void;
   hydrate: () => Promise<void>;
   refresh: () => Promise<void>;
+  expireSession: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -78,6 +80,7 @@ export const useAuthStore = create<AuthState>()(
         account: null,
         identities: [],
         status: "unknown",
+        expiredAccountId: null,
         signIn: (session) => {
           refreshRequestId += 1;
           dropAccessToken();
@@ -87,6 +90,7 @@ export const useAuthStore = create<AuthState>()(
             account: session.account,
             identities: [],
             status: "signedIn",
+            expiredAccountId: null,
           });
           void get().refresh();
         },
@@ -119,16 +123,32 @@ export const useAuthStore = create<AuthState>()(
               err instanceof AuthRequestError &&
               err.status === 401
             ) {
-              dropAccessToken();
-              set({ refreshToken: null, account: null, identities: [], status: "signedOut" });
+              get().expireSession();
             }
           }
+        },
+        expireSession: () => {
+          refreshRequestId += 1;
+          dropAccessToken();
+          set({
+            expiredAccountId: get().account?.id ?? null,
+            refreshToken: null,
+            account: null,
+            identities: [],
+            status: "signedOut",
+          });
         },
         signOut: async () => {
           const refreshToken = get().refreshToken;
           refreshRequestId += 1;
           dropAccessToken();
-          set({ refreshToken: null, account: null, identities: [], status: "signedOut" });
+          set({
+            refreshToken: null,
+            account: null,
+            identities: [],
+            status: "signedOut",
+            expiredAccountId: null,
+          });
           if (refreshToken) {
             await signOutSession(refreshToken).catch(() => {});
           }

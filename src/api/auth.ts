@@ -90,10 +90,10 @@ export function requestAccessToken(
   refreshToken: string,
   resource?: string,
 ): Promise<AccessTokenResponse> {
-  return authJson<AccessTokenResponse>(
-    "/api/auth/token",
-    jsonInit("POST", { grant_type: "refresh_token", refresh_token: refreshToken, resource }),
-  );
+  return authJson<AccessTokenResponse>("/api/auth/token", {
+    ...jsonInit("POST", { grant_type: "refresh_token", refresh_token: refreshToken, resource }),
+    signal: AbortSignal.timeout(15_000),
+  });
 }
 
 export function requestGuestToken(name: string, guestId: string): Promise<AccessTokenResponse> {

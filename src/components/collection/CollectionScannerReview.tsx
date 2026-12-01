@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { CollectionSyncNotice } from "./CollectionSyncNotice";
 
 export function CollectionScannerReview({
   children,
@@ -9,7 +10,9 @@ export function CollectionScannerReview({
   canSave,
   collectionReady,
   loadingCollection,
-  onLoadCollection,
+  sessionExpired,
+  collectionIssue,
+  onRecoverCollection,
   error,
   onResume,
   onCreateDeck,
@@ -22,7 +25,9 @@ export function CollectionScannerReview({
   canSave: boolean;
   collectionReady: boolean;
   loadingCollection: boolean;
-  onLoadCollection: () => void;
+  sessionExpired: boolean;
+  collectionIssue: "load" | "storage" | "unconfirmed" | null;
+  onRecoverCollection: () => void;
   error: string;
   onResume: () => void;
   onCreateDeck: () => void;
@@ -37,25 +42,38 @@ export function CollectionScannerReview({
         </p>
       )}
       {children}
-      {error && (
-        <p role="alert" className="text-ui-body text-destructive">
-          {error}
-        </p>
-      )}
-      {!collectionReady && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p role="status" className="text-ui-meta text-muted-foreground">
-            {loadingCollection ? "Loading your collection…" : "Load your collection to add scans."}
-          </p>
-          {!loadingCollection && (
-            <Button variant="outline" size="sm" onClick={onLoadCollection}>
-              Retry collection sync
-            </Button>
-          )}
-        </div>
-      )}
+      <CollectionSyncNotice
+        title={
+          sessionExpired
+            ? "Sign in again to add this batch"
+            : collectionIssue === "load"
+              ? "Couldn’t load your collection"
+              : collectionIssue === "storage"
+                ? "Couldn’t prepare your device collection"
+                : collectionIssue === "unconfirmed"
+                  ? "Review sync in My Collection before adding this batch"
+                  : !collectionReady
+                    ? "Loading your collection…"
+                    : error || undefined
+        }
+        description={
+          error && !collectionReady
+            ? error
+            : sessionExpired
+              ? "Your scanned cards are still here. Sign in to the same account to continue."
+              : collectionIssue
+                ? "Your review is still here. You can still create a deck draft."
+                : undefined
+        }
+        action={
+          sessionExpired || collectionIssue === "load" || collectionIssue === "storage"
+            ? { label: sessionExpired ? "Sign in again" : "Try again", run: onRecoverCollection }
+            : undefined
+        }
+        busy={!sessionExpired && loadingCollection}
+      />
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" disabled={saving} onClick={onResume}>
+        <Button variant="ghost" disabled={saving || sessionExpired} onClick={onResume}>
           Scan more
         </Button>
         <Button variant="outline" disabled={!canSave} onClick={onCreateDeck}>

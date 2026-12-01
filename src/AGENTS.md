@@ -72,4 +72,4 @@ Deep subsystem docs split out of this file:
 
 ## Collection scanner
 
-The collection scanner and continuous mode are on in Vite browser development. Stage the private recognition pack before scanning; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development) for assets and deployed-build gates.
+The collection scanner is on in Vite browser development. Stage the recognition pack before opening My Collection; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development) for assets and deployed-build gates.

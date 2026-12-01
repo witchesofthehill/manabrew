@@ -14,11 +14,12 @@ export interface ScannerOcrAssets {
 }
 
 export type ScannerRequest =
-  | { type: "init"; manifestUrl: string }
+  | { type: "init" | "prefetch"; manifestUrl: string }
   | { type: "frame"; id: number; bitmap: ImageBitmap; set: string; mode: "still" | "live" };
 
 export type ScannerResponse =
   | { type: "progress"; loaded: number; total: number }
+  | { type: "prefetched" }
   | { type: "ready"; ocr: ScannerOcrAssets; savedForOffline: boolean }
   | {
       type: "result";

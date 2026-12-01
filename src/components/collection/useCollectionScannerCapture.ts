@@ -88,9 +88,23 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
     };
   }, [release, stop]);
 
+  const attachVideo = useCallback(
+    (element: HTMLVideoElement | null) => {
+      video.current = element;
+      const active = resources.current;
+      if (!element || !active.stream) return;
+      element.srcObject = active.stream;
+      void element.play().catch((cause) => {
+        if (resources.current !== active) return;
+        stop();
+        setError(cameraError(cause));
+      });
+    },
+    [stop],
+  );
+
   async function startCamera() {
-    const element = video.current;
-    if (!element || !navigator.mediaDevices?.getUserMedia || camera !== "off") return;
+    if (!navigator.mediaDevices?.getUserMedia || camera !== "off") return;
     const active = resources.current;
     if (active.starting) return;
     active.starting = true;
@@ -121,9 +135,7 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
           { once: true },
         );
       }
-      element.srcObject = stream;
-      await element.play();
-      if (resources.current === active) setCamera("live");
+      setCamera("live");
     } catch (cause) {
       if (resources.current !== active) return;
       stop();
@@ -186,7 +198,18 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
             original.close();
           }
         } else if (element?.videoWidth && element.readyState >= 2) {
-          bitmap = await createImageBitmap(element);
+          const { videoWidth, videoHeight, clientWidth, clientHeight } = element;
+          if (!clientWidth || !clientHeight) return;
+          const aspect = clientWidth / clientHeight;
+          const width = Math.min(videoWidth, Math.round(videoHeight * aspect));
+          const height = Math.min(videoHeight, Math.round(videoWidth / aspect));
+          bitmap = await createImageBitmap(
+            element,
+            Math.floor((videoWidth - width) / 2),
+            Math.floor((videoHeight - height) / 2),
+            width,
+            height,
+          );
         }
         if (!bitmap || !current()) return;
         stage = "load";
@@ -240,5 +263,5 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
     return () => window.clearInterval(timer);
   }, [camera, continuous, paused, take]);
 
-  return { video, camera, progress, takingPhoto, error, startCamera, stop, take };
+  return { video: attachVideo, camera, progress, takingPhoto, error, startCamera, stop, take };
 }

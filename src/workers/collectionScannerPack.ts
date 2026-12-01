@@ -256,22 +256,16 @@ async function ocrPaths(assets: Record<string, Blob>, baseUrl: URL): Promise<Sca
   };
 }
 
-export async function loadScannerPack(
+async function readScannerPack(
   manifestUrl: string,
   onProgress: (loaded: number, total: number) => void,
-): Promise<{
-  detector: ArrayBuffer;
-  embedder: ArrayBuffer;
-  embeddings: Uint16Array;
-  records: ScannerRecord[];
-  wasmPaths: { mjs: string; wasm: string };
-  ocr: ScannerOcrAssets;
-  savedForOffline: boolean;
-}> {
+  prefetch = false,
+) {
   const url = new URL(manifestUrl, self.location.href);
   if (url.origin !== self.location.origin || !["https:", "http:"].includes(url.protocol))
     throw new Error("Scanner assets must use the app origin");
   const database = await openCache().catch(() => undefined);
+  if (prefetch && !database) return null;
   try {
     const active = database
       ? ((await requestResult(
@@ -303,6 +297,7 @@ export async function loadScannerPack(
       snapshot = (await requestResult(
         database.transaction("snapshots").objectStore("snapshots").get(snapshotKey),
       )) as Snapshot | undefined;
+    if (prefetch && snapshot && active === snapshotKey) return null;
     const total = Object.values(manifest.assets).reduce((sum, asset) => sum + asset.size, 0);
     if (total > 300 * 1024 * 1024) throw new Error("Scanner pack exceeds its maximum size");
     let loaded = 0;
@@ -328,10 +323,6 @@ export async function loadScannerPack(
         onProgress(loaded, total);
       }
     }
-    const embeddings = await decodeEmbeddings(assets.embeddings, manifest.rows * 128 * 2);
-    const records = await decodeRecords(assets.records, manifest.rows);
-    const detector = await assets.detector.arrayBuffer();
-    const embedder = await assets.embedder.arrayBuffer();
     let savedForOffline = cached && active === snapshotKey;
     if (database && (!cached || active !== snapshotKey)) {
       const transaction = database.transaction(["snapshots", "active"], "readwrite");
@@ -361,19 +352,39 @@ export async function loadScannerPack(
         await pruned.catch(() => undefined);
       }
     }
-    return {
-      detector,
-      embedder,
-      embeddings,
-      records,
-      wasmPaths: {
-        mjs: objectUrl(assets.ortMjs, "text/javascript"),
-        wasm: objectUrl(assets.ortWasm, "application/wasm"),
-      },
-      ocr: await ocrPaths(assets, baseUrl),
-      savedForOffline,
-    };
+    return { assets, manifest, baseUrl, savedForOffline };
   } finally {
     database?.close();
   }
+}
+
+export async function prefetchScannerPack(
+  manifestUrl: string,
+  onProgress: (loaded: number, total: number) => void,
+) {
+  await readScannerPack(manifestUrl, onProgress, true);
+}
+
+export async function loadScannerPack(
+  manifestUrl: string,
+  onProgress: (loaded: number, total: number) => void,
+) {
+  const { assets, manifest, baseUrl, savedForOffline } = (await readScannerPack(
+    manifestUrl,
+    onProgress,
+  ))!;
+  const embeddings = await decodeEmbeddings(assets.embeddings, manifest.rows * 128 * 2);
+  const records = await decodeRecords(assets.records, manifest.rows);
+  return {
+    detector: await assets.detector.arrayBuffer(),
+    embedder: await assets.embedder.arrayBuffer(),
+    embeddings,
+    records,
+    wasmPaths: {
+      mjs: objectUrl(assets.ortMjs, "text/javascript"),
+      wasm: objectUrl(assets.ortWasm, "application/wasm"),
+    },
+    ocr: await ocrPaths(assets, baseUrl),
+    savedForOffline,
+  };
 }

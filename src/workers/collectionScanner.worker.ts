@@ -1,7 +1,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import type { ScannerRequest, ScannerResponse } from "@/lib/collectionScanner.types";
 import { clearVisualMatch } from "@/lib/collectionScanner.types";
-import { loadScannerPack } from "@/workers/collectionScannerPack";
+import { loadScannerPack, prefetchScannerPack } from "@/workers/collectionScannerPack";
 import type { ScannerCorners } from "@/workers/collectionScannerVision";
 import {
   fillScannerInput,
@@ -204,10 +204,16 @@ async function handle(request: ScannerRequest): Promise<void> {
 }
 
 async function processRequest(request: ScannerRequest): Promise<void> {
-  if (request.type === "init") {
-    const pack = await loadScannerPack(request.manifestUrl, (loaded, total) => {
+  if (request.type !== "frame") {
+    const progress = (loaded: number, total: number) => {
       realm.postMessage({ type: "progress", loaded, total });
-    });
+    };
+    if (request.type === "prefetch") {
+      await prefetchScannerPack(request.manifestUrl, progress);
+      realm.postMessage({ type: "prefetched" });
+      return;
+    }
+    const pack = await loadScannerPack(request.manifestUrl, progress);
     ort.env.wasm.wasmPaths = pack.wasmPaths;
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;

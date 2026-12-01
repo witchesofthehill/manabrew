@@ -23,7 +23,6 @@ export const featureFlags = {
   forgeWasm: false,
   cardFoil: true,
   collectionScanner: false,
-  collectionScannerContinuous: false,
   collectionScannerNativeCamera: false,
 } as const;
 
@@ -41,8 +40,7 @@ export function isFeatureEnabled(flag: FeatureFlag): boolean {
     (flag === "accounts" ||
       flag === "deckHub" ||
       flag === "forgeWasm" ||
-      flag === "collectionScanner" ||
-      flag === "collectionScannerContinuous")
+      flag === "collectionScanner")
   ) {
     return true;
   }

@@ -75,9 +75,6 @@ json_string() {
 	esac
 	if [ -r /srv/manabrew/collection-scanner/manifest.json ]; then
 		flags="${flags} collectionScanner: true,"
-		case "$(printf '%s' "${COLLECTION_SCANNER_CONTINUOUS:-}" | tr '[:upper:]' '[:lower:]')" in
-		1 | true | yes | on) flags="${flags} collectionScannerContinuous: true," ;;
-		esac
 	else
 		echo "[entrypoint] No scanner pack is staged; leaving Scan cards hidden." >&2
 	fi

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Download,
@@ -63,13 +63,21 @@ export default function MyCollection() {
   const expiredAccountId = useAuthStore((state) => state.expiredAccountId);
   const accountId = signedInAccountId ?? expiredAccountId;
   const [searchParams] = useSearchParams();
+  const scannerEnabled = !!accountId && isFeatureEnabled("collectionScanner");
+  useEffect(() => {
+    if (!scannerEnabled || authStatus !== "signedIn") return;
+    const controller = new AbortController();
+    void import("@/components/collection/collectionScannerClient")
+      .then(({ CollectionScannerClient }) => CollectionScannerClient.prefetch(controller.signal))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [scannerEnabled, authStatus]);
   if (authStatus === "unknown") return null;
   if (authStatus !== "signedIn" && !expiredAccountId) {
     return <Navigate to={ROUTES.SETTINGS} replace />;
   }
   if (!accountId) return null;
 
-  const scannerEnabled = isFeatureEnabled("collectionScanner") && accountId;
   const showScanner = scannerEnabled && searchParams.get("tab") === "scan";
   const inventoryParams = new URLSearchParams(searchParams);
   inventoryParams.delete("tab");

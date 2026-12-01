@@ -62,9 +62,8 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   const cameraAllowed =
     (web || isFeatureEnabled("collectionScannerNativeCamera")) &&
     !!navigator.mediaDevices?.getUserMedia;
-  const continuousAllowed = web && isFeatureEnabled("collectionScannerContinuous");
+  const continuous = web;
   const desktop = useIsDesktop();
-  const [continuous, setContinuous] = useState(continuousAllowed);
   const [restoredEntries] = useState<ScannerEntry[]>(() => {
     try {
       return JSON.parse(sessionStorage.getItem(draftKey) ?? "[]") as ScannerEntry[];
@@ -75,7 +74,8 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   const [entries, setEntries] = useState(restoredEntries);
   const [reviewing, setReviewing] = useState(restoredEntries.length > 0);
   const [panelPreference, setPanelPreference] = useState<boolean | null>(null);
-  const panelOpen = panelPreference ?? desktop;
+  const dockPanel = desktop && reviewing;
+  const panelOpen = panelPreference ?? dockPanel;
   const [selected, setSelected] = useState<number | "manual" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -106,7 +106,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     }
   });
 
-  const drawerOpen = panelOpen && !desktop && !reviewing && !leaving && !setPickerOpen;
+  const drawerOpen = panelOpen && !reviewing && !leaving && !setPickerOpen;
   const captureOverlayOpen = drawerOpen || setPickerOpen;
   useEffect(() => {
     if (captureOverlayOpen) presentation.interrupt();
@@ -115,11 +115,11 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   function closePanel() {
     setPanelPreference(false);
     setSelected(null);
-    if (desktop) panelTrigger.current?.focus();
+    if (dockPanel) panelTrigger.current?.focus();
   }
 
   const capture = useCollectionScannerCapture({
-    continuous: continuousAllowed && continuous,
+    continuous,
     paused: reviewing || captureOverlayOpen || leaving || sessionExpired,
     set: setLock,
     onInterrupt: () => presentation.interrupt(),
@@ -145,12 +145,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     },
   });
   const captureDisabled =
-    sessionExpired ||
-    capture.takingPhoto ||
-    capture.progress !== null ||
-    capture.camera === "starting" ||
-    drawerOpen ||
-    leaving;
+    sessionExpired || capture.takingPhoto || capture.camera === "starting" || drawerOpen || leaving;
   const stopCapture = capture.stop;
   useEffect(() => {
     if (leaving || sessionExpired) stopCapture();
@@ -180,7 +175,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     stopCapture();
     setSelected(null);
     setPanelPreference(null);
-    stageTitle.current?.focus();
+    requestAnimationFrame(() => stageTitle.current?.focus());
     setReviewing(true);
   }
 
@@ -276,8 +271,8 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
 
   const panel = (
     <CollectionScannerPanel
-      mode={desktop ? "dock" : reviewing ? "inline" : "drawer"}
-      open={desktop ? panelOpen : reviewing || drawerOpen}
+      mode={dockPanel ? "dock" : reviewing ? "inline" : "drawer"}
+      open={reviewing ? panelOpen || !desktop : drawerOpen}
       entries={entries}
       copies={copies}
       entry={entry}
@@ -301,6 +296,27 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
       }}
     />
   );
+  const scansButton = (
+    <Button
+      ref={panelTrigger}
+      variant="outline"
+      size={dockPanel && panelOpen ? "icon" : "default"}
+      aria-label={dockPanel && panelOpen ? "Hide scanned cards" : undefined}
+      title={dockPanel && panelOpen ? "Hide scanned cards" : undefined}
+      aria-expanded={dockPanel ? panelOpen : drawerOpen}
+      aria-haspopup={dockPanel ? undefined : "dialog"}
+      onClick={() => (panelOpen ? closePanel() : setPanelPreference(true))}
+    >
+      {dockPanel && panelOpen ? (
+        <PanelRightClose aria-hidden="true" />
+      ) : (
+        <>
+          <PanelRightOpen aria-hidden="true" /> Scanned cards
+          <span className="text-ui-meta text-muted-foreground tabular-nums">{copies}</span>
+        </>
+      )}
+    </Button>
+  );
 
   return (
     <section aria-label="Card scanner" className="@container flex min-h-0 min-w-0 flex-1">
@@ -309,36 +325,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
           <h1 ref={stageTitle} tabIndex={-1} className="text-xl font-semibold">
             {reviewing ? "Review scans" : "Capture cards"}
           </h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {(desktop || !reviewing) && (
-              <Button
-                ref={panelTrigger}
-                variant="outline"
-                size={desktop && panelOpen ? "icon" : "default"}
-                aria-label={desktop && panelOpen ? "Hide scanned cards" : undefined}
-                title={desktop && panelOpen ? "Hide scanned cards" : undefined}
-                aria-expanded={desktop ? panelOpen : drawerOpen}
-                aria-haspopup={desktop ? undefined : "dialog"}
-                onClick={() => (panelOpen ? closePanel() : setPanelPreference(true))}
-              >
-                {desktop && panelOpen ? (
-                  <PanelRightClose aria-hidden="true" />
-                ) : (
-                  <>
-                    <PanelRightOpen aria-hidden="true" /> Scanned cards
-                    <span className="text-ui-meta text-muted-foreground tabular-nums">
-                      {copies}
-                    </span>
-                  </>
-                )}
-              </Button>
-            )}
-            {!reviewing && copies > 0 && (
-              <Button variant="primary" disabled={capture.takingPhoto} onClick={finishScanning}>
-                Finish scanning
-              </Button>
-            )}
-          </div>
+          {dockPanel && scansButton}
         </div>
         {sessionExpired && !reviewing && (
           <CollectionSyncNotice
@@ -347,11 +334,6 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
             action={{ label: "Sign in again", run: recoverCollection }}
             className="mb-4"
           />
-        )}
-        {!reviewing && (
-          <p role="status" className="sr-only">
-            {copies} scanned
-          </p>
         )}
         {reviewing ? (
           <CollectionScannerReview
@@ -387,6 +369,35 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
               progress={capture.progress}
               busy={capture.takingPhoto}
               error={capture.error ?? scanNotice}
+              actions={
+                <>
+                  <p role="status" className="sr-only">
+                    {copies} scanned
+                  </p>
+                  {scansButton}
+                  {copies > 0 && (
+                    <Button
+                      variant="primary"
+                      disabled={capture.takingPhoto}
+                      onClick={finishScanning}
+                    >
+                      Finish scanning
+                    </Button>
+                  )}
+                </>
+              }
+              settings={
+                <CollectionScannerSettings
+                  setLock={setLock}
+                  pickerOpen={setPickerOpen}
+                  disabled={captureDisabled}
+                  onSetLock={(set) => {
+                    presentation.interrupt();
+                    setSetLock(set);
+                  }}
+                  onPickerOpen={setSetPickerOpen}
+                />
+              }
               onStart={() => {
                 setScanNotice(null);
                 void capture.startCamera();
@@ -400,26 +411,13 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
                 setScanNotice(null);
                 void capture.take("still", file);
               }}
-            />
-            <CollectionScannerSettings
-              continuous={continuousAllowed && cameraAllowed ? continuous : undefined}
-              setLock={setLock}
-              pickerOpen={setPickerOpen}
-              disabled={captureDisabled}
-              onSetLock={(set) => {
-                presentation.interrupt();
-                setSetLock(set);
-              }}
-              onContinuous={(enabled) => {
-                presentation.interrupt();
-                setContinuous(enabled);
-              }}
-              onPickerOpen={setSetPickerOpen}
-            />
+            >
+              {panel}
+            </CollectionScannerCamera>
           </div>
         )}
       </div>
-      {(desktop || !reviewing) && panel}
+      {dockPanel && panel}
       <Dialog
         open={leaving}
         onOpenChange={(open) => {

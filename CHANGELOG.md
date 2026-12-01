@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.100.0](https://github.com/witchesofthehill/manabrew/compare/v3.99.0...v3.100.0) (2026-12-01)
+
+### Features
+
+* **ui:** redesign the deck editor workbench ([#1307](https://github.com/witchesofthehill/manabrew/issues/1307)) ([5166c53](https://github.com/witchesofthehill/manabrew/commit/5166c53cbe3756527b81f38d0703654bd5007755))
+
 ## Unreleased
 
 ### Features

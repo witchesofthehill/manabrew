@@ -2549,7 +2549,8 @@ public final class ManaBrewInteractiveController extends PlayerController implem
         if (players.size() <= 1) {
             return players.get(0);
         }
-        return session.awaitFirstPlayerRoll(me(), players);
+        final Player chooser = isFirstGame ? session.awaitFirstPlayerRoll(me(), players) : player;
+        return chooser.isAI() ? chooser : session.awaitStartingPlayerChoice(chooser, players);
     }
 
     @Override

@@ -11,6 +11,7 @@
     "choose-damage-assignment-order": "ChooseDamageAssignmentOrderInput",
     "choose-from-selection": "ChooseFromSelectionInput",
     "choose-number": "ChooseNumberInput",
+    "choose-starting-player": "ChooseStartingPlayerInput",
     "dice-rolled": "DiceRolledInput",
     "directive": "DirectiveInput",
     "game-over": "GameOverInput",
@@ -425,6 +426,11 @@
       "ts": "interface ChooseNumberInput {\n  presentation: PromptPresentation;\n  min: number;\n  max: number;\n}",
       "rust": "#[serde(rename_all = \"camelCase\")]\npub struct ChooseNumberInput {\n    pub presentation: PromptPresentation,\n    pub min: i32,\n    pub max: i32,\n}",
       "refs": ["PromptPresentation"]
+    },
+    "ChooseStartingPlayerInput": {
+      "ts": "interface ChooseStartingPlayerInput {\n  playerIds: Array<string>;\n}",
+      "rust": "#[serde(rename_all = \"camelCase\")]\npub struct ChooseStartingPlayerInput {\n    pub player_ids: Vec<String>,\n}",
+      "refs": []
     },
     "ClassLevelDto": {
       "ts": "interface ClassLevelDto {\n  level: number;\n  oracle: string;\n  cost?: string;\n}",

@@ -398,6 +398,10 @@ public final class JournalRewindTest {
         final JsonObject output = new JsonObject();
         switch (type) {
             case "diceRolled" -> output.addProperty("type", "diceRolledAcknowledged");
+            case "chooseStartingPlayer" -> {
+                output.addProperty("type", "chooseStartingPlayerDecision");
+                output.add("playerId", prompt.get("decidingPlayerId"));
+            }
             case "revealCards" -> output.addProperty("type", "revealCardsAcknowledged");
             case "mulligan" -> {
                 output.addProperty("type", "mulliganDecision");

@@ -1,13 +1,23 @@
 import { DeckBuilder } from "@/components/editor/DeckBuilder";
+import { CardPreviewRail } from "@/components/game/CardPreviewRail";
+import { PreviewCardInfo } from "@/components/editor/PreviewCardInfo";
+import { ComboPreview } from "@/components/editor/CombosPanel";
 import {
   useDeckUnsavedChanges,
   revertDeckToLastSaved,
 } from "@/components/editor/deckBuilder.unsavedChanges";
 import { CardSearch } from "@/components/editor/CardSearch";
+import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { useTopBarOverride } from "@/components/layout/TopBarOverride";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import {
+  DECK_EDITOR_PREVIEW_QUERY,
+  REDUCED_MOTION_QUERY,
+  TOUCH_MOVE_SLOP_PX,
+} from "@/lib/responsive";
 import {
   DndContext,
   DragOverlay,
@@ -18,13 +28,15 @@ import {
   useDroppable,
   pointerWithin,
 } from "@dnd-kit/core";
-import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
+import type { CollisionDetection, DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { isFeatureEnabled } from "@/featureFlags";
 import { DROP_ZONE, DEFAULT_DECK_NAME, ROUTES } from "@/lib/constants";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DeckCard, DeckFormat } from "@/protocol/deck";
 import type { Deck as DeckType } from "@/protocol/deck";
+import type { SpellbookCombo } from "@/api/commanderSpellbook";
+import { registerEscapeHandler } from "@/lib/escapeKey";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
 import { useBlocker, useLocation, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -44,7 +56,7 @@ import { PublishDeckDialog } from "@/components/deck/PublishDeckDialog";
 import { cn } from "@/lib/utils";
 import { Bookmark, HelpCircle, Layers, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { ImportDeckTextDialog } from "@/components/editor/ImportDeckTextDialog";
+import { DeckTextWorkspace } from "@/components/editor/DeckTextWorkspace";
 import { NewDeckChoiceDialog } from "@/components/editor/NewDeckChoiceDialog";
 import type { ParsedDeckEntry } from "@/lib/deckImport";
 import { useDeckTextImport } from "@/components/editor/useDeckTextImport";
@@ -72,6 +84,41 @@ const DRAG_TRAY_SIDE = "drag-tray-side";
 const DRAG_TRAY_MAYBE = "drag-tray-maybe";
 const DRAG_TRAY_TAG_PREFIX = "drag-tray-tag:";
 const DRAG_TRAY_NEW_TAG = "drag-tray-new-tag";
+const TOUCH_DRAG_HOLD_MS = 250;
+
+class DeckTouchSensor extends TouchSensor {
+  constructor(props: ConstructorParameters<typeof TouchSensor>[0]) {
+    const card = props.activeNode.node.current;
+    if (card?.getAttribute("aria-haspopup") !== "menu") {
+      super(props);
+      return;
+    }
+    const readyAt = performance.now() + TOUCH_DRAG_HOLD_MS;
+    super({
+      ...props,
+      options: {
+        ...props.options,
+        activationConstraint: {
+          distance: TOUCH_MOVE_SLOP_PX,
+          get tolerance() {
+            return performance.now() < readyAt || card.dataset.state === "open"
+              ? TOUCH_MOVE_SLOP_PX
+              : undefined;
+          },
+        },
+      },
+    });
+  }
+}
+
+const COMBO_PREVIEW_OPEN_DELAY_MS = 60;
+const COMBO_PREVIEW_CLOSE_DELAY_MS = 100;
+
+const detectDeckCollision: CollisionDetection = (args) => {
+  const collisions = pointerWithin(args);
+  const command = collisions.find(({ id }) => id === DROP_ZONE.COMMAND);
+  return command ? [command] : collisions;
+};
 function DragTrayTarget({
   id,
   label,
@@ -171,12 +218,61 @@ export default function DeckEditor() {
   const presetEnginesBySavedId = new Map(
     presetDecks.map((deck) => [presetDeckParamId(deck), deck.engines]),
   );
+  const [textEdit, setTextEdit] = useState<{
+    session: string;
+    initialText: string;
+    dirty: boolean;
+    previewCollapsed?: boolean;
+  } | null>(null);
+  const activeTextEdit = !isReadOnly && textEdit?.session === editorSessionId ? textEdit : null;
+  const textDraftDirty = activeTextEdit?.dirty ?? false;
+  const [comboPreview, setComboPreview] = useState<{
+    session: string;
+    combo: SpellbookCombo;
+    suggested: boolean;
+    trigger: HTMLButtonElement;
+    fromHover: boolean;
+  } | null>(null);
+  const comboHover = useRef<{ trigger: HTMLButtonElement | null; timer: number } | null>(null);
+  const cancelComboHover = useCallback(() => {
+    window.clearTimeout(comboHover.current?.timer);
+    comboHover.current = null;
+  }, []);
+  const activeComboPreview =
+    !activeTextEdit && comboPreview?.session === editorSessionId ? comboPreview : null;
+  const comboOpen = activeComboPreview !== null;
+  const comboPreviewColumns = comboOpen ? 3 : 0;
+  const { subscribe: subscribePreview, getSnapshot: getPreviewSnapshot } = previewController;
+  useLayoutEffect(() => {
+    if (!comboOpen) return;
+    const showCard = () => {
+      if (getPreviewSnapshot().phase === "open") {
+        cancelComboHover();
+        setComboPreview(null);
+      }
+    };
+    showCard();
+    return subscribePreview(showCard);
+  }, [cancelComboHover, comboOpen, getPreviewSnapshot, subscribePreview]);
+  const onTextDirtyChange = useCallback((dirty: boolean) => {
+    setTextEdit((previous) =>
+      previous && previous.dirty !== dirty ? { ...previous, dirty } : previous,
+    );
+  }, []);
   const [draggedCards, setDraggedCards] = useState<DeckCard[]>([]);
   const [newTagDropOpen, setNewTagDropOpen] = useState(false);
   const [newTagName, setNewTagName] = useState("");
   const [pendingTagCards, setPendingTagCards] = useState<string[]>([]);
-  const [showSearch, setShowSearch] = useState(false);
-  const [searchFocusSignal, setSearchFocusSignal] = useState(0);
+  const [cardBrowser, setCardBrowser] = useState<{
+    session: string;
+    open: boolean;
+    focusSignal: number;
+    replacement?: DeckCard;
+  } | null>(null);
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
+  const restoreSearchFocus = useRef(false);
+  const activeBrowser = cardBrowser?.session === editorSessionId ? cardBrowser : null;
+  const showSearch = !activeTextEdit && !isReadOnly && (activeBrowser?.open ?? false);
   const [importDialogOpen, setImportDialogOpen] = useState(() =>
     Boolean(
       (
@@ -199,22 +295,32 @@ export default function DeckEditor() {
   const publishingDeck = selectedPublishingDeck
     ? { deck: selectedPublishingDeck.deck, localDeckId: selectedPublishingDeck.id }
     : routePublishingDeck;
-  const [previewSlot, setPreviewSlot] = useState<HTMLDivElement | null>(null);
   const [previewCollapsed, setPreviewCollapsed] = useState<boolean>(
     () =>
       typeof window !== "undefined" &&
       window.localStorage.getItem("deckEditor.previewRailCollapsed") === "true",
   );
+  const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY);
+  const railCollapsed = activeTextEdit
+    ? (activeTextEdit.previewCollapsed ?? !widePreview)
+    : !comboOpen && previewCollapsed;
+  const showCompactPreview = activeTextEdit !== null || comboOpen;
   function togglePreview() {
-    setPreviewCollapsed((v) => {
-      const next = !v;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("deckEditor.previewRailCollapsed", String(next));
-      }
-      return next;
-    });
+    setPreviewCollapsedValue(!railCollapsed);
   }
   function setPreviewCollapsedValue(collapsed: boolean) {
+    if (activeTextEdit) {
+      setTextEdit((previous) =>
+        previous?.session === editorSessionId
+          ? { ...previous, previewCollapsed: collapsed }
+          : previous,
+      );
+      return;
+    }
+    if (collapsed && activeComboPreview) {
+      closeComboPreview();
+      if (!widePreview) return;
+    }
     setPreviewCollapsed(collapsed);
     if (typeof window !== "undefined") {
       window.localStorage.setItem("deckEditor.previewRailCollapsed", String(collapsed));
@@ -230,6 +336,121 @@ export default function DeckEditor() {
       : "list";
   });
   const view = isReadOnly ? "editor" : stateView;
+  useLayoutEffect(
+    () => cancelComboHover,
+    [cancelComboHover, editorSessionId, view, activeTextEdit?.session, showSearch],
+  );
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const {
+    ref: searchRef,
+    dockRef: searchDockRef,
+    visible: searchPresent,
+  } = useDeckEditorPane(view === "editor" && showSearch, reducedMotion);
+  const {
+    ref: previewRef,
+    dockRef: previewDockRef,
+    visible: previewPresent,
+    closing: previewClosing,
+  } = useDeckEditorPane(
+    view === "editor" && !railCollapsed && (widePreview || showCompactPreview),
+    reducedMotion,
+    widePreview,
+    "var(--deck-editor-preview-tab-width)",
+    comboPreviewColumns,
+  );
+  const comboTrigger = activeComboPreview?.trigger;
+  const closeComboPreview = useCallback(() => {
+    cancelComboHover();
+    if (previewRef.current?.contains(document.activeElement)) {
+      const target = comboTrigger?.isConnected
+        ? comboTrigger
+        : workspaceRef.current?.querySelector<HTMLButtonElement>(
+            '[data-editor-insight="combos"] > button',
+          );
+      target?.focus({ preventScroll: true });
+    }
+    setComboPreview(null);
+  }, [cancelComboHover, comboTrigger, previewRef]);
+  useEffect(() => {
+    if (!comboOpen) return;
+    return registerEscapeHandler({
+      priority: "shortcut",
+      handle: () => {
+        closeComboPreview();
+        return true;
+      },
+    });
+  }, [comboOpen, closeComboPreview]);
+  function trackComboPointer(target: EventTarget | null) {
+    const pending = comboHover.current;
+    const node = target instanceof Node ? target : null;
+    if (pending?.trigger && !pending.trigger.contains(node)) cancelComboHover();
+    if (!activeComboPreview?.fromHover) return;
+
+    if (
+      node &&
+      (comboTrigger?.closest('[data-editor-insight="combos"]')?.contains(node) ||
+        previewDockRef.current?.contains(node))
+    ) {
+      if (pending?.trigger === null) cancelComboHover();
+    } else if (pending?.trigger !== null) {
+      const timer = window.setTimeout(closeComboPreview, COMBO_PREVIEW_CLOSE_DELAY_MS);
+      comboHover.current = { trigger: null, timer };
+    }
+  }
+  const searchVisible = searchPresent && activeBrowser !== null && !isReadOnly;
+  useLayoutEffect(() => {
+    if (searchVisible || !restoreSearchFocus.current) return;
+    restoreSearchFocus.current = false;
+    searchTriggerRef.current?.focus({ preventScroll: true });
+  }, [searchVisible]);
+  useLayoutEffect(() => {
+    if (!widePreview || reducedMotion) return;
+    const workspace = workspaceRef.current;
+    const list = workspace?.querySelector<HTMLElement>("[data-deck-list-columns]");
+    if (!workspace || !list) return;
+
+    const searchDock = searchDockRef.current;
+    const previewDock = previewDockRef.current;
+    const animations = [
+      ...(searchDock?.getAnimations() ?? []),
+      ...(previewDock?.getAnimations() ?? []),
+    ];
+    if (animations.length === 0) return;
+
+    const reservedWidth =
+      Math.max(0, (searchRef.current?.offsetWidth ?? 0) - (searchDock?.offsetWidth ?? 0)) +
+      Math.max(0, (previewRef.current?.offsetWidth ?? 0) - (previewDock?.offsetWidth ?? 0));
+    const style = getComputedStyle(list);
+    const gap = Number.parseFloat(style.columnGap);
+    const columnWidth = Number.parseFloat(style.columnWidth);
+    const limit = Math.max(
+      1,
+      Math.floor((list.clientWidth - reservedWidth + gap) / (columnWidth + gap)),
+    );
+    const property = "--deck-list-column-limit";
+    workspace.style.setProperty(property, String(limit));
+    let listening = true;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (listening) workspace.style.removeProperty(property);
+    });
+    return () => {
+      listening = false;
+      workspace.style.removeProperty(property);
+    };
+  }, [
+    comboPreviewColumns,
+    railCollapsed,
+    previewDockRef,
+    previewRef,
+    reducedMotion,
+    searchDockRef,
+    searchRef,
+    showSearch,
+    view,
+    widePreview,
+  ]);
   const setView = setStateView;
   const [showBackConfirm, setShowBackConfirm] = useState(false);
   const [deletingAccountDeck, setDeletingAccountDeck] = useState<SavedDeck | null>(null);
@@ -240,10 +461,14 @@ export default function DeckEditor() {
   const [sortBy, setSortBy] = useState<SortBy>("name");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameInput, setRenameInput] = useState("");
-  const blocker = useBlocker(hasUnsavedChanges && view === "editor" && !isReadOnly);
+  const blocker = useBlocker(
+    (hasUnsavedChanges || textDraftDirty) && view === "editor" && !isReadOnly,
+  );
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(DeckTouchSensor, {
+      activationConstraint: { delay: TOUCH_DRAG_HOLD_MS, tolerance: 8 },
+    }),
   );
   useEffect(() => {
     return () => {
@@ -410,6 +635,8 @@ export default function DeckEditor() {
     handleSelectDeck(id);
   }
   function returnToDeckList() {
+    setTextEdit(null);
+    setComboPreview(null);
     const historyIndex = window.history.state?.idx;
     const popEditorEntry =
       routeState?.deckEditorFromList === true &&
@@ -423,13 +650,17 @@ export default function DeckEditor() {
     }
   }
   function handleBack() {
+    if (comboOpen && !widePreview) {
+      closeComboPreview();
+      return;
+    }
     if (isReadOnly) {
       useDeckStore.getState().clearDeck();
       resetDeckHistory();
       returnToDeckList();
       return;
     }
-    if (hasUnsavedChanges) {
+    if (hasUnsavedChanges || textDraftDirty) {
       setShowBackConfirm(true);
     } else {
       returnToDeckList();
@@ -471,11 +702,72 @@ export default function DeckEditor() {
   useTopBarOverride({
     title: view === "editor" ? "Deck Editor" : undefined,
   });
+  function changeTextEdit(initialText: string | null) {
+    previewController.dismiss();
+    if (initialText === null) {
+      setTextEdit(null);
+      return;
+    }
+    setComboPreview(null);
+    restoreSearchFocus.current = false;
+    setCardBrowser(null);
+    setTextEdit({ session: editorSessionId, initialText, dirty: false });
+  }
+  function showComboPreview(
+    combo: SpellbookCombo,
+    suggested: boolean,
+    trigger: HTMLButtonElement,
+    fromHover = false,
+  ) {
+    if (fromHover && comboHover.current?.trigger === trigger) return;
+    cancelComboHover();
+    if (
+      activeComboPreview?.combo === combo &&
+      activeComboPreview.trigger === trigger &&
+      (!activeComboPreview.fromHover || fromHover)
+    ) {
+      return;
+    }
+    const openPreview = () => {
+      previewController.dismiss();
+      setComboPreview({ session: editorSessionId, combo, suggested, trigger, fromHover });
+    };
+    if (!fromHover || comboOpen) {
+      openPreview();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      comboHover.current = null;
+      if (trigger.isConnected && trigger.matches(":hover")) openPreview();
+    }, COMBO_PREVIEW_OPEN_DELAY_MS);
+    comboHover.current = { trigger, timer };
+  }
+  function openCardSearch() {
+    if (view !== "editor" || isReadOnly || activeTextEdit) return false;
+    setComboPreview(null);
+    restoreSearchFocus.current = false;
+    setCardBrowser((previous) => ({
+      session: editorSessionId,
+      open: true,
+      focusSignal: (previous?.session === editorSessionId ? previous.focusSignal : 0) + 1,
+    }));
+  }
+  function openCardReplacement(card: DeckCard) {
+    setComboPreview(null);
+    restoreSearchFocus.current = false;
+    setCardBrowser((previous) => ({
+      session: editorSessionId,
+      open: true,
+      focusSignal: (previous?.session === editorSessionId ? previous.focusSignal : 0) + 1,
+      replacement: card,
+    }));
+  }
+  function closeCardSearch() {
+    restoreSearchFocus.current = true;
+    setCardBrowser((browser) => (browser ? { ...browser, open: false } : null));
+  }
   useKeybindings({
-    "card-search-focus": () => {
-      setShowSearch(true);
-      setSearchFocusSignal((n) => n + 1);
-    },
+    "card-search-focus": openCardSearch,
     "deck-editor-toggle-preview": () => togglePreview(),
     "go-back": view === "editor" ? handleBack : () => navigate(ROUTES.PLAY),
   });
@@ -879,7 +1171,7 @@ export default function DeckEditor() {
           }}
         />
 
-        <ImportDeckTextDialog
+        <DeckTextWorkspace
           open={importDialogOpen}
           onOpenChange={setImportDialogOpen}
           onImport={handleTextImport}
@@ -985,64 +1277,138 @@ export default function DeckEditor() {
     <>
       <DndContext
         sensors={sensors}
-        collisionDetection={pointerWithin}
+        collisionDetection={detectDeckCollision}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDraggedCards([])}
       >
-        <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden xl:flex-row">
-          <div
-            className={cn(
-              "min-h-0 min-w-0 flex-1 overflow-hidden",
-              showSearch && isTouch && "hidden",
-            )}
-          >
-            <DeckBuilder
-              key={editorSessionId}
-              onSelectionChange={(selectedCards) => {
-                selectedCardsRef.current = selectedCards;
-              }}
-              onToggleSearch={() => setShowSearch((v) => !v)}
-              onReadOnlyDeckImported={(id) => {
-                restoredParamRef.current = id;
-                setStateView("editor");
-                setSearchParams({ deck: id }, { replace: true, state: { directToEditor: true } });
-              }}
-              setPreviewSlot={setPreviewSlot}
-              previewController={previewController}
-              onDeckDeleted={() => {
-                setShowSearch(false);
-                setStateView("list");
-                navigate(ROUTES.DECK_EDITOR, { replace: true, state: null });
-              }}
-              previewCollapsed={previewCollapsed}
-              onPreviewCollapsedChange={setPreviewCollapsedValue}
-              resumedPublication={
-                publishEnabled && routeState?.resumeCurrentPublish ? routePublishingDeck : null
-              }
-              onResumedPublicationClose={() =>
-                navigate(`${location.pathname}${location.search}`, {
-                  replace: true,
-                  state: { directToEditor: true },
-                })
-              }
-            />
-          </div>
-          {showSearch && (
+        <div
+          ref={workspaceRef}
+          onPointerMove={(event) => {
+            if (event.pointerType === "mouse") trackComboPointer(event.target);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") trackComboPointer(null);
+          }}
+          className="@container/deck-workspace relative grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]"
+        >
+          <div className="@container/deck-panes grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
             <div
               className={cn(
-                "min-h-0 min-w-0 flex-1 overflow-hidden border-t xl:border-l xl:border-t-0",
-                isTouch && "border-0",
+                "col-start-1 row-start-1 min-h-0 min-w-0",
+                searchVisible && "hidden xl:@deck-browse-dock/deck-panes:block",
               )}
             >
-              <CardSearch
-                onClose={() => setShowSearch(false)}
-                previewSlot={previewSlot}
+              <DeckBuilder
+                key={editorSessionId}
+                editListText={activeTextEdit?.initialText ?? null}
+                textDraftDirty={textDraftDirty}
+                onEditListChange={changeTextEdit}
+                onTextDirtyChange={onTextDirtyChange}
+                previewComboId={activeComboPreview?.combo.id}
+                onPreviewCombo={showComboPreview}
+                onSelectionChange={(selectedCards) => {
+                  selectedCardsRef.current = selectedCards;
+                }}
+                onOpenSearch={isReadOnly ? undefined : openCardSearch}
+                onReplaceCard={openCardReplacement}
+                onToggleSearch={
+                  isReadOnly ? undefined : () => (showSearch ? closeCardSearch() : openCardSearch())
+                }
+                searchOpen={showSearch}
+                searchTriggerRef={searchTriggerRef}
+                onReadOnlyDeckImported={(id) => {
+                  restoredParamRef.current = id;
+                  setStateView("editor");
+                  setSearchParams({ deck: id }, { replace: true, state: { directToEditor: true } });
+                }}
                 previewController={previewController}
-                focusSignal={searchFocusSignal}
+                onTogglePreview={togglePreview}
+                onDeckDeleted={() => {
+                  setComboPreview(null);
+                  setCardBrowser(null);
+                  setStateView("list");
+                  navigate(ROUTES.DECK_EDITOR, { replace: true, state: null });
+                }}
+                resumedPublication={
+                  publishEnabled && routeState?.resumeCurrentPublish ? routePublishingDeck : null
+                }
+                onResumedPublicationClose={() =>
+                  navigate(`${location.pathname}${location.search}`, {
+                    replace: true,
+                    state: { directToEditor: true },
+                  })
+                }
               />
             </div>
-          )}
+            {activeBrowser && !isReadOnly && (
+              <div
+                ref={searchDockRef}
+                className={cn(
+                  "col-start-1 row-start-1 min-h-0 min-w-full xl:@deck-browse-dock/deck-panes:col-start-2 xl:@deck-browse-dock/deck-panes:w-max xl:@deck-browse-dock/deck-panes:min-w-0 xl:@deck-browse-dock/deck-panes:max-w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:overflow-clip",
+                  !searchVisible && "hidden",
+                )}
+              >
+                <aside
+                  ref={searchRef}
+                  inert={!showSearch}
+                  aria-label="Browse cards"
+                  className="h-full min-h-0 w-full min-w-0 overflow-hidden xl:@deck-browse-dock/deck-panes:w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:border-l"
+                >
+                  <CardSearch
+                    key={editorSessionId}
+                    onClose={closeCardSearch}
+                    previewController={previewController}
+                    focusSignal={activeBrowser.focusSignal}
+                    replacement={activeBrowser.replacement}
+                    onCancelReplacement={openCardSearch}
+                  />
+                </aside>
+              </div>
+            )}
+          </div>
+          <div
+            ref={previewDockRef}
+            className={cn(
+              "col-start-2 row-start-1 min-h-0 min-w-0 lg:w-max lg:overflow-clip",
+              !showCompactPreview && "max-lg:hidden",
+              showCompactPreview &&
+                previewPresent &&
+                "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:max-w-full",
+              comboOpen && "max-lg:z-60",
+            )}
+          >
+            <CardPreviewRail
+              expandedRef={previewRef}
+              expandedInert={previewClosing}
+              preview={previewController}
+              collapsed={!previewPresent}
+              onCollapsedChange={setPreviewCollapsedValue}
+              className={cn(
+                showCompactPreview && "max-lg:max-w-full max-lg:bg-card",
+                comboOpen && "lg:max-w-[calc(100cqw-20rem)]",
+              )}
+              emptyMessage={
+                activeTextEdit ? "Move the cursor to a card line to preview" : undefined
+              }
+              content={
+                activeComboPreview
+                  ? {
+                      columns: comboPreviewColumns,
+                      render: (cardWidth) => (
+                        <ComboPreview
+                          key={activeComboPreview.combo.id}
+                          combo={activeComboPreview.combo}
+                          suggested={activeComboPreview.suggested}
+                          cardWidth={cardWidth}
+                        />
+                      ),
+                    }
+                  : undefined
+              }
+              renderDetails={(card) => <PreviewCardInfo card={card} />}
+            />
+          </div>
         </div>
 
         {draggedCards.length > 0 && (
@@ -1130,7 +1496,9 @@ export default function DeckEditor() {
           <div className="max-h-full min-w-0 max-w-sm space-y-4 overflow-y-auto rounded-xl border bg-card p-6 shadow-xl">
             <h3 className="text-lg font-semibold">Unsaved Changes</h3>
             <p className="text-ui-body text-muted-foreground">
-              You have unsaved changes to your deck. Do you want to go back without saving?
+              {textDraftDirty
+                ? "You have unapplied changes to the deck list. Do you want to go back without saving?"
+                : "You have unsaved changes to your deck. Do you want to go back without saving?"}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowBackConfirm(false)}>
@@ -1140,7 +1508,7 @@ export default function DeckEditor() {
                 variant="destructive"
                 size="sm"
                 onClick={() => {
-                  revertDeckToLastSaved();
+                  if (hasUnsavedChanges) revertDeckToLastSaved();
                   setShowBackConfirm(false);
                   returnToDeckList();
                 }}
@@ -1157,7 +1525,9 @@ export default function DeckEditor() {
           <div className="max-h-full min-w-0 max-w-sm space-y-4 overflow-y-auto rounded-xl border bg-card p-6 shadow-xl">
             <h3 className="text-lg font-semibold">Unsaved Changes</h3>
             <p className="text-ui-body text-muted-foreground">
-              You have unsaved changes to your deck. Do you want to leave without saving?
+              {textDraftDirty
+                ? "You have unapplied changes to the deck list. Do you want to leave without saving?"
+                : "You have unsaved changes to your deck. Do you want to leave without saving?"}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => blocker.reset()}>
@@ -1167,7 +1537,8 @@ export default function DeckEditor() {
                 variant="destructive"
                 size="sm"
                 onClick={() => {
-                  revertDeckToLastSaved();
+                  if (hasUnsavedChanges) revertDeckToLastSaved();
+                  setTextEdit(null);
                   blocker.proceed();
                 }}
               >

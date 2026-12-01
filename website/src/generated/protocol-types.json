@@ -641,9 +641,9 @@
       "refs": ["PaymentAction", "PromptPresentation"]
     },
     "PaymentAction": {
-      "ts": "type PaymentAction = { id: string } & (\n  | ({ type: \"activateManaAbility\" } & ActivatableAbilityInfo)\n  | { type: \"undoMana\"; cardId: string }\n  | { type: \"useResource\"; cardId: string; resource: PaymentResourceKind }\n  | { type: \"releaseResource\"; cardId: string; resource: PaymentResourceKind }\n  | { type: \"payLife\"; amount: number }\n);",
+      "ts": "type PaymentAction = { id: string } & (\n  | ({ type: \"activateManaAbility\" } & ActivatableAbilityInfo)\n  | { type: \"undoMana\"; cardId: string }\n  | {\n      type: \"assignMana\";\n      manaId: string;\n      actualColor: ManaColor;\n      countedAs: ManaColor;\n      requirementId: string;\n    }\n  | { type: \"useResource\"; cardId: string; resource: PaymentResourceKind }\n  | { type: \"releaseResource\"; cardId: string; resource: PaymentResourceKind }\n  | { type: \"payLife\"; amount: number }\n);",
       "rust": "pub struct PaymentAction {\n    pub id: String,\n    #[serde(flatten)]\n    pub kind: PaymentActionKind,\n}",
-      "refs": ["ActivatableAbilityInfo", "PaymentResourceKind"]
+      "refs": ["ActivatableAbilityInfo", "ManaColor", "PaymentResourceKind"]
     },
     "PaymentResourceKind": {
       "ts": "type PaymentResourceKind = \"convoke\" | \"improvise\" | \"delve\" | \"waterbend\";",

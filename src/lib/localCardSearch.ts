@@ -23,9 +23,13 @@ function fold(value: string): string {
  * Null when the query is not answerable at all, which keeps a failed search
  * failed instead of quietly emptying it.
  */
-export function cachedNameMatches(query: string, names: string[]): string[] | null {
+export function cachedNameMatches(
+  query: string,
+  names: string[],
+  literal = false,
+): string[] | null {
   const trimmed = query.trim();
-  if (!trimmed || OPERATOR.test(trimmed)) return null;
+  if (!trimmed || (!literal && OPERATOR.test(trimmed))) return null;
   const words = fold(trimmed).split(/\s+/).filter(Boolean);
   if (words.length === 0) return null;
   const matches = names.filter((name) => {

@@ -50,6 +50,10 @@ Deep subsystem docs split out of this file:
 - **Approved logos.** `ManaBrewLogo` renders static, transparent variant/mode groups from `images/brand/logos/interactive/manabrew-logo.svg` and `assets/brandLogoGeometry.json`. Do not animate or alter artwork.
 - **Tests.** Run via `yarn test` (vitest); co-locate `*.test.ts`. `stores/gameStore.constants.test.ts` replays every `AgentPromptInner` variant from Rust `emit_prompt_fixtures`. If Node's experimental `localStorage` shadows jsdom, run with `NODE_OPTIONS=--no-experimental-webstorage`.
 
+  If a focused deck text import test fails before running with `Cannot access 'visitId' before initialization`, isolate `lib/clientAnalytics.ts` in the test harness. The Vitest HMR path in `clientAnalyticsFunnel.ts` can call `renewClientVisitId` before that module finishes initializing.
+
+  After merging protocol changes, run `yarn gen:types` before bare `yarn tsc -b`. Stale generated bindings can report missing prompt fields even when the Rust protocol already defines them.
+
 ## Feature flags and Community
 
 - All compile-time flags live in `src/featureFlags.ts`, checked via `isFeatureEnabled("<flag>")` and optionally enabled at runtime via `window.__MANABREW_RUNTIME__.featureFlags` (`ops/web-entrypoint.sh`). Flags gate routes, navigation, dialogs, background requests, and auth headers. Keep `DECK_HUB` aligned across web, Relay, and Hub.
@@ -73,3 +77,17 @@ Deep subsystem docs split out of this file:
 ## Collection scanner
 
 The collection scanner is on in Vite browser development. Stage the recognition pack before opening My Collection; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development) for assets and deployed-build gates.
+
+## Deck editor
+
+The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. The three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.
+
+Grid and Stacks card faces open their actions on right-click, stationary touch hold, or Shift+F10. Touch dragging requires movement beyond the long-press slop after the short hold; a stationary hold must never activate dnd-kit or consume an inspection tap before the menu opens. List rows retain inline actions and token thumbnails retain long-press preview.
+
+On wide screens, animate the dock slots' widths so the pane border and deck layout share one moving edge. Keep the pane contents laid out at full width inside the clipped slot. Size the deck title and cover against the workspace. Dock Browse cards only when the layout can reserve 56 rem for the deck's wide header and 18 rem for Browse cards after Preview takes its width. Otherwise, Browse cards replaces the deck rather than squeezing it. Cap List columns at the narrower layout during motion; do not measure or update React state on animation frames.
+
+Edit as text in the three-dot menu replaces the command zone, main deck, sideboard, and maybeboard as one undoable edit. Empty sections are intentional. The editable export includes them; ordinary exports do not. Resolve every new entry before changing the deck. Reuse exact printing and finish matches in their old zone before taking copies from another zone so unchanged occurrences keep their IDs and appearance. Leave supplementary zones out of the replacement.
+
+Import, Add from list, and Edit as text share `DeckTextWorkspace`. Only Edit as text renders inline and uses the workspace Preview panel. `parseDeckListTextReview` owns syntax spans and line diagnostics. CodeMirror uses the same entry parser for caret previews. Syntax diagnostics can block replacement but do not resolve card names or printings.
+
+The deck list accepts native paste in the loading textarea and in CodeMirror. Keep the Paste button's full-list replacement separate from keyboard paste. Suspend the background deck's paste shortcut during text entry.

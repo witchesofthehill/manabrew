@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew"
-version = "3.99.0"
+version = "3.100.0"
 dependencies = [
  "flate2",
  "forge-carddb",

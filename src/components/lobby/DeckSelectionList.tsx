@@ -1,14 +1,13 @@
-import { Search } from "lucide-react";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { DeckPickerList } from "./DeckPickerList";
 import { DeckSelectionCard } from "./DeckSelectionCard";
-import { GAME_FORMATS, validateDeckSections } from "@/lib/formats";
+import { SavedDeckPickerSection } from "./SavedDeckPickerSection";
 import { cn } from "@/lib/utils";
 import type { DeckSelectionModel } from "./useDeckSelection";
 
 export function DeckSelectionList({ model }: { model: DeckSelectionModel }) {
   const {
-    selectedFormat,
     selectedDeck,
     deckSearch,
     setDeckSearch,
@@ -22,38 +21,29 @@ export function DeckSelectionList({ model }: { model: DeckSelectionModel }) {
     filteredUserDecks,
     filteredPresetEntries,
     searchLower,
-    cardPool,
-    userDeckValidationInput,
-    hubDeckValidationInput,
+    validateDeck,
+    validateHubDeck,
     selectDeck,
     selectHubDeck,
     handleCreate,
     disabled,
   } = model;
-  const previousDeckValidation = previousDeckEntry
-    ? validateDeckSections(userDeckValidationInput(previousDeckEntry), selectedFormat, cardPool)
-    : undefined;
+  const sectionId = useId();
+  const myDecksId = `${sectionId}-my-decks`;
+  const communityId = `${sectionId}-community`;
+  const presetsId = `${sectionId}-presets`;
+  const previousDeckValidation = previousDeckEntry ? validateDeck(previousDeckEntry) : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 bg-background px-4 pb-2 pt-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            aria-label={`Filter decks`}
-            placeholder={`Filter decks...`}
-            value={deckSearch}
-            onChange={(e) => setDeckSearch(e.target.value)}
-            className="min-h-9 w-full rounded-md border bg-background pl-9 pr-3 text-ui-input focus:outline-none focus:ring-1 focus:ring-primary touch:min-h-11 touch:min-w-11"
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-          />
-        </div>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <DeckPickerList
+        search={deckSearch}
+        onSearchChange={setDeckSearch}
+        sections={[
+          { id: myDecksId, label: "My Decks" },
+          ...(hubDecks.enabled ? [{ id: communityId, label: "Community" }] : []),
+          { id: presetsId, label: "Presets" },
+        ]}
+      >
         {previousDeckEntry && previousDeckValidation && (
           <div className="p-4 pb-0 pt-2">
             <SectionLabel>Assigned deck</SectionLabel>
@@ -79,146 +69,107 @@ export function DeckSelectionList({ model }: { model: DeckSelectionModel }) {
             </div>
           </div>
         )}
-        <div className="p-4 pt-2">
-          <SectionLabel>My decks</SectionLabel>
-          <p className="text-ui-meta text-muted-foreground mt-0.5 mb-3">
-            Decks you've built in the editor.
-          </p>
-          {filteredUserDecks.length === 0 ? (
-            <p className="text-ui-meta text-muted-foreground italic">
-              {searchLower
-                ? `No saved decks match your search.`
-                : `No saved decks. Build one in the Deck Editor.`}
-            </p>
-          ) : (
-            <div
-              className={cn(
-                "grid gap-3",
-                "grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]",
-              )}
-            >
-              {filteredUserDecks.map((d) => {
-                const validation = validateDeckSections(
-                  userDeckValidationInput(d),
-                  selectedFormat,
-                  cardPool,
-                );
-                return (
-                  <DeckSelectionCard
-                    key={d.id}
-                    name={d.name}
-                    badge={d.badge}
-                    labels={d.labels}
-                    cards={d.cards}
-                    cover={d.cover}
-                    isPreset={d.isPreset}
-                    isSelected={selectedDeck === d.id}
-                    isLegal={validation.legal}
-                    validationError={validation.errors[0]}
-                    dense={denseDecks}
-                    isTouch={isTouch}
-                    disabled={disabled}
-                    onSelect={() => selectDeck(d.id)}
-                    onActivate={() => void handleCreate(d, d.commanderName)}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <SavedDeckPickerSection
+          headingId={myDecksId}
+          emptyMessage={
+            filteredUserDecks.length
+              ? undefined
+              : searchLower
+                ? "No saved decks match your search."
+                : "No saved decks. Build one in the Deck Editor."
+          }
+        >
+          {filteredUserDecks.map((d) => {
+            const validation = validateDeck(d);
+            return (
+              <DeckSelectionCard
+                key={d.id}
+                name={d.name}
+                badge={d.badge}
+                labels={d.labels}
+                cards={d.cards}
+                cover={d.cover}
+                isPreset={d.isPreset}
+                isSelected={selectedDeck === d.id}
+                isLegal={validation.legal}
+                validationError={validation.errors[0]}
+                dense={denseDecks}
+                isTouch={isTouch}
+                disabled={disabled}
+                onSelect={() => selectDeck(d.id)}
+                onActivate={() => void handleCreate(d, d.commanderName)}
+              />
+            );
+          })}
+        </SavedDeckPickerSection>
         <div className="mx-4 border-t" />
 
-        {hubDecks.enabled &&
-          (deckSearch.trim() !== "" ||
-            hubDecks.loading ||
-            hubDecks.error !== null ||
-            hubSearchResults.length > 0) && (
-            <div className="p-4">
-              <SectionLabel>Community</SectionLabel>
-              <p className="text-ui-meta text-muted-foreground mt-0.5 mb-3">
-                Community decks are downloaded when selected.
+        {hubDecks.enabled && (
+          <div className="p-4">
+            <SectionLabel id={communityId}>Community</SectionLabel>
+            <p className="text-ui-meta text-muted-foreground mt-0.5 mb-3">
+              Community decks are downloaded when selected.
+            </p>
+            {hubDecks.error ? (
+              <div className="flex flex-wrap items-center gap-2 text-ui-meta text-destructive">
+                <span className="min-w-0 break-words">{hubDecks.error}</span>
+                <Button variant="outline" size="sm" onClick={hubDecks.retry}>
+                  Retry
+                </Button>
+              </div>
+            ) : hubDecks.loading && hubSearchResults.length === 0 ? (
+              <p role="status" className="py-2 text-ui-meta text-muted-foreground">
+                Loading Community decks…
               </p>
-              {hubDecks.error ? (
-                <div className="flex flex-wrap items-center gap-2 text-ui-meta text-destructive">
-                  <span className="min-w-0 break-words">{hubDecks.error}</span>
-                  <Button variant="outline" size="sm" onClick={hubDecks.retry}>
-                    Retry
-                  </Button>
-                </div>
-              ) : hubDecks.loading && hubSearchResults.length === 0 ? (
-                <div
-                  className={cn(
-                    "grid gap-3",
-                    "grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]",
-                  )}
-                >
-                  {Array.from({ length: 10 }, (_, index) => (
-                    <div
-                      key={index}
-                      className={cn(
-                        "animate-pulse rounded-lg bg-muted",
-                        denseDecks ? "h-24" : "aspect-[4/3] sm:min-h-[172px]",
-                      )}
+            ) : hubSearchResults.length === 0 ? (
+              <p className="text-ui-meta text-muted-foreground italic">
+                No Community decks match your search.
+              </p>
+            ) : (
+              <div
+                className={cn(
+                  "grid gap-3",
+                  "grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]",
+                )}
+              >
+                {hubSearchResults.map((deck) => {
+                  const loaded = loadedHubDecks[deck.id];
+                  const validation = loaded
+                    ? validateHubDeck(loaded.deck)
+                    : { legal: true, errors: [] as string[] };
+                  return (
+                    <DeckSelectionCard
+                      key={deck.id}
+                      name={loadingHubDeckId === deck.id ? `Loading ${deck.title}…` : deck.title}
+                      color={deck.colors}
+                      author={deck.author}
+                      cardCount={deck.cardCount + deck.commanders.length}
+                      badge="Community"
+                      cards={[]}
+                      cover={undefined}
+                      coverImageUrl={deck.coverImageUrl}
+                      isPreset={false}
+                      isHub
+                      isSelected={selectedDeck === `hub:${deck.id}`}
+                      isLegal={validation.legal}
+                      validationError={validation.errors[0]}
+                      dense={denseDecks}
+                      isTouch={isTouch}
+                      disabled={disabled}
+                      loading={loadingHubDeckId === deck.id}
+                      onSelect={() => void selectHubDeck(deck)}
+                      onActivate={() => void selectHubDeck(deck, true)}
                     />
-                  ))}
-                </div>
-              ) : hubSearchResults.length === 0 ? (
-                <p className="text-ui-meta text-muted-foreground italic">
-                  No Community decks match your search.
-                </p>
-              ) : (
-                <div
-                  className={cn(
-                    "grid gap-3",
-                    "grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]",
-                  )}
-                >
-                  {hubSearchResults.map((deck) => {
-                    const loaded = loadedHubDecks[deck.id];
-                    const format = loaded
-                      ? GAME_FORMATS.find((item) => item.id === selectedFormat.id)
-                      : null;
-                    const validation =
-                      loaded && format
-                        ? validateDeckSections(
-                            hubDeckValidationInput(loaded.deck),
-                            format,
-                            cardPool,
-                          )
-                        : { legal: true, errors: [] as string[] };
-                    return (
-                      <DeckSelectionCard
-                        key={deck.id}
-                        name={loadingHubDeckId === deck.id ? `Loading ${deck.title}…` : deck.title}
-                        color={deck.colors}
-                        author={deck.author}
-                        cardCount={deck.cardCount + deck.commanders.length}
-                        badge="Community"
-                        cards={[]}
-                        cover={undefined}
-                        coverImageUrl={deck.coverImageUrl}
-                        isPreset={false}
-                        isHub
-                        isSelected={selectedDeck === `hub:${deck.id}`}
-                        isLegal={validation.legal}
-                        validationError={validation.errors[0]}
-                        dense={denseDecks}
-                        isTouch={isTouch}
-                        disabled={disabled}
-                        loading={loadingHubDeckId === deck.id}
-                        onSelect={() => void selectHubDeck(deck)}
-                        onActivate={() => void selectHubDeck(deck, true)}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mx-4 border-t" />
         <div className="p-4">
-          <SectionLabel>Presets</SectionLabel>
+          <SectionLabel id={presetsId}>Presets</SectionLabel>
           <p className="text-ui-meta text-muted-foreground mt-0.5 mb-3">
             Pre-built themed decks — always legal, great for testing mechanics.
           </p>
@@ -233,35 +184,43 @@ export function DeckSelectionList({ model }: { model: DeckSelectionModel }) {
                 "grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]",
               )}
             >
-              {filteredPresetEntries.map((deck) => (
-                <DeckSelectionCard
-                  key={deck.id}
-                  name={deck.name}
-                  desc={deck.desc}
-                  color={deck.color}
-                  cards={deck.cards}
-                  cover={deck.cover}
-                  isPreset={deck.isPreset}
-                  isSelected={selectedDeck === deck.id}
-                  isLegal={true}
-                  dense={denseDecks}
-                  isTouch={isTouch}
-                  disabled={disabled}
-                  onSelect={() => selectDeck(deck.id)}
-                  onActivate={() => void handleCreate(deck, deck.commanderName)}
-                />
-              ))}
+              {filteredPresetEntries.map((deck) => {
+                const validation = validateDeck(deck);
+                return (
+                  <DeckSelectionCard
+                    key={deck.id}
+                    name={deck.name}
+                    desc={deck.desc}
+                    color={deck.color}
+                    cards={deck.cards}
+                    cover={deck.cover}
+                    isPreset={deck.isPreset}
+                    isSelected={selectedDeck === deck.id}
+                    isLegal={validation.legal}
+                    validationError={validation.errors[0]}
+                    dense={denseDecks}
+                    isTouch={isTouch}
+                    disabled={disabled}
+                    onSelect={() => selectDeck(deck.id)}
+                    onActivate={() => void handleCreate(deck, deck.commanderName)}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
-      </div>
+      </DeckPickerList>
     </div>
   );
 }
-function SectionLabel({ children }: { children: React.ReactNode }) {
+function SectionLabel({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
-    <Label className="text-ui-label uppercase tracking-wider text-muted-foreground font-semibold">
+    <h3
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      className="rounded-sm text-ui-label uppercase tracking-wider text-muted-foreground font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       {children}
-    </Label>
+    </h3>
   );
 }

@@ -1,5 +1,51 @@
 # Changelog
 
+## [3.100.0](https://github.com/witchesofthehill/manabrew/compare/v3.99.0...v3.100.0) (2026-12-01)
+
+### Features
+
+* **ui:** redesign the deck editor workbench ([#1307](https://github.com/witchesofthehill/manabrew/issues/1307)) ([5166c53](https://github.com/witchesofthehill/manabrew/commit/5166c53cbe3756527b81f38d0703654bd5007755))
+
+## Unreleased
+
+### Features
+
+- **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
+- **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
+- **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.
+- **Deck editor:** Decks with no cover art show a small image icon in the square beside the name. Cover art fills that square without moving the name or filter bar.
+- **Deck editor:** Edit as text replaces the card area with a text editor. The Preview panel shows the highlighted suggestion or the card on the current line. Review and apply changes as one undoable edit. Empty sections, signature spells, and requested printings are preserved.
+- **Deck editor:** Press Cmd/Ctrl+F in Edit as text to open Find and replace. Set and collector number suggestions show the exact printing in the Preview panel.
+- **Deck editor:** Importing, adding from a list, and editing as text show syntax colors and clickable diagnostics for unrecognized lines. The editor underlines card names that Scryfall cannot match exactly.
+- **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged. In the import dialogs, the highlighted suggestion shows a card image beside the list.
+- **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
+- **Deck editor:** Set symbols appear beside set codes in the deck text, set autocomplete, and Change deck printings. Copied deck text stays plain.
+- **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
+- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Mana appears above Overview. Bracket and Combos collapse independently. Collection is last.
+- **Deck editor:** Hover, click, focus, or tap a combo row to see its cards, high-contrast outcome tags, requirements, and numbered steps. Add a missing card below its image. Preview responds faster to mouse movement and keeps its width between combos.
+- **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
+- **Life tracker:** Life totals are read-only; Player menu → Set life opens a keypad without the system keyboard. Table tools use one row, and compact seats keep counters, mana, and commander damage in Player tools.
+- **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.
+- **Life tracker:** Choose a deck opens the multiplayer lobby's deck picker. Jump between My Decks, Community, and Presets without moving the search field or confirming the selected deck. Import partners, both Oathbreaker and signature spell pairs, and the deck's separate Companion card.
+- **Life tracker:** In Free position, open Game → Layout → Arrange seats to drag a seat or move, pinch, and twist it with two fingers. Seat controls can position or reset any player without dragging. Tap Done to return to life tracking.
+
+### Fixes
+
+- **Deck editor:** Cmd+V and Ctrl+V paste at the cursor in deck text dialogs without adding cards to the deck behind the dialog.
+- **Deck editor:** Grid and Stacks leave card faces clear of the three-dot button. Right-click or long-press a card for its actions.
+- **Deck editor:** Deck checks sit next to the save status below the deck name. The button and menu use green for healthy checks, yellow for warnings, and red for format errors. Removed the View options menu.
+- **Deck editor:** Removed the divider above Deck analysis.
+- **Deck editor:** The deck text field uses a neutral border instead of an orange glow when focused.
+- **Deck editor:** Remove one copy from the selected printing, and replace a card with another printing even at the deck's copy limit.
+- **Deck editor:** Canceled card name suggestions no longer delay other card lookups.
+- **Life tracker:** Fullscreen hides app navigation and keeps the Game strip and enabled phase controls visible. Use More → Exit fullscreen to return.
+- **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
+- **Life tracker:** Clear removes the picked Companion from the draft.
+- **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
+- **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
+- **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
+- **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
+
 ## [3.99.0](https://github.com/witchesofthehill/manabrew/compare/v3.98.0...v3.99.0) (2026-11-30)
 
 ### Features

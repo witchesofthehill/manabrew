@@ -50,6 +50,9 @@ FROM base AS builder
 COPY package.json yarn.lock ./
 RUN corepack enable && yarn install --frozen-lockfile
 
+COPY scripts/stage-collection-scanner.mjs ./scripts/
+RUN yarn stage:collection-scanner
+
 # Cook the dependency graph for each compile `yarn build:web` performs: the
 # native cardset-archive builder, the wasm engine, and the (debug) xtask that
 # drives gen:types. Only a real dependency change invalidates these layers.
@@ -162,6 +165,7 @@ RUN yarn build
 FROM caddy:2-alpine AS runtime
 
 COPY --from=frontend /build/dist/ /srv/manabrew/
+COPY --from=builder /build/public/collection-scanner/ /srv/manabrew/collection-scanner/
 COPY --from=website /repo/website/dist/landing/ /srv/landing/
 COPY --from=website /repo/website/dist/docs/ /srv/docs/
 

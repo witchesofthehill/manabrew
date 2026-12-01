@@ -61,11 +61,7 @@ async function download(pin) {
 }
 
 async function main() {
-  if (process.argv.length !== 3 || process.argv[2] !== "--accept-private-staging") {
-    throw new Error(
-      "Review CollectorVision, model, catalog and Scryfall licenses first. Private/self-hosted staging only: yarn stage:collection-scanner --accept-private-staging. This does not approve public redistribution.",
-    );
-  }
+  if (process.argv.length !== 2) throw new Error("Usage: yarn stage:collection-scanner");
   await mkdir(destination, { recursive: true });
   const temporary = await mkdtemp(join(destination, ".staging-"));
   const assets = {};
@@ -233,7 +229,6 @@ async function main() {
         manifest: join(destination, "manifest.json"),
         version,
         bytes: Object.values(assets).reduce((sum, asset) => sum + asset.size, 0),
-        privateStagingOnly: true,
       }),
     );
   } finally {

@@ -45,25 +45,24 @@ Foil remains an explicit choice or session default. Scryfall's available finishe
 
 ## 4. Ship and operate it
 
-- Enable the scanner by default in Vite browser development through [featureFlags.ts](../src/featureFlags.ts). Gate the entry, lazy import, camera request, and pack downloads. Keep deployed builds behind the runtime opt-in in [web-entrypoint.sh](../ops/web-entrypoint.sh) until device acceptance so removal of the opt-in can hide the scanner without affecting saved collections.
+- Enable the scanner in Vite browser development through [featureFlags.ts](../src/featureFlags.ts). The web image always enables tap-to-scan when the pack is present.
 - Serve worker, ORT, and asset pack files with the right MIME types and existing COOP/COEP policy. Use the app's worker output naming rules and check that disabled and unrelated routes fetch none of the assets. Do not weaken cross-origin isolation for Forge. Deploy a new catalog as a complete validated snapshot under a new URL. Refresh on a regular release cadence and ahead of major set releases; keep the prior version for rollback.
 - Test native builds separately before exposing live capture. Follow the [Tauri guide](../src-tauri/AGENTS.md) for packaged origins and generated files. Add iOS camera usage text to the tracked plist and mirror it in `project.yml`; account for macOS bundle metadata and the Android manifest/runtime permission as applicable. Start with WebView capture where supported. If a supported WebView cannot supply reliable frames, use a narrow capture-only native adapter and keep recognition in the same worker. Validate the native still-photo path first; do not enable native continuous mode until the bridge delivers bounded frame throughput and passes the same quality bar. No microphone, recording, or gallery-write permission is needed.
 - Keep scan instrumentation local during evaluation. If production metrics are approved, use only aggregate durations, failure categories, and counts via the existing privacy-reviewed analytics path. No frames, OCR text, printing IDs, card names, or collection contents in logs, analytics, or error reports.
 
 ### Local development
 
-In a Vite browser session, including `./dev start`, sign in and open the **Scan cards** tab in **My Collection**. Continuous mode is on by default when the browser supports camera capture; turn it off to tap to scan. No `public/config.js` change is needed. Run `yarn stage:collection-scanner --accept-private-staging` if the recognition pack is not staged.
+In a Vite browser session, including `./dev start`, sign in and open the **Scan cards** tab in **My Collection**. Continuous mode is on by default when the browser supports camera capture; turn it off to tap to scan. No `public/config.js` change is needed. Run `yarn stage:collection-scanner` if the recognition pack is not staged.
 
 Re-stage packs whose manifest still names `.gz` catalog files. Vite labels those files as HTTP gzip, so the browser decodes them before the scanner can check their compressed lengths and hashes. The current pack uses `.bin` paths and declares gzip in the manifest for the scanner to decode after verification.
 
 Stage the pack before starting Vite. If Vite is already running in Docker, restart just `web` after staging. Docker's bind-mount watcher can miss the newly renamed version directory, causing Vite to return the app HTML for asset URLs.
 
-### Private staging
+### Deployed web and native builds
 
-1. Run `yarn install --frozen-lockfile`, then `yarn stage:collection-scanner --accept-private-staging`. The pack is written to `public/collection-scanner/` for Vite development and is excluded from Git, the standard Docker build, and normal web and native bundles. The stage command pins CollectorVision `5b562f4`, catalog v100, Cornelius 2.12, Milo 1.0, ONNX Runtime Web 1.22.0, Tesseract.js 6.0.1/core 6.0.0, and English `tessdata_fast`. It verifies checksums and includes upstream notices.
-2. On an access-controlled web instance, use a Compose override to mount that directory read-only at `/srv/manabrew/collection-scanner`. Point the override at the staged directory on the Docker host. Do not mount it on the public staging or production hostnames before catalog redistribution is approved. Serve compressed catalog files as stored, without adding `Content-Encoding: gzip`.
-3. Set `COLLECTION_SCANNER=1` on the web service and recreate it. The entrypoint checks that it can read the manifest before displaying **Scan cards**. Enable `COLLECTION_SCANNER_CONTINUOUS=1` separately after the speed and counting checks. Disable the flags and remove the mount to roll back without touching collection data.
-4. For a private native acceptance build, set `MANABREW_PRIVATE_SCANNER_PACK=1` in the build environment to include the staged pack. Opt into both `collectionScanner` and `collectionScannerNativeCamera`. Do not set the pack opt-in for distributed builds. Native continuous mode stays disabled.
+The web Docker build runs `yarn stage:collection-scanner` and serves the resulting pack at `/collection-scanner/`. The script pins CollectorVision `5b562f4`, catalog v100, Cornelius 2.12, Milo 1.0, ONNX Runtime Web 1.22.0, Tesseract.js 6.0.1/core 6.0.0, and English `tessdata_fast`. It verifies checksums and includes upstream notices. The generated pack stays out of Git and loads only when recognition starts. Serve the compressed catalog bytes without `Content-Encoding: gzip`.
+
+Enable `COLLECTION_SCANNER_CONTINUOUS=1` separately after the speed and counting checks. Normal native bundles still exclude the pack. For a private native acceptance build, stage it and set `MANABREW_PRIVATE_SCANNER_PACK=1` in the build environment. Opt into both `collectionScanner` and `collectionScannerNativeCamera`. Native continuous mode stays disabled.
 
 The IndexedDB cache contains model and catalog assets, not scans. An unavailable pack or failed Scryfall lookup leaves manual review available; the ability to recognize offline does not guarantee exact-printing metadata or account sync offline.
 

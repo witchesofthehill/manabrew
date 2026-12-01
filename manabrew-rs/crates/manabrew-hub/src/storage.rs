@@ -338,6 +338,11 @@ impl Storage {
         Ok(storage)
     }
 
+    pub(crate) fn repair_staging_card_collection(&self) -> SqlResult<()> {
+        self.conn
+            .execute_batch(include_str!("staging_card_collection.sql"))
+    }
+
     #[cfg(test)]
     pub fn open_memory() -> SqlResult<Self> {
         let conn = Connection::open_in_memory()?;

@@ -97,6 +97,7 @@ services:
       HUB_PORT: "9500"
       # Own throwaway DB inside the staging tree — never prod's hub.db.
       HUB_DB_PATH: "/var/manabrew/hub/hub.db"
+      HUB_REPAIR_STAGING_CARD_COLLECTION: "true"
       HUB_ANALYTICS_IMPORT_DB_PATH: "/var/manabrew/events/events.db"
       HUB_RELAY_DECK_PLAYS_TOKEN: "${MANABREW_SERVER_KEY:?MANABREW_SERVER_KEY is required}"
       SECRET_MANABREW_KEY: "${SECRET_MANABREW_KEY:-}"

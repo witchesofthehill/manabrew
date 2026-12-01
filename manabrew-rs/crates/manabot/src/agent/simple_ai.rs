@@ -1212,7 +1212,18 @@ impl BotAgent for SimpleAi {
             .unwrap_or_default()
             .to_ascii_lowercase();
         match prompt.input {
-        PromptInput::Mulligan(manabrew_protocol::prompts::mulligan::MulliganInput {
+            PromptInput::ChooseStartingPlayer(input) => {
+                use manabrew_protocol::prompts::ChooseStartingPlayerOutput;
+                let player_id = if input.player_ids.contains(&deciding_player_id) {
+                    deciding_player_id
+                } else {
+                    input.player_ids.into_iter().next()?
+                };
+                Some(PromptOutput::ChooseStartingPlayer(
+                    ChooseStartingPlayerOutput::ChooseStartingPlayerDecision { player_id },
+                ))
+            }
+            PromptInput::Mulligan(manabrew_protocol::prompts::mulligan::MulliganInput {
                 hand_card_ids,
                 mulligan_count,
             }) => {

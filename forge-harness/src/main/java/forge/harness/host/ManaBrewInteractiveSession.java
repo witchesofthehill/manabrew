@@ -1092,6 +1092,33 @@ public final class ManaBrewInteractiveSession {
         }
     }
 
+    Player awaitStartingPlayerChoice(final Player chooser, final List<Player> players) {
+        final Map<String, Player> candidates = new LinkedHashMap<>();
+        for (final Player candidate : players) {
+            candidates.put("player-" + SnapshotExtractor.playerIndex(game, candidate), candidate);
+        }
+        publishAgentPrompt("player-" + SnapshotExtractor.playerIndex(game, chooser), null,
+                new ChooseStartingPlayerInput(List.copyOf(candidates.keySet())));
+        while (!closed && !game.isGameOver()) {
+            final JsonObject action = takeActionOrNull();
+            if (action == null) {
+                break;
+            }
+            final String kind = action.get("kind").getAsString();
+            if ("pass".equals(kind) || "pass_priority".equals(kind)) {
+                break;
+            }
+            if ("choose_starting_player".equals(kind)) {
+                final JsonElement id = action.get("player_id");
+                if (id != null && candidates.containsKey(id.getAsString())) {
+                    return candidates.get(id.getAsString());
+                }
+            }
+            throw new IllegalArgumentException("invalid starting-player choice");
+        }
+        return chooser;
+    }
+
     boolean awaitMulliganDecision(final int playerId, final int cardsToReturn) {
         requireAttached();
         final List<Card> cards = new ArrayList<Card>(

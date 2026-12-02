@@ -46,6 +46,8 @@ import { replacementSearchQuery } from "@/components/editor/deckEditor.utils";
 import { SetStudyToolbar } from "@/components/editor/SetStudyToolbar";
 import { SetStudyPicker } from "@/components/editor/SetStudyPicker";
 import { SetSelect } from "@/components/editor/SetSelect";
+import { ScryfallQueryEditor } from "@/components/editor/ScryfallQueryEditor";
+import type { ScryfallQueryEditorHandle } from "@/components/editor/ScryfallQueryEditor";
 import {
   deckCardToPreviewDto,
   scryfallDisplayName,
@@ -1050,14 +1052,11 @@ export function CardSearch({
   const basicCount = activeColors.size + activeTypes.size + (activeCmc !== "any" ? 1 : 0);
   const hasActiveFilters = basicCount > 0 || advCount > 0;
   const observerTarget = useRef(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchQueryRef = useRef<HTMLTextAreaElement>(null);
+  const searchInputRef = useRef<ScryfallQueryEditorHandle>(null);
   const cancelReplacementRef = useRef<HTMLButtonElement>(null);
   const focusSearchInput = useCallback(() => {
-    const field = standalone ? searchQueryRef.current : searchInputRef.current;
-    field?.focus({ preventScroll: !standalone });
-    field?.select();
-  }, [standalone]);
+    searchInputRef.current?.focusAndSelect();
+  }, []);
   useEffect(() => {
     if (replacement) cancelReplacementRef.current?.focus({ preventScroll: true });
     else if (focusSignal) focusSearchInput();
@@ -1109,12 +1108,9 @@ export function CardSearch({
   const enteringSearch = standalone && !!text.trim() && !effectiveQuery;
   const hasClearableFilters = basicCount + advCount > Number(Boolean(advanced.set.trim()));
   useEffect(() => {
-    const handler = setTimeout(
-      () => setDebouncedText(standalone ? text.replace(/\n/g, " ") : text),
-      500,
-    );
+    const handler = setTimeout(() => setDebouncedText(text.replace(/\n/g, " ")), 500);
     return () => clearTimeout(handler);
-  }, [standalone, text]);
+  }, [text]);
   useEffect(() => {
     if (!currentReplacementSearch) return;
     const query = currentReplacementSearch.draft.trim();
@@ -1232,8 +1228,6 @@ export function CardSearch({
       void fetchNextPage();
     }
   }, [detailIndex, rawCards.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const queryTextClass =
-    "border py-1.5 pr-3 pl-9 text-ui-input leading-[1.5] whitespace-pre-wrap wrap-break-word touch:py-2.5";
   const viewToggle = (
     <div className="flex shrink-0 overflow-hidden rounded-md border">
       <button
@@ -1326,25 +1320,25 @@ export function CardSearch({
                 Cancel
               </Button>
             </div>
-            <label className="block space-y-1">
-              <span className="block text-ui-label">Search query</span>
-              <textarea
-                rows={3}
+            <div className="space-y-1">
+              <span aria-hidden="true" className="block text-ui-label">
+                Search query
+              </span>
+              <ScryfallQueryEditor
+                key={focusSignal}
+                label="Search query"
                 value={replacementDraft}
-                placeholder="Card name or Scryfall query"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                className="block w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 font-mono text-ui-input placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                onChange={(event) =>
+                placeholderText="Card name or Scryfall query"
+                className="font-mono [--query-min-height:calc(3lh+1rem+2px)] [--query-padding-y:0.5rem]"
+                onChange={(draft) =>
                   setReplacementSearch({
                     focusSignal,
-                    draft: event.target.value,
+                    draft,
                     query: replacementQuery,
                   })
                 }
               />
-            </label>
+            </div>
             <div className="flex flex-wrap justify-end gap-2">
               <Button
                 type="button"
@@ -1405,7 +1399,7 @@ export function CardSearch({
           >
             <div
               className={cn(
-                "flex gap-2",
+                "flex items-start gap-2",
                 standalone && "w-full justify-center lg:col-start-2 lg:row-start-1",
               )}
             >
@@ -1416,45 +1410,20 @@ export function CardSearch({
                   replacement && "hidden",
                 )}
               >
-                {standalone ? (
-                  <>
-                    <div
-                      aria-hidden="true"
-                      className={cn(
-                        queryTextClass,
-                        "invisible min-h-9 max-h-[calc(6em+0.75rem+2px)] overflow-hidden touch:min-h-11 touch:max-h-[calc(6em+1.25rem+2px)]",
-                      )}
-                    >
-                      {text + "\u200b"}
-                    </div>
-                    <textarea
-                      ref={searchQueryRef}
-                      rows={1}
-                      aria-label="Search cards"
-                      placeholder="Search cards…"
-                      autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      value={text}
-                      onChange={(e) => setText(e.target.value)}
-                      className={cn(
-                        queryTextClass,
-                        "absolute inset-0 size-full resize-none overflow-y-auto rounded-md border-foreground/50 bg-transparent shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                      )}
-                    />
-                    <Search
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground touch:top-3.5"
-                    />
-                  </>
-                ) : (
-                  <Input
-                    ref={searchInputRef}
-                    aria-label="Search for cards to add"
-                    placeholder="Search cards…"
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
+                <ScryfallQueryEditor
+                  ref={searchInputRef}
+                  label={standalone ? "Search cards" : "Search for cards to add"}
+                  placeholderText="Search cards…"
+                  value={text}
+                  onChange={setText}
+                  className={cn(
+                    standalone && "border-foreground/50 [--query-padding-start:2.25rem]",
+                  )}
+                />
+                {standalone && (
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground touch:top-3.5"
                   />
                 )}
               </div>

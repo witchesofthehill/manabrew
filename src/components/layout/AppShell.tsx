@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { isFeatureEnabled } from "@/featureFlags";
 import { useServerStore } from "@/stores/useServerStore";
@@ -12,6 +12,8 @@ import { useGameSessionResume } from "@/hooks/useGameSessionResume";
 import { useLimitedSessionRecovery } from "@/hooks/useLimitedSessionRecovery";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
+import { ScryfallSearchHelpContext } from "@/components/editor/scryfallSearchHelpContext";
+import { SCRYFALL_QUERY_EDITOR } from "@/lib/keybindings";
 import { RoomInviteOverlay } from "@/components/lobby/RoomInviteOverlay";
 import { IronsmithUnsupportedDeckModal } from "@/components/IronsmithUnsupportedDeckModal";
 import { GuestNameConflictModal } from "@/components/GuestNameConflictModal";
@@ -45,7 +47,8 @@ const NAV_ROUTES = [
 export function AppShell() {
   const accountsEnabled = isFeatureEnabled("accounts");
   const deckHubEnabled = isFeatureEnabled("deckHub");
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [helpDialog, setHelpDialog] = useState<"shortcuts" | "scryfall" | null>(null);
+  const openScryfallHelp = useCallback(() => setHelpDialog("scryfall"), []);
   const [topBarOverride, setTopBarOverride] = useState<TopBarOverride | null>(null);
   const setupListeners = useServerStore((s) => s.setupListeners);
   const location = useLocation();
@@ -139,14 +142,22 @@ export function AppShell() {
       if (hideNavChrome || activeTopBarOverride?.navigationDisabled) return false;
       navigate(ROUTES.SETTINGS);
     },
-    "show-shortcuts": () => setShortcutsOpen((v) => !v),
+    "show-shortcuts": () => {
+      const inQuery = document.activeElement?.closest(SCRYFALL_QUERY_EDITOR);
+      setHelpDialog((current) => (current ? null : inQuery ? "scryfall" : "shortcuts"));
+    },
   });
 
   return (
     <TopBarOverrideContext.Provider value={setTopBarOverride}>
       <div className="h-[100dvh] overflow-hidden flex flex-col">
         <StatusBanner />
-        <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        {helpDialog && (
+          <KeyboardShortcutsDialog
+            scryfall={helpDialog === "scryfall"}
+            onClose={() => setHelpDialog(null)}
+          />
+        )}
         <IronsmithUnsupportedDeckModal />
         {accountsEnabled && <GuestNameConflictModal />}
         <RoomInviteOverlay />
@@ -166,7 +177,9 @@ export function AppShell() {
             />
           )}
           {/* Play cancels in-flight launches on unmount, so keep the outlet stable here. */}
-          <Outlet />
+          <ScryfallSearchHelpContext.Provider value={openScryfallHelp}>
+            <Outlet />
+          </ScryfallSearchHelpContext.Provider>
         </main>
         {!isImmersiveRoute && <TermsNotice />}
       </div>

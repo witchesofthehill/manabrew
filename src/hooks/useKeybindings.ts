@@ -59,10 +59,17 @@ export function useKeybindings(
           (!scope?.current || !modal.contains(scope.current))
         )
           continue;
-        if (editableTarget && !def.allowInEditable) continue;
+        const editable = def.allowInEditable;
+        if (
+          editableTarget &&
+          editable !== true &&
+          !(editable && e.target instanceof HTMLElement && e.target.closest(editable))
+        )
+          continue;
         const combo = resolveCombo(def.id, overrides);
         if (combo && combosMatch(pressed, combo)) {
-          if (def.id === "preview-dismiss" && e.repeat) return true;
+          if (e.repeat && (def.id === "preview-dismiss" || def.id === "show-shortcuts"))
+            return true;
           if (handler() === false) continue;
           return true;
         }

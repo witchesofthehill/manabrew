@@ -1,4 +1,4 @@
-import * as ort from "onnxruntime-web/wasm";
+import type * as Ort from "onnxruntime-web/wasm";
 import type { ScannerRequest, ScannerResponse } from "@/lib/collectionScanner.types";
 import { loadScannerPack } from "@/workers/collectionScannerPack";
 import type { ScannerCorners } from "@/workers/collectionScannerVision";
@@ -23,7 +23,7 @@ const realm = globalThis as unknown as ScannerRealm;
 const DETECTOR_SIZE = 384;
 const EMBEDDER_SIZE = 448;
 
-function disposeOutputs(outputs: ort.InferenceSession.ReturnType): void {
+function disposeOutputs(outputs: Ort.InferenceSession.ReturnType): void {
   let failures: unknown[] | undefined;
   for (const name in outputs) {
     try {
@@ -41,32 +41,35 @@ class ScannerRuntime {
     willReadFrequently: true,
   });
   private readonly detectorData = new Float32Array(3 * DETECTOR_SIZE * DETECTOR_SIZE);
-  private readonly detectorTensor = new ort.Tensor("float32", this.detectorData, [
-    1,
-    3,
-    DETECTOR_SIZE,
-    DETECTOR_SIZE,
-  ]);
+  private readonly detectorTensor: Ort.Tensor;
   private readonly embedderData = new Float32Array(3 * EMBEDDER_SIZE * EMBEDDER_SIZE);
-  private readonly embedderTensor = new ort.Tensor("float32", this.embedderData, [
-    1,
-    3,
-    EMBEDDER_SIZE,
-    EMBEDDER_SIZE,
-  ]);
+  private readonly embedderTensor: Ort.Tensor;
   private readonly crop = new ImageData(EMBEDDER_SIZE, EMBEDDER_SIZE);
-  private readonly detector: ort.InferenceSession;
-  private readonly embedder: ort.InferenceSession;
+  private readonly detector: Ort.InferenceSession;
+  private readonly embedder: Ort.InferenceSession;
   private readonly ranking: ScannerRanking;
 
   constructor(
-    detector: ort.InferenceSession,
-    embedder: ort.InferenceSession,
+    Tensor: typeof Ort.Tensor,
+    detector: Ort.InferenceSession,
+    embedder: Ort.InferenceSession,
     ranking: ScannerRanking,
   ) {
     this.detector = detector;
     this.embedder = embedder;
     this.ranking = ranking;
+    this.detectorTensor = new Tensor("float32", this.detectorData, [
+      1,
+      3,
+      DETECTOR_SIZE,
+      DETECTOR_SIZE,
+    ]);
+    this.embedderTensor = new Tensor("float32", this.embedderData, [
+      1,
+      3,
+      EMBEDDER_SIZE,
+      EMBEDDER_SIZE,
+    ]);
     if (
       !this.detectorContext ||
       detector.inputNames[0] !== "image" ||
@@ -204,15 +207,18 @@ async function processRequest(request: ScannerRequest): Promise<void> {
       realm.postMessage({ type: "progress", loaded, total });
     };
     const pack = await loadScannerPack(request.manifestUrl, progress);
+    // Load the verified pack module so builds without the pack do not distribute ONNX Runtime.
+    const ort: typeof Ort = await import(/* @vite-ignore */ pack.ortApi);
     ort.env.wasm.wasmPaths = pack.wasmPaths;
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;
-    let detector: ort.InferenceSession | undefined;
-    let embedder: ort.InferenceSession | undefined;
+    let detector: Ort.InferenceSession | undefined;
+    let embedder: Ort.InferenceSession | undefined;
     try {
       detector = await ort.InferenceSession.create(pack.detector, { executionProviders: ["wasm"] });
       embedder = await ort.InferenceSession.create(pack.embedder, { executionProviders: ["wasm"] });
       runtime = new ScannerRuntime(
+        ort.Tensor,
         detector,
         embedder,
         new ScannerRanking(pack.embeddings, pack.records),

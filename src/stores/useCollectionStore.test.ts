@@ -18,7 +18,14 @@ vi.mock("@/api/hub", () => {
     }
   }
 
-  return { fetchAccountCollection, HubRequestError, saveAccountCollection };
+  class HubRequestNotDispatchedError extends Error {}
+
+  return {
+    fetchAccountCollection,
+    HubRequestError,
+    HubRequestNotDispatchedError,
+    saveAccountCollection,
+  };
 });
 vi.mock("@/stores/useAuthStore", () => ({
   useAuthStore: {

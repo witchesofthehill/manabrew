@@ -2,13 +2,13 @@
 
 ## Outcome and scope
 
-A signed-in user selects **Scan cards** in **My Collection** to open the full-screen scanner, then selects **Start camera** and presents one card at a time. Continuous scan queues each presentation once, including uncertain matches that need review. **Finish scanning** stops capture for printing, finish, condition, and quantity review. Save the reviewed cards in one collection batch or create a deck draft without changing the collection. Camera frames stay on the device.
+A signed-in user selects **Scan cards** in **My Collection** to open the full-screen scanner. Default builds support manual printing search, review, and save. In an approved recognition build, the user can select **Start camera** and present one card at a time. Continuous scan queues each presentation once, including uncertain matches that need review. **Finish scanning** stops capture for printing, finish, condition, and quantity review. Save the reviewed cards in one collection batch or create a deck draft without changing the collection. Camera frames stay on the device.
 
 The **Preview** panel sits above the scan list and starts on the newest scan. Hover over or focus a row to preview its printing. Select the row to edit it or resolve an uncertain match.
 
 In a scan's details, choose **Change printing** to compare paper editions by artwork, set, and collector number. The current printing is marked. Edit the copy's finish, condition, and quantity under **Copy details**.
 
-The scanner is available on web and in desktop, iOS, and Android builds. Use continuous camera capture where the browser or WebView supports it. Use a photo if live capture is unavailable, or search by name or printing code if recognition cannot run. A cached pack supports offline recognition, but exact-printing lookup and account sync may still need a network connection.
+The scanner is available on web and in desktop, iOS, and Android builds. Camera and photo recognition require the explicit build opt-in described below. In those builds, use continuous camera capture where the browser or WebView supports it, or use a photo if live capture is unavailable. Manual search by name or printing code does not require the pack. A cached pack supports offline recognition, but exact-printing lookup and account sync may still need a network connection.
 
 My Collection records name, set code, collector number, foil or non-foil finish, optional condition, and quantity. Copies of the same printing and finish with different conditions stay on separate rows. Collection CSVs preserve condition. A deck draft keeps the printing and finish, not the condition. Keep original ManaBox CSVs for fields Manabrew doesn't track, including language, binders, purchase price, and etched foil as a separate finish.
 
@@ -51,13 +51,20 @@ Foil remains an explicit choice. Scryfall can limit the available finishes but c
 
 ## 4. Ship and operate it
 
-- Assemble the checksum-verified pack in web and native builds. Serve it from the app origin with the correct MIME types. Keep downloads off unrelated routes and preserve Forge's cross-origin isolation.
+- Exclude the recognition pack from default web and native builds, including packs already staged in the working tree. Only approved or internal builds may opt in after a rights review for their intended audience. For those builds, assemble the checksum-verified pack and serve it from the app origin with the correct MIME types. Keep downloads off unrelated routes and preserve Forge's cross-origin isolation.
 - Refresh the catalog as a complete snapshot. Test each installed build separately. Use WebView capture where supported; photo and manual search do not need live camera permission. No microphone, recording, or gallery-write permission is needed.
 - Keep scan instrumentation local during evaluation. If production metrics are approved, use only aggregate durations, failure categories, and counts via the existing privacy-reviewed analytics path. No frames, OCR text, printing IDs, card names, or collection contents in logs, analytics, or error reports.
 
 ### Local development
 
-Run `yarn stage:collection-scanner` before you start Vite. Sign in, open **My Collection → Scan cards**, then select **Start camera** or **Use photo**. No `public/config.js` change is needed.
+Manual scanner search needs no staging. For private recognition development only, explicitly stage and enable the pack:
+
+```sh
+VITE_COLLECTION_SCANNER_PACK=approved yarn stage:collection-scanner
+VITE_COLLECTION_SCANNER_PACK=approved yarn web
+```
+
+Sign in, open **My Collection → Scan cards**, then select **Start camera** or **Use photo**. No `public/config.js` change is needed. Do not publish the staged files or resulting build without clearance for the intended audience.
 
 Re-stage packs whose manifest still names `.gz` catalog files. Vite labels those files as HTTP gzip, so the browser decodes them before the scanner can check their compressed lengths and hashes. The current pack uses `.bin` paths and declares gzip in the manifest for the scanner to decode after verification.
 
@@ -65,7 +72,11 @@ Stage the pack before starting Vite. If Vite is already running in Docker, resta
 
 ### Deployed web and native builds
 
-Release builds include the versioned pack at `/collection-scanner/`. The staging script pins CollectorVision `5b562f4`, catalog v100, Cornelius 2.12, Milo 1.0, ONNX Runtime Web 1.22.0, Tesseract.js 6.0.1/core 6.0.0, and English `tessdata_fast`. It checks hashes and includes upstream notices. The generated pack stays out of Git. Serve the compressed catalog files without `Content-Encoding: gzip`.
+Default release builds do not stage or copy `/collection-scanner/`, even if it already exists under `public/`. They retain manual scanner search and review. No catalog redistribution clearance is recorded.
+
+After documenting clearance for the intended audience, set `VITE_COLLECTION_SCANNER_PACK=approved` on the web or native build command. For `Dockerfile.web`, pass `--build-arg VITE_COLLECTION_SCANNER_PACK=approved`. This is the same opt-in for staging, asset copying, and camera/photo recognition. It is not a runtime setting and does not itself grant redistribution rights. See [deployment requirements](DEPLOY.md#collection-scanner-recognition-pack).
+
+Opted-in builds include the versioned pack at `/collection-scanner/`. The staging script pins CollectorVision `5b562f4`, catalog v100, Cornelius 2.12, Milo 1.0, ONNX Runtime Web 1.22.0, Tesseract.js 6.0.1/core 6.0.0, and English `tessdata_fast`. It checks asset hashes and copies notices. ONNX Runtime's MIT license and third-party notices come through jsDelivr's mirror of its official `v1.22.0` source with pinned SHA-256 hashes, not the npm package root. The generated pack stays out of Git. Serve the compressed catalog files without `Content-Encoding: gzip`.
 
 The IndexedDB cache contains model and catalog assets, not scans. An unavailable pack or failed Scryfall lookup leaves manual review available; the ability to recognize offline does not guarantee exact-printing metadata or account sync offline.
 
@@ -87,7 +98,7 @@ Use `yarn tsc -b` and scoped lint for the implementation. Run the existing colle
 
 ### Local verification
 
-Private staging produced `cv-v100-489a2c57285ac6ad` with 62,014,225 bytes of checked assets. A non-UI WASM run on the pinned upstream Scrying Glass photo ranked the exact printing (`UDS 137`) first at 0.922 similarity. That verifies the model and catalog work together on one fixture; it is not an accuracy or phone performance measurement.
+An earlier private staging run produced `cv-v100-489a2c57285ac6ad` with 62,014,225 bytes of checked assets. A non-UI WASM run on the pinned upstream Scrying Glass photo ranked the exact printing (`UDS 137`) first at 0.922 similarity. That verifies the model and catalog work together on one fixture; it is not an accuracy or phone performance measurement. These checks do not establish redistribution clearance.
 
 The initial production Vite build generated separate dialog and recognition worker bundles. The fixture did not test camera access or establish device acceptance.
 

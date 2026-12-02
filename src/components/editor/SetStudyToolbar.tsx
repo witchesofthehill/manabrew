@@ -60,7 +60,7 @@ export function SetStudyToolbar({
   return (
     <>
       {showResultControls && (
-        <div className="flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11 lg:col-start-1 lg:row-start-1 lg:justify-end">
+        <div className="flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11 @4xl/card-search:col-start-1 @4xl/card-search:row-start-1 @4xl/card-search:justify-end">
           <SetStudyPicker
             value={setCode}
             onChange={onSetChange}
@@ -85,7 +85,8 @@ export function SetStudyToolbar({
       <div
         className={cn(
           "flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11",
-          showResultControls && "lg:col-start-3 lg:row-start-1 lg:justify-start",
+          showResultControls &&
+            "@4xl/card-search:col-start-3 @4xl/card-search:row-start-1 @4xl/card-search:justify-start",
         )}
       >
         {filtersToggle}

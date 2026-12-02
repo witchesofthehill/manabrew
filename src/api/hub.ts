@@ -61,6 +61,8 @@ export class HubRequestError extends Error {
   }
 }
 
+export class HubRequestNotDispatchedError extends Error {}
+
 function missingCapabilityFromBody(body: string): Capability | null {
   try {
     const parsed = JSON.parse(body) as { capability?: Capability };
@@ -83,7 +85,9 @@ export async function hubRequest(
       useAuthStore.getState().refreshToken !== refreshToken ||
       useAuthStore.getState().account?.id !== account?.id)
   )
-    throw new Error("Collection account changed before this request could sync");
+    throw new HubRequestNotDispatchedError(
+      "Collection account changed before this request could sync",
+    );
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await platformFetch(`${getHubApiUrl()}${path}`, { ...init, headers });

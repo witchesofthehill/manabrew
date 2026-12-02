@@ -1,5 +1,5 @@
 import { ArrowLeft, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBeforeUnload, useBlocker, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { COLLECTION_SCANNER_PACK_AVAILABLE } from "@/featureFlags";
 import { useIsDesktop } from "@/hooks/useBreakpoints";
 import { collectionCardKey } from "@/lib/collection";
 import { ROUTES } from "@/lib/constants";
@@ -31,10 +32,11 @@ import { CollectionScannerReview } from "./CollectionScannerReview";
 import { CollectionScannerSettings } from "./CollectionScannerSettings";
 import { CollectionSyncNotice } from "./CollectionSyncNotice";
 import { CardPresentation } from "./collectionScannerEvidence";
-import { resolveScan } from "./collectionScannerResolve";
+import { resolveScan, type PrintingReview } from "./collectionScannerResolve";
 import { useCollectionScannerCapture } from "./useCollectionScannerCapture";
 
 const MAX_CHECKING_PRINTINGS = 4;
+const PRINTING_CHECK_TIMEOUT_MS = 15_000;
 
 export default function CollectionScanner({
   accountId,
@@ -68,6 +70,7 @@ export default function CollectionScanner({
   const signingIn = useSignInDialog((state) => state.open);
   const draftKey = `manabrew-collection-scan:${accountId}`;
   const photoAllowed =
+    COLLECTION_SCANNER_PACK_AVAILABLE &&
     window.isSecureContext &&
     (location.protocol === "https:" || location.protocol === "http:") &&
     typeof OffscreenCanvas !== "undefined" &&
@@ -104,13 +107,15 @@ export default function CollectionScanner({
   const committed = useRef(false);
   const draftSavedForSignIn = useRef(false);
   const mounted = useRef(false);
-  const checking = useRef(0);
+  const [checking] = useState(() => new Map<number, number>());
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      for (const timeout of checking.values()) clearTimeout(timeout);
+      checking.clear();
     };
-  }, []);
+  }, [checking]);
   const accountIsCurrent = () => useAuthStore.getState().account?.id === accountId;
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -142,8 +147,9 @@ export default function CollectionScanner({
 
   const capture = useCollectionScannerCapture({
     frameMode: () => {
-      if (presentation.waitingForRemoval || checking.current >= MAX_CHECKING_PRINTINGS)
+      if (presentation.waitingForRemoval || checking.size >= MAX_CHECKING_PRINTINGS) {
         return "presence";
+      }
       return presentation.hasPreviousFrame ? "footer" : "rank";
     },
     paused: reviewing || captureOverlayOpen || leaving || sessionExpired,
@@ -158,7 +164,7 @@ export default function CollectionScanner({
         if (wasWaiting && !presentation.waitingForRemoval) setWaitingForRemoval(false);
         if (!stable) return false;
       }
-      if (checking.current >= MAX_CHECKING_PRINTINGS) return false;
+      if (checking.size >= MAX_CHECKING_PRINTINGS) return false;
       if (frame.presence !== "present") {
         setScanNotice("No card found. Keep all four corners in view.");
         return false;
@@ -172,26 +178,27 @@ export default function CollectionScanner({
         review: { candidates: frame.candidates },
         checking: true,
       };
-      checking.current++;
       setEntries((previous) => [...previous, entry]);
       setScanNotice(null);
       playSound("buttonClick");
       haptic("confirm");
-      const current = () => mounted.current && accountIsCurrent();
-      void resolveScan(frame, ocr, setLock, current)
-        .catch(() => entry.review)
-        .then((result) => {
-          checking.current--;
-          if (!mounted.current) return;
-          if (current() && "card" in result) {
-            addPrinting(result.card, entry);
-          } else {
-            const review = "card" in result ? entry.review : result;
-            setEntries((previous) =>
-              previous.map((item) => (item === entry ? { id: entry.id, review } : item)),
-            );
-          }
-        });
+      const current = () => mounted.current && accountIsCurrent() && checking.has(entry.id);
+      const finish = (result: PrintingReview | { card: ScryfallCard }) => {
+        if (!clearPrintingCheck(entry.id) || !mounted.current) return;
+        if (accountIsCurrent() && "card" in result) {
+          addPrinting(result.card, entry);
+        } else {
+          const review = "card" in result ? entry.review : result;
+          setEntries((previous) =>
+            previous.map((item) => (item === entry ? { id: entry.id, review } : item)),
+          );
+        }
+      };
+      checking.set(
+        entry.id,
+        window.setTimeout(() => finish(entry.review), PRINTING_CHECK_TIMEOUT_MS),
+      );
+      void resolveScan(frame, ocr, setLock, current).then(finish, () => finish(entry.review));
       return true;
     },
   });
@@ -237,7 +244,15 @@ export default function CollectionScanner({
     setReviewing(true);
   }
 
+  function clearPrintingCheck(id: number) {
+    const timeout = checking.get(id);
+    if (timeout === undefined) return false;
+    clearTimeout(timeout);
+    return checking.delete(id);
+  }
+
   function removeEntry(id: number) {
+    clearPrintingCheck(id);
     setEntries((previous) => previous.filter((entry) => entry.id !== id));
     setSelected(null);
     setError("");
@@ -265,13 +280,17 @@ export default function CollectionScanner({
     showSignIn();
   }
 
-  function clearSavedDraft() {
+  const clearSavedDraft = useCallback(() => {
     try {
       sessionStorage.removeItem(draftKey);
+      draftSavedForSignIn.current = false;
     } catch {
       return;
     }
-  }
+  }, [draftKey]);
+  useLayoutEffect(() => {
+    if (entries.length === 0) clearSavedDraft();
+  }, [clearSavedDraft, entries.length]);
 
   async function addToCollection() {
     if (!canOutput || !collectionReady || outputInFlight.current || !accountIsCurrent()) return;
@@ -495,16 +514,18 @@ export default function CollectionScanner({
             )
           }
           settings={
-            <CollectionScannerSettings
-              setLock={setLock}
-              pickerOpen={setPickerOpen}
-              disabled={captureDisabled}
-              onSetLock={(set) => {
-                presentation.interrupt();
-                setSetLock(set);
-              }}
-              onPickerOpen={setSetPickerOpen}
-            />
+            photoAllowed && (
+              <CollectionScannerSettings
+                setLock={setLock}
+                pickerOpen={setPickerOpen}
+                disabled={captureDisabled}
+                onSetLock={(set) => {
+                  presentation.interrupt();
+                  setSetLock(set);
+                }}
+                onPickerOpen={setSetPickerOpen}
+              />
+            )
           }
           onStart={() => {
             setScanNotice(null);

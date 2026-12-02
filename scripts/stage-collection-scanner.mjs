@@ -40,6 +40,14 @@ const pins = {
     size: 4113088,
     sha256: "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
   },
+  ortLicense: {
+    url: "https://cdn.jsdelivr.net/gh/microsoft/onnxruntime@v1.22.0/LICENSE",
+    sha256: "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+  },
+  ortThirdPartyNotices: {
+    url: "https://cdn.jsdelivr.net/gh/microsoft/onnxruntime@v1.22.0/ThirdPartyNotices.txt",
+    sha256: "e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc",
+  },
 };
 
 async function download(pin) {
@@ -102,6 +110,10 @@ async function reusePack(recipe) {
 
 async function main() {
   if (process.argv.length !== 2) throw new Error("Usage: yarn stage:collection-scanner");
+  if (process.env.VITE_COLLECTION_SCANNER_PACK !== "approved")
+    throw new Error(
+      "Recognition pack staging requires VITE_COLLECTION_SCANNER_PACK=approved and redistribution clearance for the intended audience; see docs/COLLECTORVISION_SCAN_PLAN.md",
+    );
   const recipe = createHash("sha256")
     .update(await readFile(fileURLToPath(import.meta.url)))
     .update(await readFile(join(root, "yarn.lock")))
@@ -117,6 +129,8 @@ async function main() {
     assets[name] = { path, size: data.length, sha256: sha256(data), ...extra };
   };
   try {
+    for (const name of ["ortLicense", "ortThirdPartyNotices"])
+      await add(name, `notices/${name}.txt`, await download(pins[name]));
     for (const [name, path] of [
       ["detector", "cornelius-2.12.onnx"],
       ["embedder", "milo-1.0.0.onnx"],
@@ -180,6 +194,7 @@ async function main() {
         "onnxruntime-web",
         "1.22.0",
         [
+          ["ortApi", "dist/ort.wasm.min.mjs", "ort/ort.wasm.min.mjs"],
           ["ortMjs", "dist/ort-wasm-simd-threaded.mjs", "ort/ort-wasm-simd-threaded.mjs"],
           ["ortWasm", "dist/ort-wasm-simd-threaded.wasm", "ort/ort-wasm-simd-threaded.wasm"],
         ],

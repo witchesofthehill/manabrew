@@ -1,6 +1,11 @@
 import { create } from "zustand";
 
-import { fetchAccountCollection, HubRequestError, saveAccountCollection } from "@/api/hub";
+import {
+  fetchAccountCollection,
+  HubRequestError,
+  HubRequestNotDispatchedError,
+  saveAccountCollection,
+} from "@/api/hub";
 import { useAuthStore } from "@/stores/useAuthStore";
 
 const LOCAL_COLLECTION_KEY = "manabrew-card-collection";
@@ -112,8 +117,13 @@ function readPendingAccountCollections(): Record<string, PendingAccountCollectio
   }
 }
 
-function writePendingAccountCollection(accountId: string, draft: PendingAccountCollection) {
+function writePendingAccountCollection(
+  accountId: string,
+  draft: PendingAccountCollection,
+  expected?: PendingAccountCollection,
+) {
   const pending = readPendingAccountCollections();
+  if (expected && JSON.stringify(pending[accountId]) !== JSON.stringify(expected)) return;
   pending[accountId] = draft;
   localStorage.setItem(PENDING_ACCOUNT_COLLECTION_KEY, JSON.stringify(pending));
 }
@@ -222,6 +232,14 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
       version = saved.version ?? version + 1;
       break;
     } catch (error) {
+      if (error instanceof HubRequestNotDispatchedError) {
+        writePendingAccountCollection(
+          accountId,
+          uncertain ? draft : { quantities, syncedQuantities },
+          sending,
+        );
+        throw error;
+      }
       if (!(error instanceof HubRequestError)) throw error;
       const failure = syncFailure(error);
       if (error.status === 409 && attempt === 0) {

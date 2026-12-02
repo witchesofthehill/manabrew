@@ -62,6 +62,8 @@ import { CardPreviewRail } from "@/components/game/CardPreviewRail";
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
 import { useCardPreview, type CardPreviewController } from "@/hooks/useCardPreview";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { REDUCED_MOTION_QUERY } from "@/lib/responsive";
+import { useDeckEditorPane } from "./useDeckEditorPane";
 import type { ManaCode } from "@/types/scryfall";
 const COLOR_FILTERS = [
   {
@@ -1018,7 +1020,7 @@ export function CardSearch({
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
   const [detailCard, setDetailCard] = useState<ScryfallCard | null>(null);
-  const [previewCollapsed, setPreviewCollapsed] = useState(true);
+  const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [browseFilters, setBrowseFilters] = useState<SearchFilters>(() => ({
     ...INITIAL_FILTERS,
     advanced: {
@@ -1076,8 +1078,20 @@ export function CardSearch({
     collection && baseQuery ? `(${baseQuery}) game:paper -is:digital` : baseQuery;
   const landing = standalone && !text.trim() && !effectiveQuery;
   const fitsPreviewRail = useMediaQuery("(min-width: 64rem) and (any-hover: hover)");
-  const showPreviewRail = standalone && !landing && fitsPreviewRail;
+  const showPreviewRail = !!standalone && !landing && fitsPreviewRail;
   const previewActive = showPreviewRail && !previewCollapsed;
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const {
+    ref: previewRef,
+    dockRef: previewDockRef,
+    visible: previewVisible,
+    closing: previewClosing,
+  } = useDeckEditorPane(
+    previewActive,
+    reducedMotion || !showPreviewRail,
+    true,
+    "var(--deck-editor-preview-tab-width)",
+  );
   useKeybindings({
     ...(standalone && { "card-search-focus": focusSearchInput }),
     ...(showPreviewRail && {
@@ -1284,7 +1298,7 @@ export function CardSearch({
     </Button>
   );
   const SearchResult = viewMode === "grid" ? DraggableCardGrid : DraggableCardRow;
-  return (
+  const searchPanel = (
     <CardBrowsePanel>
       <CardBrowsePanel.Toolbar
         standalone={standalone}
@@ -1396,14 +1410,16 @@ export function CardSearch({
               landing
                 ? "mx-auto grid max-w-md grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-3 lg:gap-x-3"
                 : standalone &&
-                    "flex flex-wrap items-start justify-center gap-2 lg:grid lg:grid-cols-[minmax(20rem,1fr)_minmax(0,var(--container-md))_minmax(20rem,1fr)] lg:gap-x-3",
+                    "flex flex-wrap items-start justify-center gap-2 @4xl/card-search:grid @4xl/card-search:grid-cols-[minmax(20rem,1fr)_minmax(0,var(--container-md))_minmax(20rem,1fr)] @4xl/card-search:gap-x-3",
             )}
           >
             <div
               className={cn(
                 "flex items-start gap-2",
                 standalone && "w-full justify-center",
-                standalone && !landing && "lg:col-start-2 lg:row-start-1",
+                standalone &&
+                  !landing &&
+                  "@4xl/card-search:col-start-2 @4xl/card-search:row-start-1",
               )}
             >
               <div
@@ -2006,18 +2022,6 @@ export function CardSearch({
             )}
           </div>
         </CardBrowsePanel.Body>
-        {showPreviewRail && (
-          <CardPreviewRail
-            preview={preview}
-            collapsed={previewCollapsed}
-            onCollapsedChange={setPreviewCollapsed}
-            renderDetails={(card) => (
-              <div className="shrink-0">
-                <CardPreviewDetails card={card} />
-              </div>
-            )}
-          />
-        )}
       </div>
 
       {detailCard && (
@@ -2045,5 +2049,27 @@ export function CardSearch({
         <HoverCardPreview preview={preview} pinned imageSize="normal" />
       )}
     </CardBrowsePanel>
+  );
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]">
+      <div className="@container/card-search min-h-0">{searchPanel}</div>
+      {showPreviewRail && (
+        <div ref={previewDockRef} className="min-h-0 min-w-0 w-max overflow-clip">
+          <CardPreviewRail
+            preview={preview}
+            collapsed={!previewVisible}
+            expandedRef={previewRef}
+            expandedInert={previewClosing}
+            onCollapsedChange={setPreviewCollapsed}
+            renderDetails={(card) => (
+              <div className="shrink-0">
+                <CardPreviewDetails card={card} />
+              </div>
+            )}
+          />
+        </div>
+      )}
+    </div>
   );
 }

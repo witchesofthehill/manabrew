@@ -36,6 +36,7 @@ const requiredAssets = [
   "embedder",
   "embeddings",
   "records",
+  "ortApi",
   "ortMjs",
   "ortWasm",
   "ocrWorker",
@@ -370,6 +371,7 @@ export async function loadScannerPack(
     embedder: await assets.embedder.arrayBuffer(),
     embeddings,
     records,
+    ortApi: objectUrl(assets.ortApi, "text/javascript"),
     wasmPaths: {
       mjs: objectUrl(assets.ortMjs, "text/javascript"),
       wasm: objectUrl(assets.ortWasm, "application/wasm"),

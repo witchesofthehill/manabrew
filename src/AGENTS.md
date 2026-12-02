@@ -76,7 +76,7 @@ Deep subsystem docs split out of this file:
 
 ## Collection scanner
 
-The scanner is available in web and installed builds. Recognition loads on first capture. In Vite development, stage the pack first; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development).
+Manual card entry is available in web and installed builds. Camera and photo recognition require an approved build with the recognition pack; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development).
 
 ## Deck editor
 

@@ -81,6 +81,26 @@ header {
 - The web path is not offline-capable today
 - Scryfall metadata/images are fetched by the browser directly from Scryfall or the asset bucket. Never put a proxy in front of image data; see `src/AGENTS.md`.
 
+## Collection scanner recognition pack
+
+Default web and native artifacts exclude the pinned Scryfall-derived recognition pack. They still offer manual scanner search, printing review, collection save, and deck drafts. A pack already staged under `public/collection-scanner/` is not copied into a default Vite build. The default Docker build does not stage it either.
+
+No catalog redistribution clearance is recorded. Before distributing a recognition-enabled build, record approval for its intended audience, the pinned catalog and model revisions, the applicable terms, and the required notices and source offer. The code license alone does not grant rights to Scryfall-derived data or images. Internal access is not a substitute for that review.
+
+For an approved build, set one build-time opt-in:
+
+```sh
+VITE_COLLECTION_SCANNER_PACK=approved yarn vite:build
+# Or on the native build command:
+VITE_COLLECTION_SCANNER_PACK=approved yarn build
+# Or on the web image build:
+docker build -f Dockerfile.web --build-arg VITE_COLLECTION_SCANNER_PACK=approved .
+```
+
+Only the exact value `approved` enables staging, packaging, and camera/photo recognition. Leave it unset for public-by-default builds. Do not add it to shared release defaults or runtime `config.js`. To return to a manual-only release, unset it and rebuild the artifact. See the [scanner plan](COLLECTORVISION_SCAN_PLAN.md#local-development) for explicit private development staging.
+
+The opted-in pack includes ONNX Runtime 1.22.0's MIT license and third-party notices from the official pinned source. Preserve the entire active pack's `notices/` directory. Its presence does not clear catalog or model redistribution.
+
 ## Prerequisites
 
 - Docker + Docker Compose (with BuildKit support)
@@ -353,7 +373,7 @@ yarn ios:build --no-sign
 # → src-tauri/gen/apple/build/arm64/Manabrew.ipa
 ```
 
-Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime. Their native game-data resource is `cardset.rkyv`; scanner assets ship with the frontend. On Android the cardset archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
+Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime. Their native game-data resource is `cardset.rkyv`; approved builds include the scanner pack with the frontend. On Android the cardset archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
 
 ### Android APK
 

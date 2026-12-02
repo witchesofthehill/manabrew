@@ -50,8 +50,11 @@ FROM base AS builder
 COPY package.json yarn.lock ./
 RUN corepack enable && yarn install --frozen-lockfile
 
+ARG VITE_COLLECTION_SCANNER_PACK=
+ENV VITE_COLLECTION_SCANNER_PACK=${VITE_COLLECTION_SCANNER_PACK}
+
 COPY scripts/stage-collection-scanner.mjs ./scripts/
-RUN yarn stage:collection-scanner
+RUN if [ "$VITE_COLLECTION_SCANNER_PACK" = approved ]; then yarn stage:collection-scanner; fi
 
 # Cook the dependency graph for each compile `yarn build:web` performs: the
 # native cardset-archive builder, the wasm engine, and the (debug) xtask that

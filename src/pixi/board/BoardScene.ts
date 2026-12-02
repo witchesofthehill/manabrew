@@ -1636,7 +1636,11 @@ export class BoardScene {
         if (e.button !== 0) return;
         if (this.dragHandler.justDraggedCardIds.has(sprite.card.id)) return;
         if (this.longPress.consumeTap(sprite.card.id)) return;
-        const state = region?.getLastState();
+        const state = region?.getLastState() ?? null;
+        if (isAttackerTap(state, sprite.card.id)) {
+          this.callbacks.onAttackerClick?.(sprite.card);
+          return;
+        }
         if (state?.selectableCardIds?.includes(sprite.card.id)) {
           this.callbacks.onClickCard?.(sprite.card);
           return;

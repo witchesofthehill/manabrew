@@ -1288,7 +1288,7 @@ export function CardSearch({
     <CardBrowsePanel>
       <CardBrowsePanel.Toolbar
         standalone={standalone}
-        className={cn(landing && "max-h-full border-b-0")}
+        className={cn(standalone && "border-b-0", landing && "max-h-full")}
       >
         {onClose && (
           <div className="flex items-center gap-2 xl:@deck-browse-dock/deck-panes:hidden">
@@ -1393,20 +1393,23 @@ export function CardSearch({
           )}
           <div
             className={cn(
-              standalone &&
-                "flex flex-wrap items-start justify-center gap-2 lg:grid lg:grid-cols-[minmax(20rem,1fr)_minmax(0,var(--container-md))_minmax(20rem,1fr)] lg:gap-x-3",
+              landing
+                ? "mx-auto grid max-w-md grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-3 lg:gap-x-3"
+                : standalone &&
+                    "flex flex-wrap items-start justify-center gap-2 lg:grid lg:grid-cols-[minmax(20rem,1fr)_minmax(0,var(--container-md))_minmax(20rem,1fr)] lg:gap-x-3",
             )}
           >
             <div
               className={cn(
                 "flex items-start gap-2",
-                standalone && "w-full justify-center lg:col-start-2 lg:row-start-1",
+                standalone && "w-full justify-center",
+                standalone && !landing && "lg:col-start-2 lg:row-start-1",
               )}
             >
               <div
                 className={cn(
                   "relative min-w-0 flex-1",
-                  standalone && "max-w-md",
+                  standalone && !landing && "max-w-md",
                   replacement && "hidden",
                 )}
               >
@@ -1472,6 +1475,21 @@ export function CardSearch({
               >
                 {viewToggle}
               </SetStudyToolbar>
+            )}
+            {landing && (
+              <div className="col-span-full flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                <div>
+                  <h2 className="text-ui-label font-semibold">Study a set</h2>
+                  <p className="text-ui-meta text-muted-foreground">
+                    Browse cards before a draft or prerelease.
+                  </p>
+                </div>
+                <SetStudyPicker
+                  value={advanced.set}
+                  onChange={(code) => setAdv("set", code)}
+                  className="ml-auto w-auto sm:w-auto"
+                />
+              </div>
             )}
           </div>
         </div>
@@ -1826,21 +1844,6 @@ export function CardSearch({
                 <AppSelectOption value="desc">Descending</AppSelectOption>
               </AppSelect>
             </FilterRow>
-          </div>
-        )}
-        {landing && (
-          <div className="mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 border-t pt-3">
-            <div>
-              <h2 className="text-ui-label font-semibold">Study a set</h2>
-              <p className="text-ui-meta text-muted-foreground">
-                Browse cards before a draft or prerelease.
-              </p>
-            </div>
-            <SetStudyPicker
-              value={advanced.set}
-              onChange={(code) => setAdv("set", code)}
-              className="w-auto sm:w-auto"
-            />
           </div>
         )}
       </CardBrowsePanel.Toolbar>

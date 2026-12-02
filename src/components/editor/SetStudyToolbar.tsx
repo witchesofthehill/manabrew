@@ -82,7 +82,12 @@ export function SetStudyToolbar({
           </label>
         </div>
       )}
-      <div className="flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11 lg:col-start-3 lg:row-start-1 lg:justify-start">
+      <div
+        className={cn(
+          "flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11",
+          showResultControls && "lg:col-start-3 lg:row-start-1 lg:justify-start",
+        )}
+      >
         {filtersToggle}
         {showResultControls && grid && (
           <CardSizeSlider value={cardSize} onChange={onCardSizeChange} />

@@ -169,11 +169,14 @@ export function ScryfallQueryEditor({
   }, [value]);
 
   return (
-    <div className="flex min-w-0 items-start gap-1" data-scryfall-query-editor="">
+    <div
+      className="flex min-w-0 items-start gap-1 [--query-min-height:max(2.25rem,var(--ui-control-height))]"
+      data-scryfall-query-editor=""
+    >
       <div
         ref={hostRef}
         className={cn(
-          "flex min-h-(--query-min-height) max-h-[min(calc(8lh+1.5rem),40dvh)] min-w-0 w-full flex-1 resize-y flex-col overflow-hidden rounded-md border border-input text-ui-input shadow-sm [--query-min-height:max(2.25rem,var(--ui-control-height))] focus-within:ring-1 focus-within:ring-ring",
+          "flex min-h-(--query-min-height) max-h-[min(calc(8lh+1.5rem),40dvh)] min-w-0 w-full flex-1 resize-y flex-col overflow-hidden rounded-md border border-input text-ui-input shadow-sm focus-within:ring-1 focus-within:ring-ring",
           className,
         )}
       />
@@ -181,7 +184,7 @@ export function ScryfallQueryEditor({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="shrink-0 text-muted-foreground"
+          className="min-h-(--query-min-height) shrink-0 text-muted-foreground"
           aria-label="Open Scryfall syntax cheat sheet"
           aria-haspopup="dialog"
           title="Scryfall syntax cheat sheet"

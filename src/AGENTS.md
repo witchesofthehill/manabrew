@@ -76,7 +76,7 @@ Deep subsystem docs split out of this file:
 
 ## Collection scanner
 
-The collection scanner is on in Vite browser development. Stage the recognition pack before opening My Collection; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development) for assets and deployed-build gates.
+The scanner is available in web and installed builds. Recognition loads on first capture. In Vite development, stage the pack first; see [scanner setup](../docs/COLLECTORVISION_SCAN_PLAN.md#local-development).
 
 ## Deck editor
 

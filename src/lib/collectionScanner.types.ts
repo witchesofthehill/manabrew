@@ -13,13 +13,14 @@ export interface ScannerOcrAssets {
   langPath: string;
 }
 
+export type ScannerFrameMode = "presence" | "rank" | "footer";
+
 export type ScannerRequest =
-  | { type: "init" | "prefetch"; manifestUrl: string }
-  | { type: "frame"; id: number; bitmap: ImageBitmap; set: string; mode: "still" | "live" };
+  | { type: "init"; manifestUrl: string }
+  | { type: "frame"; id: number; bitmap: ImageBitmap; set: string; mode: ScannerFrameMode };
 
 export type ScannerResponse =
   | { type: "progress"; loaded: number; total: number }
-  | { type: "prefetched" }
   | { type: "ready"; ocr: ScannerOcrAssets; savedForOffline: boolean }
   | {
       type: "result";

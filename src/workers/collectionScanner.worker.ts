@@ -1,7 +1,6 @@
 import * as ort from "onnxruntime-web/wasm";
 import type { ScannerRequest, ScannerResponse } from "@/lib/collectionScanner.types";
-import { clearVisualMatch } from "@/lib/collectionScanner.types";
-import { loadScannerPack, prefetchScannerPack } from "@/workers/collectionScannerPack";
+import { loadScannerPack } from "@/workers/collectionScannerPack";
 import type { ScannerCorners } from "@/workers/collectionScannerVision";
 import {
   fillScannerInput,
@@ -117,7 +116,7 @@ class ScannerRuntime {
         disposeOutputs(detection);
       }
       this.ranking.reset();
-      if (corners) {
+      if (corners && request.mode !== "presence") {
         source = context.getImageData(0, 0, canvas.width, canvas.height);
         rectifyScannerPixels(source, corners, this.crop);
         const set = request.set.trim().toLowerCase();
@@ -137,11 +136,7 @@ class ScannerRuntime {
       }
       const candidates = this.ranking.candidates().filter(({ score }) => score >= 0.48);
       const setConflict = this.ranking.setConflict;
-      if (
-        corners &&
-        source &&
-        (request.mode === "still" || !clearVisualMatch(candidates, setConflict))
-      ) {
+      if (corners && source && request.mode === "footer") {
         footer = scannerFooter(source, corners, this.ranking.rotated);
       }
       const response: ScannerResponse = {
@@ -208,11 +203,6 @@ async function processRequest(request: ScannerRequest): Promise<void> {
     const progress = (loaded: number, total: number) => {
       realm.postMessage({ type: "progress", loaded, total });
     };
-    if (request.type === "prefetch") {
-      await prefetchScannerPack(request.manifestUrl, progress);
-      realm.postMessage({ type: "prefetched" });
-      return;
-    }
     const pack = await loadScannerPack(request.manifestUrl, progress);
     ort.env.wasm.wasmPaths = pack.wasmPaths;
     ort.env.wasm.numThreads = 1;

@@ -35,7 +35,7 @@ inclusion, notice of modifications).
 
 The scanner worker adapts [CollectorVision's browser worker at `5b562f4`](https://github.com/HanClinto/CollectorVision/blob/5b562f4ec62fed6938891c4f2209426ff5a07c0a/examples/web_scanner/scanner.worker.mjs) under AGPL-3.0. Modified source is in [`src/workers`](./src/workers), including Manabrew's ranked printing search and collector-footer extraction. The [pack recipe](./scripts/stage-collection-scanner.mjs) pins the source, [Cornelius](https://huggingface.co/HanClinto/cornelius), [Milo](https://huggingface.co/HanClinto/milo), and the [Scryfall-derived catalog](https://github.com/HanClinto/CollectorVisionCatalog). It includes the upstream license notices, including ONNX Runtime Web, Tesseract.js, and its English language data.
 
-The web image includes the versioned pack as static assets. Review redistribution terms for future catalog revisions and [Scryfall data and images](https://scryfall.com/docs/api#use-of-scryfall-data-and-images) separately from the worker's code license.
+Production web, desktop, iOS, and Android builds include the versioned pack as static assets. Review redistribution terms for future catalog revisions and [Scryfall data and images](https://scryfall.com/docs/api#use-of-scryfall-data-and-images) separately from the worker's code license.
 
 ## Protocol — CC-BY-4.0
 

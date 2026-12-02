@@ -6,6 +6,7 @@ export function CollectionScannerReview({
   children,
   copies,
   pendingCount,
+  checkingCount,
   saving,
   canSave,
   collectionReady,
@@ -21,6 +22,7 @@ export function CollectionScannerReview({
   children?: ReactNode;
   copies: number;
   pendingCount: number;
+  checkingCount: number;
   saving: boolean;
   canSave: boolean;
   collectionReady: boolean;
@@ -35,6 +37,11 @@ export function CollectionScannerReview({
 }) {
   return (
     <div className="grid max-w-2xl gap-3">
+      {checkingCount > 0 && (
+        <p role="status" className="text-ui-meta text-muted-foreground">
+          {checkingCount === 1 ? "Checking 1 printing…" : `Checking ${checkingCount} printings…`}
+        </p>
+      )}
       {pendingCount > 0 && (
         <p className="text-ui-meta text-muted-foreground">
           {pendingCount === 1 ? "Check 1 printing" : `Check ${pendingCount} printings`} before

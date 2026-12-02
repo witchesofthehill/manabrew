@@ -60,8 +60,53 @@ async function download(pin) {
   return data;
 }
 
+function report(manifest) {
+  console.log(
+    JSON.stringify({
+      manifest: join(destination, "manifest.json"),
+      version: manifest.version,
+      bytes: Object.values(manifest.assets).reduce((sum, asset) => sum + asset.size, 0),
+    }),
+  );
+}
+
+async function reusePack(recipe) {
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(join(destination, "manifest.json"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT" || error instanceof SyntaxError) return false;
+    throw error;
+  }
+  if (manifest.source?.recipe !== recipe) return false;
+  const { version, basePath, ...content } = manifest;
+  if (
+    version !== `cv-v100-${sha256(JSON.stringify(content)).slice(0, 16)}` ||
+    basePath !== `./${version}/`
+  )
+    throw new Error("Staged scanner manifest checksum mismatch");
+  for (const asset of Object.values(manifest.assets)) {
+    const hash = createHash("sha256");
+    let size = 0;
+    for await (const chunk of createReadStream(join(destination, version, asset.path))) {
+      size += chunk.length;
+      hash.update(chunk);
+    }
+    if (size !== asset.size || hash.digest("hex") !== asset.sha256)
+      throw new Error(`Staged scanner asset checksum mismatch: ${asset.path}`);
+  }
+  console.error(`Reusing scanner pack ${version}`);
+  report(manifest);
+  return true;
+}
+
 async function main() {
   if (process.argv.length !== 2) throw new Error("Usage: yarn stage:collection-scanner");
+  const recipe = createHash("sha256")
+    .update(await readFile(fileURLToPath(import.meta.url)))
+    .update(await readFile(join(root, "yarn.lock")))
+    .digest("hex");
+  if (await reusePack(recipe)) return;
   await mkdir(destination, { recursive: true });
   const temporary = await mkdtemp(join(destination, ".staging-"));
   const assets = {};
@@ -195,6 +240,7 @@ async function main() {
       dimensions: 128,
       embeddingModel: `milo-1.0.0@sha256:${pins.embedder.sha256}`,
       source: {
+        recipe,
         collectorVision: sourceRevision,
         catalog: catalogRevision,
         catalogVersion: 100,
@@ -224,13 +270,7 @@ async function main() {
     const manifestTemporary = join(destination, `.manifest-${process.pid}.json`);
     await writeFile(manifestTemporary, serialized);
     await rename(manifestTemporary, join(destination, "manifest.json"));
-    console.log(
-      JSON.stringify({
-        manifest: join(destination, "manifest.json"),
-        version,
-        bytes: Object.values(assets).reduce((sum, asset) => sum + asset.size, 0),
-      }),
-    );
+    report(manifest);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

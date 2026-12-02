@@ -19,7 +19,13 @@ interface LookupProps {
 }
 
 export function CollectionScannerLookup({ review, current, onChoose }: LookupProps) {
-  const [query, setQuery] = useState("");
+  const footer = review?.footerPrinting;
+  const code = review?.footerCode;
+  const [query, setQuery] = useState(
+    code && !footer
+      ? `${code.set.toUpperCase()} #${code.collectorNumber.replace(/^0+(?=\d)/, "")}`
+      : "",
+  );
   const [results, setResults] = useState<ScryfallCard[] | null>(null);
   const [printingName, setPrintingName] = useState(current?.name ?? "");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
@@ -84,12 +90,16 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
     }
   }
 
-  const footer = review?.footerPrinting;
   const candidates = review?.candidates.filter((candidate) => candidate.id !== footer?.id);
   const footerImage = footer && chooseImageUrisForCard(footer, { frontOnly: true })?.small;
   const hasSuggestions = Boolean(footer || candidates?.length);
   return (
     <div className="grid min-w-0 content-start gap-4">
+      {code && (
+        <p className="text-ui-body text-muted-foreground">
+          Read from card: {code.set.toUpperCase()} #{code.collectorNumber}
+        </p>
+      )}
       {hasSuggestions && (
         <section className="grid gap-2" aria-label="Suggested printings">
           <h4 className="text-ui-label font-semibold">Suggested printings</h4>

@@ -9,6 +9,14 @@ export class CardPresentation {
   private absentFrames = 0;
   private previous: string | null = null;
 
+  get waitingForRemoval() {
+    return this.latched;
+  }
+
+  get hasPreviousFrame() {
+    return this.previous !== null;
+  }
+
   observe(frame: ScannerFrame): boolean {
     if (frame.presence === "absent") {
       this.previous = null;
@@ -33,6 +41,11 @@ export class CardPresentation {
     this.latched = true;
     this.absentFrames = 0;
     this.previous = null;
+  }
+
+  rearm() {
+    this.latched = false;
+    this.interrupt();
   }
 
   interrupt() {

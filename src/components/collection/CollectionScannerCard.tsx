@@ -14,7 +14,7 @@ export type ScannerEntry =
       foil: boolean;
       condition?: CollectionCondition;
     }
-  | { id: number; review: PrintingReview };
+  | { id: number; review: PrintingReview; checking?: boolean };
 
 export function CollectionScannerCard({
   name,

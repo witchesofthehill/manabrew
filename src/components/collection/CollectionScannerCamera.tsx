@@ -1,4 +1,4 @@
-import { Camera, ImageUp, ScanLine, Search, VideoOff } from "lucide-react";
+import { Camera, ImageUp, Plus, Search, VideoOff } from "lucide-react";
 import { useRef, type ChangeEvent, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -7,34 +7,42 @@ interface ScannerCameraProps {
   video: Ref<HTMLVideoElement>;
   camera: "off" | "starting" | "live";
   cameraAllowed: boolean;
-  continuous: boolean;
+  photoAllowed: boolean;
   captureDisabled: boolean;
+  photoDisabled: boolean;
   progress: { loaded: number; total: number } | null;
   busy: boolean;
+  finishing: boolean;
+  liveStatus: string;
   error: string | null;
   notice: ReactNode;
   settings: ReactNode;
   children: ReactNode;
   onStart: () => void;
   onLookup: () => void;
+  onRepeat?: () => void;
   onStop: () => void;
-  onCapture: (file?: File) => void;
+  onCapture: (file: File) => void;
 }
 
 export function CollectionScannerCamera({
   video,
   camera,
   cameraAllowed,
-  continuous,
+  photoAllowed,
   captureDisabled,
+  photoDisabled,
   progress,
   busy,
+  finishing,
+  liveStatus,
   error,
   notice,
   settings,
   children,
   onStart,
   onLookup,
+  onRepeat,
   onStop,
   onCapture,
 }: ScannerCameraProps) {
@@ -52,15 +60,19 @@ export function CollectionScannerCamera({
     ? progress.total > 0
       ? `Loading scanner data… ${Math.round((100 * progress.loaded) / progress.total)}%`
       : "Preparing scanner data…"
-    : busy
-      ? "Checking printing…"
-      : starting
-        ? "Waiting for camera permission…"
-        : live && continuous
-          ? "Clear the frame between cards."
-          : !cameraAllowed
-            ? "Use a photo or find a card by name."
-            : null;
+    : finishing
+      ? "Finishing current scan…"
+      : busy
+        ? "Scanning photo…"
+        : starting
+          ? "Waiting for camera permission…"
+          : live
+            ? liveStatus
+            : !photoAllowed
+              ? "Camera and photo scanning are not supported here. Find the card by name."
+              : !cameraAllowed
+                ? "Use a photo or find a card by name."
+                : null;
 
   return (
     <>
@@ -113,14 +125,14 @@ export function CollectionScannerCamera({
               {live ? "Stop camera" : starting ? "Cancel camera" : "Start camera"}
             </Button>
           )}
-          {live && !continuous && (
+          {live && (
             <Button
-              variant="primary"
+              variant="outline"
               size="sm"
-              onClick={() => onCapture()}
-              disabled={captureDisabled}
+              onClick={onRepeat}
+              disabled={!onRepeat || captureDisabled || photoDisabled}
             >
-              <ScanLine aria-hidden="true" /> Scan card
+              <Plus aria-hidden="true" /> Scan another copy
             </Button>
           )}
           {!live && busy && (
@@ -128,20 +140,22 @@ export function CollectionScannerCamera({
               Cancel scan
             </Button>
           )}
+          {photoAllowed && (
+            <Button
+              variant={cameraAllowed ? "outline" : "primary"}
+              size="sm"
+              className={cn(cameraAllowed && "max-sm:w-9 max-sm:px-0")}
+              aria-label="Use photo"
+              title="Use photo"
+              disabled={captureDisabled || photoDisabled}
+              onClick={() => photos.current?.click()}
+            >
+              <ImageUp aria-hidden="true" />
+              <span className={cn(cameraAllowed && "hidden sm:inline")}>Use photo</span>
+            </Button>
+          )}
           <Button
-            variant={cameraAllowed ? "outline" : "primary"}
-            size="sm"
-            className={cn(cameraAllowed && "max-sm:w-9 max-sm:px-0")}
-            aria-label="Use photo"
-            title="Use photo"
-            disabled={captureDisabled}
-            onClick={() => photos.current?.click()}
-          >
-            <ImageUp aria-hidden="true" />
-            <span className={cn(cameraAllowed && "hidden sm:inline")}>Use photo</span>
-          </Button>
-          <Button
-            variant="outline"
+            variant={photoAllowed ? "outline" : "primary"}
             size="sm"
             className="max-sm:w-9 max-sm:px-0"
             aria-label="Find card"

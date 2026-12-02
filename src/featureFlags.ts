@@ -22,8 +22,6 @@ export const featureFlags = {
   emailSignIn: true,
   forgeWasm: false,
   cardFoil: true,
-  collectionScanner: false,
-  collectionScannerNativeCamera: false,
 } as const;
 
 export type FeatureFlag = keyof typeof featureFlags;
@@ -35,13 +33,7 @@ export function isFeatureEnabled(flag: FeatureFlag): boolean {
     import.meta.env.MODE !== "test" &&
     typeof window !== "undefined" &&
     !("__TAURI_INTERNALS__" in window);
-  if (
-    browserDevelopment &&
-    (flag === "accounts" ||
-      flag === "deckHub" ||
-      flag === "forgeWasm" ||
-      flag === "collectionScanner")
-  ) {
+  if (browserDevelopment && (flag === "accounts" || flag === "deckHub" || flag === "forgeWasm")) {
     return true;
   }
   return (

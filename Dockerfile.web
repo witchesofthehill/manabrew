@@ -165,7 +165,6 @@ RUN yarn build
 FROM caddy:2-alpine AS runtime
 
 COPY --from=frontend /build/dist/ /srv/manabrew/
-COPY --from=builder /build/public/collection-scanner/ /srv/manabrew/collection-scanner/
 COPY --from=website /repo/website/dist/landing/ /srv/landing/
 COPY --from=website /repo/website/dist/docs/ /srv/docs/
 

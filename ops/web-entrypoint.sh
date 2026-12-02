@@ -73,11 +73,6 @@ json_string() {
 		fi
 		;;
 	esac
-	if [ -r /srv/manabrew/collection-scanner/manifest.json ]; then
-		flags="${flags} collectionScanner: true,"
-	else
-		echo "[entrypoint] No scanner pack is staged; leaving Scan cards hidden." >&2
-	fi
 	if [ -n "${flags}" ]; then
 		echo "  featureFlags: {${flags} },"
 	fi

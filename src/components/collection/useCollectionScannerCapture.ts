@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { ScannerFrame } from "@/lib/collectionScanner.types";
+import type { ScannerFrame, ScannerFrameMode } from "@/lib/collectionScanner.types";
 import { CollectionScannerClient } from "./collectionScannerClient";
 import { CollectionScannerOcr } from "./collectionScannerOcr";
 
 interface CaptureOptions {
-  continuous: boolean;
   paused: boolean;
   set: string;
+  frameMode: () => ScannerFrameMode;
   onFrame: (
     frame: ScannerFrame,
-    mode: "still" | "live",
+    mode: ScannerFrameMode,
     ocr: CollectionScannerOcr,
-    current: () => boolean,
     fromPhoto: boolean,
-  ) => Promise<void>;
+  ) => boolean;
   onInterrupt: () => void;
 }
 
@@ -22,6 +21,7 @@ interface CaptureResources {
   stream?: MediaStream;
   client?: CollectionScannerClient;
   ocr?: CollectionScannerOcr;
+  finishing?: boolean;
   starting?: boolean;
   scanning?: Promise<void>;
   stillQueued?: boolean;
@@ -38,42 +38,57 @@ function cameraError(error: unknown): string {
 }
 
 export function useCollectionScannerCapture(options: CaptureOptions) {
-  const { continuous, paused } = options;
+  const { paused } = options;
   const config = useRef(options);
   const generation = useRef(0);
   useLayoutEffect(() => {
     const previous = config.current;
-    if (
-      previous.set !== options.set ||
-      previous.paused !== options.paused ||
-      previous.continuous !== options.continuous
-    )
-      generation.current++;
+    if (previous.set !== options.set || previous.paused !== options.paused) generation.current++;
     config.current = options;
   }, [options]);
   const video = useRef<HTMLVideoElement>(null);
   const resources = useRef<CaptureResources>({});
   const [camera, setCamera] = useState<"off" | "starting" | "live">("off");
+  const [finishing, setFinishing] = useState(false);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [takingPhoto, setTakingPhoto] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const closeStream = useCallback((active: CaptureResources) => {
+    for (const track of active.stream?.getTracks() ?? []) track.stop();
+    active.stream = undefined;
+    if (video.current) video.current.srcObject = null;
+  }, []);
 
   const release = useCallback(() => {
     const current = resources.current;
     resources.current = {};
-    for (const track of current.stream?.getTracks() ?? []) track.stop();
-    if (video.current) video.current.srcObject = null;
+    closeStream(current);
     current.ocr?.dispose();
     current.client?.dispose();
     config.current.onInterrupt();
-  }, []);
+  }, [closeStream]);
 
   const stop = useCallback(() => {
     release();
     setCamera("off");
     setProgress(null);
+    setFinishing(false);
     setTakingPhoto(false);
   }, [release]);
+
+  async function finish(): Promise<boolean> {
+    const active = resources.current;
+    if (active.finishing) return false;
+    active.finishing = true;
+    setFinishing(true);
+    await active.scanning;
+    if (resources.current !== active) return false;
+    closeStream(active);
+    active.finishing = false;
+    setCamera("off");
+    setFinishing(false);
+    return true;
+  }
 
   useEffect(() => {
     function onVisibility() {
@@ -148,10 +163,11 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
   const take = useCallback(
     async (mode: "live" | "still", file?: File): Promise<void> => {
       const active = resources.current;
-      const { set, paused: isPaused, continuous: isContinuous, onFrame } = config.current;
-      if (isPaused || document.hidden || (mode === "live" && !isContinuous)) return;
+      const { set, paused: isPaused, onFrame, frameMode } = config.current;
+      if (isPaused || document.hidden || active.finishing) return;
       const element = video.current;
-      if (!file && (!element || element.readyState < 2 || !element.videoWidth)) return;
+      if (!file && (!active.stream || !element || element.readyState < 2 || !element.videoWidth))
+        return;
       if (active.stillQueued) return;
       if (active.scanning && mode === "live") return;
       const version = generation.current;
@@ -230,10 +246,13 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
         }
         if (!current()) return;
         stage = "scan";
-        const response = await active.client.scan(bitmap, set, mode);
+        const scanMode = mode === "still" ? "footer" : frameMode();
+        const response = await active.client.scan(bitmap, set, scanMode);
         bitmap = undefined;
         footer = response.footer;
-        if (current() && active.ocr) await onFrame(response, mode, active.ocr, current, !!file);
+        if (current() && active.ocr && onFrame(response, scanMode, active.ocr, !!file)) {
+          footer = undefined;
+        }
       } catch {
         if (resources.current !== active) return;
         stop();
@@ -258,10 +277,21 @@ export function useCollectionScannerCapture(options: CaptureOptions) {
   );
 
   useEffect(() => {
-    if (camera !== "live" || !continuous || paused) return;
+    if (camera !== "live" || paused || finishing) return;
     const timer = window.setInterval(() => void take("live"), 350);
     return () => window.clearInterval(timer);
-  }, [camera, continuous, paused, take]);
+  }, [camera, paused, finishing, take]);
 
-  return { video: attachVideo, camera, progress, takingPhoto, error, startCamera, stop, take };
+  return {
+    video: attachVideo,
+    camera,
+    progress,
+    takingPhoto,
+    finishing,
+    error,
+    startCamera,
+    stop,
+    finish,
+    take,
+  };
 }

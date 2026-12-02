@@ -61,7 +61,6 @@ import { CollectionImportDialog } from "@/components/collection/CollectionImport
 import { CardPreviewDetails } from "@/components/game/CardPreviewDetails";
 import { CardPreviewRail } from "@/components/game/CardPreviewRail";
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
-import { isFeatureEnabled } from "@/featureFlags";
 import { useCardCollection } from "@/hooks/useCardCollection";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
@@ -97,22 +96,13 @@ export default function MyCollection() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const scannerEnabled = !!accountId && isFeatureEnabled("collectionScanner");
-  useEffect(() => {
-    if (!scannerEnabled || authStatus !== "signedIn") return;
-    const controller = new AbortController();
-    void import("@/components/collection/collectionScannerClient")
-      .then(({ CollectionScannerClient }) => CollectionScannerClient.prefetch(controller.signal))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [scannerEnabled, authStatus]);
   if (authStatus === "unknown") return null;
   if (authStatus !== "signedIn" && !expiredAccountId) {
     return <Navigate to={ROUTES.SETTINGS} replace />;
   }
   if (!accountId) return null;
 
-  const showScanner = scannerEnabled && searchParams.get("tab") === "scan";
+  const showScanner = searchParams.get("tab") === "scan";
   function closeScanner() {
     if (location.state?.collectionScanner) {
       void navigate(-1);
@@ -145,7 +135,6 @@ export default function MyCollection() {
         key={accountId}
         accountId={accountId}
         sessionExpired={!signedInAccountId}
-        scannerEnabled={scannerEnabled}
       />
       <DialogPortal>
         <DialogOverlay />
@@ -186,11 +175,9 @@ const EMPTY_COLLECTION: Record<string, number> = {};
 function CollectionInventory({
   accountId,
   sessionExpired,
-  scannerEnabled,
 }: {
   accountId: string;
   sessionExpired: boolean;
-  scannerEnabled: boolean;
 }) {
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
@@ -413,7 +400,7 @@ function CollectionInventory({
   const addAction = (
     <Button
       ref={browseTrigger}
-      variant={browseOpen ? "selected" : scannerEnabled ? "ghost" : "primary"}
+      variant={browseOpen ? "selected" : "ghost"}
       size={showLanding ? "lg" : "sm"}
       className={cn(!showLanding && "min-h-9 shrink-0 @max-sm/collection:px-2")}
       title={browseOpen ? "Close search" : "Add cards"}
@@ -431,7 +418,7 @@ function CollectionInventory({
       </span>
     </Button>
   );
-  const scanAction = scannerEnabled && (
+  const scanAction = (
     <DialogTrigger asChild>
       <Button
         variant="primary"

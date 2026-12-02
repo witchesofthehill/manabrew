@@ -259,13 +259,11 @@ async function ocrPaths(assets: Record<string, Blob>, baseUrl: URL): Promise<Sca
 async function readScannerPack(
   manifestUrl: string,
   onProgress: (loaded: number, total: number) => void,
-  prefetch = false,
 ) {
   const url = new URL(manifestUrl, self.location.href);
   if (url.origin !== self.location.origin || !["https:", "http:"].includes(url.protocol))
     throw new Error("Scanner assets must use the app origin");
   const database = await openCache().catch(() => undefined);
-  if (prefetch && !database) return null;
   try {
     const active = database
       ? ((await requestResult(
@@ -297,7 +295,6 @@ async function readScannerPack(
       snapshot = (await requestResult(
         database.transaction("snapshots").objectStore("snapshots").get(snapshotKey),
       )) as Snapshot | undefined;
-    if (prefetch && snapshot && active === snapshotKey) return null;
     const total = Object.values(manifest.assets).reduce((sum, asset) => sum + asset.size, 0);
     if (total > 300 * 1024 * 1024) throw new Error("Scanner pack exceeds its maximum size");
     let loaded = 0;
@@ -358,21 +355,14 @@ async function readScannerPack(
   }
 }
 
-export async function prefetchScannerPack(
-  manifestUrl: string,
-  onProgress: (loaded: number, total: number) => void,
-) {
-  await readScannerPack(manifestUrl, onProgress, true);
-}
-
 export async function loadScannerPack(
   manifestUrl: string,
   onProgress: (loaded: number, total: number) => void,
 ) {
-  const { assets, manifest, baseUrl, savedForOffline } = (await readScannerPack(
+  const { assets, manifest, baseUrl, savedForOffline } = await readScannerPack(
     manifestUrl,
     onProgress,
-  ))!;
+  );
   const embeddings = await decodeEmbeddings(assets.embeddings, manifest.rows * 128 * 2);
   const records = await decodeRecords(assets.records, manifest.rows);
   return {

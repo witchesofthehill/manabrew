@@ -12,12 +12,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { isFeatureEnabled } from "@/featureFlags";
 import { useIsDesktop } from "@/hooks/useBreakpoints";
 import { collectionCardKey } from "@/lib/collection";
 import { ROUTES } from "@/lib/constants";
+import { haptic } from "@/lib/haptics";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
-import { getPlatformType } from "@/platform";
+import { playSound } from "@/lib/soundRuntime";
 import type { DeckCard } from "@/protocol/deck";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { PendingCollectionSyncError, useCollectionStore } from "@/stores/useCollectionStore";
@@ -33,6 +33,8 @@ import { CollectionSyncNotice } from "./CollectionSyncNotice";
 import { CardPresentation } from "./collectionScannerEvidence";
 import { resolveScan } from "./collectionScannerResolve";
 import { useCollectionScannerCapture } from "./useCollectionScannerCapture";
+
+const MAX_CHECKING_PRINTINGS = 4;
 
 export default function CollectionScanner({
   accountId,
@@ -65,11 +67,14 @@ export default function CollectionScanner({
   const showSignIn = useSignInDialog((state) => state.show);
   const signingIn = useSignInDialog((state) => state.open);
   const draftKey = `manabrew-collection-scan:${accountId}`;
-  const web = getPlatformType() === "web";
-  const cameraAllowed =
-    (web || isFeatureEnabled("collectionScannerNativeCamera")) &&
-    !!navigator.mediaDevices?.getUserMedia;
-  const continuous = web;
+  const photoAllowed =
+    window.isSecureContext &&
+    (location.protocol === "https:" || location.protocol === "http:") &&
+    typeof OffscreenCanvas !== "undefined" &&
+    typeof createImageBitmap === "function" &&
+    typeof DecompressionStream !== "undefined" &&
+    typeof TextDecoderStream !== "undefined";
+  const cameraAllowed = photoAllowed && !!navigator.mediaDevices?.getUserMedia;
   const desktop = useIsDesktop();
   const [restoredEntries] = useState<ScannerEntry[]>(() => {
     try {
@@ -89,6 +94,7 @@ export default function CollectionScanner({
   const [setLock, setSetLock] = useState("");
   const [setPickerOpen, setSetPickerOpen] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
+  const [waitingForRemoval, setWaitingForRemoval] = useState(false);
   const [presentation] = useState(() => new CardPresentation());
   const panelTrigger = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -97,6 +103,14 @@ export default function CollectionScanner({
   const outputInFlight = useRef(false);
   const committed = useRef(false);
   const draftSavedForSignIn = useRef(false);
+  const mounted = useRef(false);
+  const checking = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const accountIsCurrent = () => useAuthStore.getState().account?.id === accountId;
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -127,40 +141,75 @@ export default function CollectionScanner({
   }
 
   const capture = useCollectionScannerCapture({
-    continuous,
+    frameMode: () => {
+      if (presentation.waitingForRemoval || checking.current >= MAX_CHECKING_PRINTINGS)
+        return "presence";
+      return presentation.hasPreviousFrame ? "footer" : "rank";
+    },
     paused: reviewing || captureOverlayOpen || leaving || sessionExpired,
     set: setLock,
     onInterrupt: () => presentation.interrupt(),
-    onFrame: async (frame, mode, ocr, current, fromPhoto) => {
-      if (mode === "live" && !presentation.observe(frame)) return;
-      const result = await resolveScan(frame, ocr, setLock, current);
-      if (!current() || !accountIsCurrent()) return;
-      if (!fromPhoto && frame.presence === "present") presentation.latch();
-      if ("card" in result) {
-        setScanNotice(null);
-        addPrinting(result.card, null);
-      } else if (
-        frame.presence === "present" ||
-        result.candidates.length ||
-        result.footerPrinting
-      ) {
-        const entry = { id: ++nextId.current, review: result };
-        setEntries((previous) => [...previous, entry]);
-        setScanNotice(null);
-      } else {
-        setScanNotice("No card found. Keep all four corners in view.");
+    onFrame: (frame, mode, ocr, fromPhoto) => {
+      if (!accountIsCurrent()) return false;
+      if (!fromPhoto) {
+        const wasWaiting = presentation.waitingForRemoval;
+        if (mode === "presence" && !wasWaiting && frame.presence === "present") return false;
+        const stable = presentation.observe(frame);
+        if (wasWaiting && !presentation.waitingForRemoval) setWaitingForRemoval(false);
+        if (!stable) return false;
       }
+      if (checking.current >= MAX_CHECKING_PRINTINGS) return false;
+      if (frame.presence !== "present") {
+        setScanNotice("No card found. Keep all four corners in view.");
+        return false;
+      }
+      if (!fromPhoto) {
+        presentation.latch();
+        setWaitingForRemoval(true);
+      }
+      const entry = {
+        id: ++nextId.current,
+        review: { candidates: frame.candidates },
+        checking: true,
+      };
+      checking.current++;
+      setEntries((previous) => [...previous, entry]);
+      setScanNotice(null);
+      playSound("buttonClick");
+      haptic("confirm");
+      const current = () => mounted.current && accountIsCurrent();
+      void resolveScan(frame, ocr, setLock, current)
+        .catch(() => entry.review)
+        .then((result) => {
+          checking.current--;
+          if (!mounted.current) return;
+          if (current() && "card" in result) {
+            addPrinting(result.card, entry);
+          } else {
+            const review = "card" in result ? entry.review : result;
+            setEntries((previous) =>
+              previous.map((item) => (item === entry ? { id: entry.id, review } : item)),
+            );
+          }
+        });
+      return true;
     },
   });
+  const checkingCount = entries.filter((item) => "review" in item && item.checking).length;
   const captureDisabled =
-    sessionExpired || capture.takingPhoto || capture.camera === "starting" || drawerOpen || leaving;
+    sessionExpired ||
+    capture.takingPhoto ||
+    capture.finishing ||
+    capture.camera === "starting" ||
+    drawerOpen ||
+    leaving;
   const stopCapture = capture.stop;
   useEffect(() => {
-    if (leaving || sessionExpired) stopCapture();
-  }, [leaving, sessionExpired, stopCapture]);
+    if (leaving || sessionExpired || (reviewing && checkingCount === 0)) stopCapture();
+  }, [leaving, sessionExpired, reviewing, checkingCount, stopCapture]);
 
-  function addPrinting(card: ScryfallCard, target: ScannerEntry | "manual" | null) {
-    const existing = target && target !== "manual" ? target : null;
+  function addPrinting(card: ScryfallCard, target: ScannerEntry | "manual") {
+    const existing = target === "manual" ? null : target;
     const previousPrinting = existing && "card" in existing ? existing : undefined;
     const row = {
       id: existing?.id ?? ++nextId.current,
@@ -176,12 +225,12 @@ export default function CollectionScanner({
 
   const entry = selected === "manual" ? selected : entries.find((item) => item.id === selected);
   const rows = reviewing ? entries.filter((item) => "card" in item) : [];
-  const pendingCount = reviewing ? entries.length - rows.length : 0;
+  const pendingCount = reviewing ? entries.length - rows.length - checkingCount : 0;
   const copies = entries.reduce((sum, item) => sum + ("card" in item ? item.quantity : 1), 0);
-  const canOutput = reviewing && copies > 0 && pendingCount === 0 && !saving;
+  const canOutput = reviewing && copies > 0 && pendingCount === 0 && checkingCount === 0 && !saving;
 
-  function finishScanning() {
-    stopCapture();
+  async function finishScanning() {
+    if (!(await capture.finish())) return;
     setSelected(null);
     setPanelPreference(null);
     requestAnimationFrame(() => stageTitle.current?.focus());
@@ -200,7 +249,12 @@ export default function CollectionScanner({
       return;
     }
     try {
-      if (entries.length > 0) sessionStorage.setItem(draftKey, JSON.stringify(entries));
+      if (entries.length > 0) {
+        const draft = entries.map((item) =>
+          "review" in item ? { id: item.id, review: item.review } : item,
+        );
+        sessionStorage.setItem(draftKey, JSON.stringify(draft));
+      }
       draftSavedForSignIn.current = true;
     } catch {
       setError(
@@ -356,7 +410,17 @@ export default function CollectionScanner({
             </p>
             {scansButton}
             {copies > 0 && (
-              <Button variant="primary" disabled={capture.takingPhoto} onClick={finishScanning}>
+              <Button
+                variant="primary"
+                disabled={
+                  capture.finishing ||
+                  capture.takingPhoto ||
+                  capture.camera === "starting" ||
+                  drawerOpen ||
+                  leaving
+                }
+                onClick={() => void finishScanning()}
+              >
                 Finish scanning
               </Button>
             )}
@@ -369,6 +433,7 @@ export default function CollectionScanner({
             <CollectionScannerReview
               copies={copies}
               pendingCount={pendingCount}
+              checkingCount={checkingCount}
               saving={saving}
               canSave={canOutput}
               collectionReady={collectionReady}
@@ -396,10 +461,29 @@ export default function CollectionScanner({
           video={capture.video}
           camera={capture.camera}
           cameraAllowed={cameraAllowed}
-          continuous={continuous}
+          photoAllowed={photoAllowed}
           captureDisabled={captureDisabled || setPickerOpen}
+          photoDisabled={checkingCount >= MAX_CHECKING_PRINTINGS}
           progress={capture.progress}
           busy={capture.takingPhoto}
+          finishing={capture.finishing}
+          liveStatus={
+            waitingForRemoval
+              ? "Card queued. Remove it to scan the next."
+              : checkingCount >= MAX_CHECKING_PRINTINGS
+                ? "Checking printings. Hold the next card in view."
+                : copies
+                  ? "Ready for the next card."
+                  : "Center a card in the guide."
+          }
+          onRepeat={
+            waitingForRemoval
+              ? () => {
+                  presentation.rearm();
+                  setWaitingForRemoval(false);
+                }
+              : undefined
+          }
           error={capture.error ?? scanNotice}
           notice={
             sessionExpired && (

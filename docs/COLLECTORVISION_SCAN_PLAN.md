@@ -8,7 +8,7 @@ The **Preview** panel sits above the scan list and starts on the newest scan. Ho
 
 In a scan's details, choose **Change printing** to compare paper editions by artwork, set, and collector number. The current printing is marked. Edit the copy's finish, condition, and quantity under **Copy details**.
 
-Ship first on HTTPS mobile Safari and Chrome. Support desktop web with a webcam or photo upload. Gate iOS, Android, and desktop Tauri camera support on the installed builds, not browser results. Keep photo upload and manual printing search available when live capture is unsupported, denied, or fails. Recognition can work offline after its assets are cached; full offline catalog and account access are not promised.
+The scanner is available on web and in desktop, iOS, and Android builds. Use continuous camera capture where the browser or WebView supports it. Use a photo if live capture is unavailable, or search by name or printing code if recognition cannot run. A cached pack supports offline recognition, but exact-printing lookup and account sync may still need a network connection.
 
 My Collection records name, set code, collector number, foil or non-foil finish, optional condition, and quantity. Copies of the same printing and finish with different conditions stay on separate rows. Collection CSVs preserve condition. A deck draft keeps the printing and finish, not the condition. Keep original ManaBox CSVs for fields Manabrew doesn't track, including language, binders, purchase price, and etched foil as a separate finish.
 
@@ -40,25 +40,24 @@ Foil remains an explicit choice. Scryfall can limit the available finishes but c
 
 ## 3. Build the scan and review session
 
-1. **Open.** Use `getUserMedia` with rear camera preferred and `audio: false`. Start on user action, handle unavailable and denied permissions, and support taking a photo or selecting an existing image. Use the shared responsive dialog or sheet conventions, with touch targets, accessible labels, keyboard controls, and readable status under the existing [style guide](STYLE_GUIDELINES.md) and [theme rules](agents/UI_THEME_RULES.md).
+1. **Open.** Select **Start camera** to request the rear camera, without audio. You can use a photo or find a card manually. The scanner loads its recognition data the first time you capture a frame or open a photo, not when you browse My Collection.
    The scanner fills the viewport before and after **Start camera**, with the scanned count and finish action above the same viewfinder and the set lock below it. Stop the camera without leaving the scanner; use Back to return to My Collection. The set lock opens the Limited set picker, including paper sets without draft boosters. Capture pauses while the picker is open.
-2. **Capture.** Web camera capture scans continuously. Throttle frame submissions and keep at most one inference in flight. Transfer the bitmap; close discarded bitmaps and ignore stale replies after camera changes or close. Do not keep running in a hidden tab. Stop camera tracks and release capture workers on exit, backgrounding, account change, or failure. Reopen the camera only when the user resumes.
-3. **Queue.** Use successive usable frames to confirm one card presentation. Show each match in the scanned cards panel, newest first, without interrupting capture. Keep uncertain matches in the queue. A weak frame with plausible card corners does not rearm capture. Clear the frame for three absent frames before showing the next card.
-4. **Review.** Open the scanned cards panel to inspect the image and change the printing, quantity, or foil, or remove the scan. It slides over the camera and pauses capture. Finish scanning stops the camera; resolve or remove uncertain printings before saving. Keep the queue transient, warn before discarding it, and never persist or upload photos.
+2. **Capture.** Keep one inference in flight. Stop the camera on exit or when the app goes into the background. Web and native builds use the same worker.
+3. **Queue.** Two consistent frames queue one card. The scanner checks the printing in the background and tells you when to remove the card. Three empty frames rearm capture. To queue a second physical copy without clearing the view, select **Scan another copy**.
+4. **Review.** **Finish scanning** keeps the frame already in progress and stops the camera. You can review other cards while printing checks finish. Resolve or remove uncertain printings before saving. The session does not persist or upload photos.
 5. **Save.** Aggregate reviewed rows by the existing collection key and submit them once through `mergeQuantities`, with an in-flight guard and a session tied to its starting account. Drop the unsaved session on account change rather than allowing it to target a different user. A save that has already started remains owned by the original account. The store optimistically applies changes and can preserve a failed sync locally. Show that status; do not replay the same additive merge on retry. Reuse the store's pending sync path and distinguish a write that never applied from a pending write. Validate the local persistence failure case before claiming that a batch is kept. This feature inherits the existing versioned snapshot conflict rule: concurrent edits to the same key are not guaranteed to add across devices. Atomic additive cross-device writes would be a separate API contract change.
 
 **Create deck draft** instead saves the reviewed printings, finishes, and counts to a local draft in My Decks and opens the editor. The editor can change the name and format. This action does not touch collection counts.
 
 ## 4. Ship and operate it
 
-- Enable the scanner in Vite browser development through [featureFlags.ts](../src/featureFlags.ts). The web image enables continuous scanning when the pack is present.
-- Serve worker, ORT, and asset pack files with the right MIME types and existing COOP/COEP policy. Use the app's worker output naming rules and check that disabled and unrelated routes fetch none of the assets. Do not weaken cross-origin isolation for Forge. Deploy a new catalog as a complete validated snapshot under a new URL. Refresh on a regular release cadence and ahead of major set releases; keep the prior version for rollback.
-- Test native builds separately before exposing live capture. Follow the [Tauri guide](../src-tauri/AGENTS.md) for packaged origins and generated files. Add iOS camera usage text to the tracked plist and mirror it in `project.yml`; account for macOS bundle metadata and the Android manifest/runtime permission as applicable. Start with WebView capture where supported. If a supported WebView cannot supply reliable frames, use a narrow capture-only native adapter and keep recognition in the same worker. Validate the native still-photo path first; do not enable native continuous mode until the bridge delivers bounded frame throughput and passes the same quality bar. No microphone, recording, or gallery-write permission is needed.
+- Assemble the checksum-verified pack in web and native builds. Serve it from the app origin with the correct MIME types. Keep downloads off unrelated routes and preserve Forge's cross-origin isolation.
+- Refresh the catalog as a complete snapshot. Test each installed build separately. Use WebView capture where supported; photo and manual search do not need live camera permission. No microphone, recording, or gallery-write permission is needed.
 - Keep scan instrumentation local during evaluation. If production metrics are approved, use only aggregate durations, failure categories, and counts via the existing privacy-reviewed analytics path. No frames, OCR text, printing IDs, card names, or collection contents in logs, analytics, or error reports.
 
 ### Local development
 
-In a Vite browser session, including `./dev start`, sign in and open **My Collection** to start downloading scanner data. Open **Scan cards** and select **Start camera** to scan continuously. No `public/config.js` change is needed. Run `yarn stage:collection-scanner` if the recognition pack is not staged.
+Run `yarn stage:collection-scanner` before you start Vite. Sign in, open **My Collection → Scan cards**, then select **Start camera** or **Use photo**. No `public/config.js` change is needed.
 
 Re-stage packs whose manifest still names `.gz` catalog files. Vite labels those files as HTTP gzip, so the browser decodes them before the scanner can check their compressed lengths and hashes. The current pack uses `.bin` paths and declares gzip in the manifest for the scanner to decode after verification.
 
@@ -66,9 +65,7 @@ Stage the pack before starting Vite. If Vite is already running in Docker, resta
 
 ### Deployed web and native builds
 
-The web Docker build runs `yarn stage:collection-scanner` and serves the resulting pack at `/collection-scanner/`. The script pins CollectorVision `5b562f4`, catalog v100, Cornelius 2.12, Milo 1.0, ONNX Runtime Web 1.22.0, Tesseract.js 6.0.1/core 6.0.0, and English `tessdata_fast`. It verifies checksums and includes upstream notices. The generated pack stays out of Git. Its download starts only when a signed-in user opens My Collection. Serve the compressed catalog bytes without `Content-Encoding: gzip`.
-
-Normal native bundles still exclude the pack. For a private native acceptance build, stage it and set `MANABREW_PRIVATE_SCANNER_PACK=1` in the build environment. Opt into both `collectionScanner` and `collectionScannerNativeCamera`. Native continuous mode stays disabled.
+Release builds include the versioned pack at `/collection-scanner/`. The staging script pins CollectorVision `5b562f4`, catalog v100, Cornelius 2.12, Milo 1.0, ONNX Runtime Web 1.22.0, Tesseract.js 6.0.1/core 6.0.0, and English `tessdata_fast`. It checks hashes and includes upstream notices. The generated pack stays out of Git. Serve the compressed catalog files without `Content-Encoding: gzip`.
 
 The IndexedDB cache contains model and catalog assets, not scans. An unavailable pack or failed Scryfall lookup leaves manual review available; the ability to recognize offline does not guarantee exact-printing metadata or account sync offline.
 
@@ -92,7 +89,7 @@ Use `yarn tsc -b` and scoped lint for the implementation. Run the existing colle
 
 Private staging produced `cv-v100-489a2c57285ac6ad` with 62,014,225 bytes of checked assets. A non-UI WASM run on the pinned upstream Scrying Glass photo ranked the exact printing (`UDS 137`) first at 0.922 similarity. That verifies the model and catalog work together on one fixture; it is not an accuracy or phone performance measurement.
 
-The production Vite build generated separate dialog and recognition worker bundles. UI, browser camera and cache behavior, and installed native builds still require acceptance. No catalog was deployed.
+The initial production Vite build generated separate dialog and recognition worker bundles. The fixture did not test camera access or establish device acceptance.
 
 ## Sequence and estimate
 

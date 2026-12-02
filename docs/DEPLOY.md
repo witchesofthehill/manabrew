@@ -353,11 +353,19 @@ yarn ios:build --no-sign
 # → src-tauri/gen/apple/build/arm64/Manabrew.ipa
 ```
 
-Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime — only `cardset.rkyv` ships. On Android that archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
+Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime. Their native game-data resource is `cardset.rkyv`; scanner assets ship with the frontend. On Android the cardset archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
 
 ### Android APK
 
 `publish.yml`'s `android-apk` job builds an arm64 APK (`node scripts/mobile-dev.mjs android build --apk --target aarch64`) on `ubuntu-latest` and the `release` job attaches it to the GitHub Release alongside the desktop installers. The release APK is **unsigned** — installing it requires signing with a keystore (wire an `ANDROID_KEYSTORE` secret + a signing step to ship an installable build).
+
+## Collection scanner assets
+
+Every Vite build stages the checksum-pinned recognition pack and includes its active version in `dist/collection-scanner/`. This covers `yarn vite:build`, `yarn build:web`, direct `yarn vite build`, and the desktop, iOS, and Android Tauri build hooks. A clean build needs network access to the pinned upstream assets. Later builds verify and reuse the staged pack when its recipe and lockfile match. Docker stages it in a cached layer and serves the copy already in `dist`, without a separate runtime copy.
+
+Development startup does not download the pack. Run `yarn stage:collection-scanner` before using camera or photo recognition locally. No scanner feature flag or container environment toggle is required. The pack includes upstream license notices. Keep catalog `.bin` responses as stored bytes, without `Content-Encoding: gzip`, so the scanner can verify checksums before decompression.
+
+Packaged Windows uses the embedded `http://tauri.localhost` origin. macOS, Linux, iOS, and Android normally use `http://localhost:9527` for the frontend, worker, and scanner pack. Android release network policy allows cleartext only for exact `localhost`; debug builds keep their development-server policy. Apple camera usage descriptions and Android's camera permission are already declared. The macOS bundle also declares camera access for hardened signing. A fallback to a non-HTTP custom scheme does not support scanner recognition. Check camera permission prompts and photo recognition on each target device before release.
 
 ## Frontend error reporting
 

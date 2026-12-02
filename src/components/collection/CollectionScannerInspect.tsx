@@ -33,8 +33,9 @@ export function CollectionScannerInspect({
   const title = useRef<HTMLHeadingElement>(null);
   const row = entry !== "manual" && "card" in entry ? entry : undefined;
   const review = entry !== "manual" && "review" in entry ? entry.review : undefined;
+  const checking = entry !== "manual" && "review" in entry && entry.checking;
   const lookingUp = !row || changing;
-  useEffect(() => title.current?.focus(), [lookingUp]);
+  useEffect(() => title.current?.focus(), [lookingUp, checking]);
   const printing = row?.card;
   const foil = row?.foil;
   const preview = useMemo(() => {
@@ -71,17 +72,23 @@ export function CollectionScannerInspect({
             : lookingUp
               ? row
                 ? "Change printing"
-                : "Check printing"
+                : checking
+                  ? "Checking printing…"
+                  : "Check printing"
               : row.card.name}
         </h3>
         {changing && row && <p className="text-ui-body text-muted-foreground">{row.card.name}</p>}
-        {review && (
+        {review && !checking && (
           <p className="text-ui-body text-muted-foreground">
             Match the set and collector number on your card before saving it.
           </p>
         )}
       </div>
-      {lookingUp ? (
+      {checking ? (
+        <p role="status" className="text-ui-body text-muted-foreground">
+          Checking the set and collector number. You can review other cards while you wait.
+        </p>
+      ) : lookingUp ? (
         <CollectionScannerLookup
           review={review}
           current={row?.card}

@@ -1,5 +1,5 @@
 import path from "path";
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { cpSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -113,15 +113,28 @@ function publicAssets(): Plugin {
     configResolved(config) {
       publicDir = config.publicDir;
     },
+    buildStart() {
+      execFileSync(
+        process.execPath,
+        [path.resolve(__dirname, "scripts/stage-collection-scanner.mjs")],
+        {
+          stdio: "inherit",
+        },
+      );
+    },
     writeBundle({ dir }) {
-      if (!dir || !publicDir || !existsSync(publicDir)) return;
-      const privatePack = path.join(publicDir, "collection-scanner");
-      const includePack = process.env.MANABREW_PRIVATE_SCANNER_PACK === "1";
+      if (!dir || !publicDir) return;
+      const packDir = path.join(publicDir, "collection-scanner");
+      const { version } = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8"));
+      const activePack = new Set([
+        path.join(packDir, "manifest.json"),
+        path.join(packDir, version),
+      ]);
       cpSync(publicDir, dir, {
         recursive: true,
         dereference: true,
         force: false,
-        filter: (source) => includePack || source !== privatePack,
+        filter: (source) => path.dirname(source) !== packDir || activePack.has(source),
       });
     },
   };

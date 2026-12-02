@@ -70,7 +70,9 @@ export function CollectionScannerPanel({
       preview={previewController}
       emptyMessage={
         "review" in previewEntry
-          ? "Select the highlighted scan to check its printing."
+          ? previewEntry.checking
+            ? "Checking printing…"
+            : "Select the highlighted scan to check its printing."
           : "No preview image available."
       }
     />
@@ -124,7 +126,9 @@ export function CollectionScannerPanel({
                           ]
                             .filter(Boolean)
                             .join(" · ")
-                        : "Check printing"
+                        : item.checking
+                          ? "Checking printing…"
+                          : "Check printing"
                     }
                     src={images?.small}
                     needsReview={"review" in item}

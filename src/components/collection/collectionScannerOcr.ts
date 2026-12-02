@@ -11,26 +11,38 @@ export class CollectionScannerOcr {
   private job = 0;
   private readonly assets: ScannerOcrAssets;
   private disposed = false;
+  private pending: Promise<string> = Promise.resolve("");
 
   constructor(assets: ScannerOcrAssets) {
     this.assets = assets;
   }
 
   async read(bitmap: ImageBitmap): Promise<string> {
-    if (this.disposed) return "";
+    if (this.disposed) throw new Error("Scanner stopped");
+    const result = this.pending.then(() => this.readBitmap(bitmap));
+    this.pending = result.catch(() => "");
+    return result;
+  }
+
+  private async readBitmap(bitmap: ImageBitmap): Promise<string> {
+    if (this.disposed) throw new Error("Scanner stopped");
     const canvas = document.createElement("canvas");
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
-    const context = canvas.getContext("2d");
-    if (!context) return "";
-    context.drawImage(bitmap, 0, 0);
+    let image: Blob | null;
     try {
-      const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
-      if (!image || this.disposed) return "";
-      const bytes = await image.arrayBuffer();
-      if (this.disposed) return "";
+      const context = canvas.getContext("2d");
+      if (!context) return "";
+      context.drawImage(bitmap, 0, 0);
+      image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+    if (!image) return "";
+    const bytes = await image.arrayBuffer();
+    if (this.disposed) throw new Error("Scanner stopped");
+    try {
       if (!this.worker) await this.start();
-      if (this.disposed) return "";
       const result = await this.request(
         "recognize",
         { image: new Uint8Array(bytes), options: {}, output: { text: true } },
@@ -38,10 +50,8 @@ export class CollectionScannerOcr {
       );
       return result?.text ?? "";
     } catch (error) {
-      this.dispose();
+      this.resetWorker();
       throw error;
-    } finally {
-      canvas.width = canvas.height = 0;
     }
   }
 
@@ -58,7 +68,7 @@ export class CollectionScannerOcr {
 
   private async request(action: string, payload: object, transfer: Transferable[] = []) {
     const worker = this.worker;
-    if (!worker) throw new Error("Scanner stopped");
+    if (!worker || this.disposed) throw new Error("Scanner stopped");
     try {
       return await new Promise<OcrReply["data"]>((resolve, reject) => {
         const fail = () => reject(new Error("Printing OCR failed"));
@@ -80,13 +90,20 @@ export class CollectionScannerOcr {
     } finally {
       this.reject = undefined;
       worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
     }
+  }
+
+  private resetWorker() {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.reject?.(new Error("Scanner stopped"));
+    this.reject = undefined;
   }
 
   dispose() {
     this.disposed = true;
-    this.worker?.terminate();
-    this.worker = undefined;
-    this.reject?.(new Error("Scanner stopped"));
+    this.resetWorker();
   }
 }

@@ -1,8 +1,7 @@
 import { useMemo, type PointerEvent } from "react";
-import { ImageIcon, Pencil } from "lucide-react";
+import { ImageIcon } from "lucide-react";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { COLLECTION_CONDITIONS, type CollectionCondition } from "@/lib/collection";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { cn } from "@/lib/utils";
@@ -15,12 +14,11 @@ interface CollectionCardProps {
   foil?: boolean;
   condition?: CollectionCondition;
   quantity: number;
-  view: "text" | "grid";
+  view: "list" | "grid";
   cardWidth: number;
-  readOnly?: boolean;
-  canEditDetails: boolean;
+  editorId?: string;
+  saving: boolean;
   onEdit: (trigger: HTMLButtonElement) => void;
-  onQuantityChange: (quantity: number) => void;
   onHover: (card: DeckCard | null, event: PointerEvent<HTMLElement>) => void;
   onLeave?: () => void;
 }
@@ -33,10 +31,9 @@ export function CollectionCard({
   quantity,
   view,
   cardWidth,
-  readOnly,
-  canEditDetails,
+  editorId,
+  saving,
   onEdit,
-  onQuantityChange,
   onHover,
   onLeave,
 }: CollectionCardProps) {
@@ -49,8 +46,12 @@ export function CollectionCard({
     return printing;
   }, [info, foil]);
   const displayName = card?.identity.name ?? name;
-  const attributes = [
-    foil === undefined ? null : foil ? "Foil" : "Non-foil",
+  const printing = setCode && collectorNumber ? `${setCode.toUpperCase()} #${collectorNumber}` : "";
+  const finish = foil ? "Foil" : foil === undefined && printing ? "Finish unset" : "";
+  const caption = [printing, finish, condition?.toUpperCase()].filter(Boolean).join(" · ");
+  const details = [
+    printing,
+    foil === false ? "Non-foil" : finish,
     condition && COLLECTION_CONDITIONS[condition],
   ]
     .filter(Boolean)
@@ -59,73 +60,75 @@ export function CollectionCard({
   return (
     <article
       className={cn(
-        "group/card min-w-0",
+        "group/card relative min-w-0",
         grid
-          ? "grid max-w-full shrink-0 content-start gap-2"
-          : "flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/60 focus-within:bg-muted/40",
+          ? "grid w-full content-start gap-1.5 justify-self-center sm:justify-self-start"
+          : "flex items-center gap-3 rounded-md px-2 py-1.5",
+        !grid && (editorId ? "bg-selection" : "hover:bg-muted focus-within:bg-muted"),
       )}
-      style={grid ? { width: cardWidth } : undefined}
-      onPointerEnter={(event) => event.pointerType !== "touch" && onHover(card, event)}
-      onPointerMove={(event) => event.pointerType !== "touch" && onHover(card, event)}
+      style={grid ? { maxWidth: cardWidth } : undefined}
+      onPointerMove={(event) => {
+        if (
+          event.pointerType !== "touch" &&
+          !(event.target as Element).closest("[data-collection-count]")
+        ) {
+          onHover(card, event);
+        }
+      }}
       onPointerLeave={onLeave}
     >
       <div
         className={cn(
-          "bg-muted",
+          "aspect-[5/7] bg-muted",
           grid
-            ? "aspect-[5/7] overflow-hidden rounded-lg"
-            : "size-8 shrink-0 overflow-hidden rounded",
-          "ring-2 ring-transparent motion-safe:transition-shadow group-hover/card:ring-ring",
+            ? cn(
+                "rounded-lg ring-2 motion-safe:transition-shadow",
+                editorId ? "ring-selection-border" : "ring-transparent group-hover/card:ring-ring",
+              )
+            : "w-10 shrink-0 rounded",
         )}
       >
-        {card ? (
-          <CardThumbnail card={card} loading="lazy" />
-        ) : (
-          <div className="grid h-full place-items-center text-muted-foreground">
-            <ImageIcon aria-hidden="true" className={grid ? "size-7" : "size-4"} />
-          </div>
-        )}
+        <div className="h-full overflow-hidden rounded-[inherit]">
+          {card ? (
+            <CardThumbnail card={card} loading="lazy" />
+          ) : (
+            <div className="grid h-full place-items-center text-muted-foreground">
+              <ImageIcon aria-hidden="true" className={grid ? "size-7" : "size-4"} />
+            </div>
+          )}
+        </div>
       </div>
       <div className={cn("min-w-0", !grid && "flex-1")}>
         <div className="truncate text-ui-label font-medium leading-tight" title={displayName}>
           {displayName}
         </div>
-        <div className="text-ui-meta leading-tight text-muted-foreground">
-          {setCode && collectorNumber && (
-            <span className="block truncate" title={`${setCode.toUpperCase()} #${collectorNumber}`}>
-              {setCode.toUpperCase()} #{collectorNumber}
-            </span>
-          )}
-          {attributes && <span>{attributes}</span>}
-        </div>
-      </div>
-      <div className={cn("flex shrink-0 items-end gap-1.5", grid && "flex-wrap")}>
-        <label className="grid gap-0.5 text-ui-meta text-muted-foreground">
-          Owned
-          <Input
-            type="number"
-            min="0"
-            className="min-h-8 w-16 px-2 text-right tabular-nums"
-            value={quantity}
-            aria-label={`Owned copies of ${displayName}`}
-            readOnly={readOnly}
-            onChange={(event) => onQuantityChange(Number(event.target.value))}
-          />
-        </label>
-        {setCode && collectorNumber && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn("h-8 w-8 shrink-0", grid && "ml-auto")}
-            title="Edit finish and condition"
-            aria-label={`Edit finish and condition for ${displayName}, ${setCode.toUpperCase()} #${collectorNumber}${attributes ? `, ${attributes}` : ""}`}
-            disabled={!canEditDetails}
-            onClick={(event) => onEdit(event.currentTarget)}
+        {caption && (
+          <div
+            className="truncate text-ui-meta leading-tight text-muted-foreground"
+            title={details}
           >
-            <Pencil aria-hidden="true" className="size-3.5" />
-          </Button>
+            {caption}
+          </div>
         )}
       </div>
+      <Button
+        variant={editorId ? "selected" : "ghost"}
+        size="xs"
+        className={cn(
+          "shrink-0 px-1.5 font-semibold tabular-nums",
+          grid ? "absolute right-1 top-1 min-w-8" : "min-w-10 touch:min-h-11 touch:min-w-11",
+          editorId ? "border-0 shadow-none" : "bg-card text-card-foreground",
+        )}
+        data-collection-count=""
+        aria-label={`${displayName}${details ? `, ${details}` : ""}: edit ${quantity} ${quantity === 1 ? "copy" : "copies"}`}
+        aria-expanded={!!editorId}
+        aria-controls={editorId}
+        disabled={saving}
+        onPointerEnter={onLeave}
+        onClick={(event) => onEdit(event.currentTarget)}
+      >
+        ×{quantity}
+      </Button>
     </article>
   );
 }

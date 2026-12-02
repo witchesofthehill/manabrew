@@ -769,7 +769,10 @@ export default function DeckEditor() {
   }
   useKeybindings({
     "card-search-focus": openCardSearch,
-    "deck-editor-toggle-preview": () => togglePreview(),
+    ...(view === "editor" &&
+      (widePreview || showCompactPreview) && {
+        "deck-editor-toggle-preview": togglePreview,
+      }),
     "go-back": view === "editor" ? handleBack : () => navigate(ROUTES.PLAY),
   });
   function handleDelete(id: string) {

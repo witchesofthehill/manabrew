@@ -1928,9 +1928,7 @@ export function CardSearch({
                   standalone={standalone}
                   collectionResult={collectionResult}
                   onHover={previewResult}
-                  onLeave={
-                    standalone || pinnedCollectionPreview ? undefined : preview.handleMouseLeave
-                  }
+                  onLeave={standalone ? undefined : preview.handleMouseLeave}
                 />
               ) : (
                 collectionResult && (

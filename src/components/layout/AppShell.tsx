@@ -23,6 +23,7 @@ import { TermsNotice } from "@/components/TermsNotice";
 import { StatusBanner } from "./StatusBanner";
 import { TopBar } from "./TopBar";
 import { TopBarOverrideContext, type TopBarOverride } from "./TopBarOverride";
+import { getTopBarNav, isNavDestinationActive } from "./navDestinations";
 import { useStatusBanner } from "@/hooks/useStatusBanner";
 import { useDesktopUpdater } from "@/hooks/useDesktopUpdater";
 import { useEngineHostCloseGuard } from "@/hooks/useEngineHostCloseGuard";
@@ -34,18 +35,9 @@ import { flushPublishedDeckPlayReports } from "@/lib/deckPlayEvidence";
 import { flushEngineStatsReports } from "@/lib/engineStatsReport";
 import { flushOfflinePlayRecords } from "@/lib/offlinePlayRecord";
 
-// Drives previous/next page shortcuts.
-const NAV_ROUTES = [
-  ROUTES.PLAY,
-  ROUTES.LOBBY,
-  ROUTES.SEARCH,
-  ROUTES.DECK_EDITOR,
-  ROUTES.MY_COLLECTION,
-  ROUTES.COMPANION,
-];
-
 export function AppShell() {
   const accountsEnabled = isFeatureEnabled("accounts");
+  const signedIn = useAuthStore((state) => state.status === "signedIn");
   const deckHubEnabled = isFeatureEnabled("deckHub");
   const [helpDialog, setHelpDialog] = useState<"shortcuts" | "scryfall" | null>(null);
   const openScryfallHelp = useCallback(() => setHelpDialog("scryfall"), []);
@@ -126,11 +118,16 @@ export function AppShell() {
   useSoundPreferencesRuntime();
 
   function goToAdjacentPage(delta: number) {
-    if (hideNavChrome || activeTopBarOverride?.navigationDisabled) return;
-    const current = NAV_ROUTES.findIndex((r) => location.pathname.startsWith(r));
-    const base = current === -1 ? 0 : current;
-    const next = (base + delta + NAV_ROUTES.length) % NAV_ROUTES.length;
-    navigate(NAV_ROUTES[next]);
+    if (hideNavChrome || activeTopBarOverride?.navigationDisabled) return false;
+    const destinations = getTopBarNav(signedIn);
+    const current = destinations.findIndex(({ to }) => isNavDestinationActive(to, pathname));
+    const next =
+      current === -1
+        ? delta > 0
+          ? 0
+          : destinations.length - 1
+        : (current + delta + destinations.length) % destinations.length;
+    navigate(destinations[next].to);
   }
 
   useKeybindings({

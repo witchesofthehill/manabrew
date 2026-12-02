@@ -337,6 +337,7 @@ interface CollectionState {
     cardKey: string,
     quantity: number,
     expectedAccountId?: string | null,
+    expectedQuantity?: number,
   ) => Promise<void>;
   mergeQuantities: (
     quantities: Record<string, number>,
@@ -477,10 +478,15 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
       set({ quantities: syncedQuantities, pendingSync: false, syncError: null });
     });
   },
-  setQuantity: (cardKey, quantity, expectedAccountId) =>
+  setQuantity: (cardKey, quantity, expectedAccountId, expectedQuantity) =>
     editCollection((current) => {
-      const quantities = { ...current };
       const key = cardKey.toLowerCase();
+      if (expectedQuantity !== undefined && current[key] !== expectedQuantity) {
+        throw new CollectionReplacementError(
+          "The copy count changed. Close this editor and reopen the card.",
+        );
+      }
+      const quantities = { ...current };
       if (quantity > 0) quantities[key] = Math.floor(quantity);
       else delete quantities[key];
       return quantities;

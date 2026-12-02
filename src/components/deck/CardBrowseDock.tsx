@@ -7,6 +7,7 @@ export function CardBrowseDock({
   paneRef,
   open,
   visible,
+  overlayWhileClosing,
   children,
 }: {
   id?: string;
@@ -14,6 +15,7 @@ export function CardBrowseDock({
   paneRef: Ref<HTMLElement>;
   open: boolean;
   visible: boolean;
+  overlayWhileClosing?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -21,6 +23,10 @@ export function CardBrowseDock({
       ref={dockRef}
       className={cn(
         "col-start-1 row-start-1 min-h-0 min-w-full xl:@deck-browse-dock/deck-panes:col-start-2 xl:@deck-browse-dock/deck-panes:w-max xl:@deck-browse-dock/deck-panes:min-w-0 xl:@deck-browse-dock/deck-panes:max-w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:overflow-clip",
+        overlayWhileClosing && "overflow-clip",
+        overlayWhileClosing &&
+          !open &&
+          "xl:@deck-browse-dock/deck-panes:absolute xl:@deck-browse-dock/deck-panes:inset-y-0 xl:@deck-browse-dock/deck-panes:right-0",
         !visible && "hidden",
       )}
     >

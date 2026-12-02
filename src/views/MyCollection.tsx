@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -26,7 +27,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from "react-route
 import { toast } from "sonner";
 import { CollectionCard } from "@/components/collection/CollectionCard";
 import { CollectionDeleteDialog } from "@/components/collection/CollectionDeleteDialog";
-import { CollectionEditDialog } from "@/components/collection/CollectionEditDialog";
+import { CollectionEntryEditor } from "@/components/collection/CollectionEntryEditor";
 import { CollectionSummary } from "@/components/collection/CollectionSummary";
 import { CollectionSyncNotice } from "@/components/collection/CollectionSyncNotice";
 import { CardBrowseDock } from "@/components/deck/CardBrowseDock";
@@ -224,14 +225,22 @@ function CollectionInventory({
   const addingRef = useRef(false);
   const browseTrigger = useRef<HTMLButtonElement>(null);
   const restoreBrowseFocus = useRef(false);
+  const collectionPane = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const toolbarLayout = useRef({ width: 0, animation: null as Animation | null });
   const [importOpen, setImportOpen] = useState(false);
+  const editId = useId();
+  const inventoryRef = useRef<HTMLDivElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
-  const [editing, setEditing] = useState<{ cardKey: string; quantity: number; version: number }>();
+  const restoreEntryFocus = useRef(false);
+  const [editing, setEditing] = useState<{ cardKey: string; quantity: number }>();
+  const [savingEntry, setSavingEntry] = useState(false);
   const [deleteVersion, setDeleteVersion] = useState<number | null>(null);
   const [reviewSyncOpen, setReviewSyncOpen] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
-  const [view, setView] = useState<"text" | "grid">("grid");
+  const [view, setView] = useState<"list" | "grid">("grid");
   const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
+  const cardWidth = CARD_WIDTH_MAP[cardSize];
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [visibleRowCount, setVisibleRowCount] = useState(100);
   const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY);
@@ -264,11 +273,101 @@ function CollectionInventory({
   const firstUse = canReplace && collectionRows.length === 0 && !writeFailed;
   const showLanding = firstUse && browser.focusSignal === 0;
   const browseOpen = canBrowse && browser.open;
+  const showPreviewRail = canBrowse && widePreview && !showLanding;
   const {
     ref: browseRef,
     dockRef,
     visible: browseVisible,
-  } = useDeckEditorPane(browseOpen, reducedMotion || (browseOpen && browser.fromLanding));
+  } = useDeckEditorPane(
+    browseOpen,
+    reducedMotion || (browseOpen && browser.fromLanding),
+    false, // Keep the collection width fixed while Browse slides.
+  );
+  const {
+    ref: previewPaneRef,
+    visible: previewVisible,
+    closing: previewClosing,
+  } = useDeckEditorPane(
+    showPreviewRail && !previewCollapsed,
+    reducedMotion || !showPreviewRail,
+    false,
+  );
+  const toolbarPaneState = useRef({ browseOpen, previewCollapsed });
+  useLayoutEffect(() => {
+    const pane = collectionPane.current;
+    const toolbar = toolbarRef.current;
+    const layout = toolbarLayout.current;
+    const previousPanes = toolbarPaneState.current;
+    const panel =
+      browseOpen !== previousPanes.browseOpen
+        ? browseRef.current
+        : previewCollapsed !== previousPanes.previewCollapsed
+          ? previewPaneRef.current
+          : null;
+    previousPanes.browseOpen = browseOpen;
+    previousPanes.previewCollapsed = previewCollapsed;
+    const width = pane?.getBoundingClientRect().width ?? 0;
+    if (!pane || !toolbar || !width || reducedMotion) {
+      layout.animation?.cancel();
+      layout.animation = null;
+      layout.width = 0;
+      return;
+    }
+
+    const source = panel?.getAnimations?.()[0];
+    const timing = source?.effect?.getTiming();
+    const previousWidth = layout.width;
+    layout.width = width;
+    if (source && timing && previousWidth) {
+      const from =
+        layout.animation?.playState === "running"
+          ? toolbar.getBoundingClientRect().width
+          : previousWidth;
+      layout.animation?.cancel();
+      layout.animation = null;
+      if (Math.abs(width - from) >= 0.5) {
+        // Resize only the toolbar. The inventory takes its final width once.
+        const animation = toolbar.animate(
+          [{ inlineSize: `${from}px` }, { inlineSize: `${width}px` }],
+          { ...timing, fill: "backwards" },
+        );
+        layout.animation = animation;
+        const syncStart = () => {
+          if (layout.animation === animation && source.startTime !== null) {
+            animation.startTime = source.startTime;
+          }
+        };
+        if (source.startTime === null) {
+          void source.ready.then(syncStart, () => animation.cancel());
+        } else {
+          syncStart();
+        }
+      }
+    } else if (width !== previousWidth) {
+      layout.animation?.cancel();
+      layout.animation = null;
+    }
+
+    const observer = new ResizeObserver(() => {
+      const width = pane.getBoundingClientRect().width;
+      if (width === layout.width) return;
+      layout.animation?.cancel();
+      layout.animation = null;
+      layout.width = width;
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [
+    browseOpen,
+    browseVisible,
+    previewCollapsed,
+    canBrowse,
+    showLanding,
+    reducedMotion,
+    browseRef,
+    previewPaneRef,
+    showPreviewRail,
+  ]);
   const openBrowse = useCallback(() => {
     if (!canEdit) return false;
     if (!browseOpen) dismiss();
@@ -303,26 +402,25 @@ function CollectionInventory({
       },
     });
   }, [browseOpen, browseRef, closeBrowse]);
-  useKeybindings({ "card-search-focus": openBrowse });
-  const pinnedPreview = {
-    ...preview,
-    flipCard: () => preview.flipCard(),
-    onMouseLeavePreview: () => {
-      const card = getSnapshot().card;
-      if (card) handleMouseEnter(card, undefined, { placement: "pinned" });
-    },
-  };
+  const toggleBrowse = browseOpen ? closeBrowse : openBrowse;
+  useKeybindings({
+    "card-search-focus": openBrowse,
+    "deck-editor-toggle-search": toggleBrowse,
+    ...(showPreviewRail && {
+      "deck-editor-toggle-preview": () => setPreviewCollapsed((collapsed) => !collapsed),
+    }),
+  });
   const addAction = (
     <Button
       ref={browseTrigger}
-      variant={browseOpen ? "selected" : scannerEnabled ? "outline" : "primary"}
+      variant={browseOpen ? "selected" : scannerEnabled ? "ghost" : "primary"}
       size={showLanding ? "lg" : "sm"}
       className={cn(!showLanding && "min-h-9 shrink-0 @max-sm/collection:px-2")}
       title={browseOpen ? "Close search" : "Add cards"}
       disabled={!canEdit && !browseOpen}
       aria-expanded={browseOpen}
       aria-controls={browser.focusSignal > 0 ? browseId : undefined}
-      onClick={browseOpen ? closeBrowse : openBrowse}
+      onClick={toggleBrowse}
     >
       <Plus
         aria-hidden="true"
@@ -347,6 +445,47 @@ function CollectionInventory({
     </DialogTrigger>
   );
   const visibleRows = rows.slice(0, visibleRowCount);
+  const editedRow = editing && visibleRows.find((row) => row.cardKey === editing.cardKey);
+  const quantityBlocked =
+    editing && editedRow?.quantity !== editing.quantity
+      ? "The copy count changed. Close this editor and reopen the card."
+      : !canEdit
+        ? "Reload or sync your collection before editing this entry."
+        : undefined;
+  const detailsBlocked =
+    quantityBlocked ??
+    (!canReplace ? "Sync your collection before changing finish or condition." : undefined);
+
+  useLayoutEffect(() => {
+    if (editing || savingEntry || !restoreEntryFocus.current) return;
+    restoreEntryFocus.current = false;
+    const trigger = editTrigger.current;
+    editTrigger.current = null;
+    const target = trigger?.isConnected
+      ? trigger
+      : (inventoryRef.current?.querySelector<HTMLButtonElement>("[data-collection-count]") ??
+        queryInputRef.current ??
+        browseTrigger.current);
+    target?.focus({ preventScroll: true });
+  }, [editing, savingEntry]);
+
+  function closeEntry() {
+    restoreEntryFocus.current = true;
+    setEditing(undefined);
+  }
+
+  async function saveEntry(write: () => Promise<void>) {
+    setSavingEntry(true);
+    try {
+      await write();
+      closeEntry();
+    } catch (error) {
+      if (!(error instanceof PendingCollectionSyncError)) throw error;
+      closeEntry();
+    } finally {
+      setSavingEntry(false);
+    }
+  }
   function exportCollection() {
     const csv = [
       "Quantity,Card Name,Set Code,Collector Number,Foil,Condition",
@@ -481,9 +620,10 @@ function CollectionInventory({
     toast.success("Collection deleted");
   }
   return (
-    <div className="grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden">
-      <div className="@container/deck-panes grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
+    <div className="grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-editor-preview-tab-width:2rem] touch:[--deck-editor-preview-tab-width:2.75rem]">
+      <div className="@container/deck-panes relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
         <div
+          ref={collectionPane}
           className={cn(
             "@container/collection col-start-1 row-start-1 min-h-0 min-w-0",
             browseVisible && "hidden xl:@deck-browse-dock/deck-panes:block",
@@ -492,139 +632,147 @@ function CollectionInventory({
           <CardBrowsePanel>
             {!showLanding && <h1 className="sr-only">My Collection</h1>}
             {!showLanding && canBrowse && (
-              <CardBrowsePanel.Toolbar standalone className={shortTouch ? "space-y-1 py-1" : ""}>
-                <header className="flex items-center justify-between gap-2">
-                  <CollectionSummary rows={collectionRows} />
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {scanAction}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-h-9 @max-[28rem]/collection:px-2"
-                      title="Import"
-                      disabled={!canEdit}
-                      onClick={() => setImportOpen(true)}
-                    >
-                      <Upload aria-hidden="true" />
-                      <span className="@max-[28rem]/collection:sr-only">Import</span>
-                    </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          aria-label="Collection actions"
-                          title="Collection actions"
-                        >
-                          <EllipsisVertical aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          disabled={collectionRows.length === 0}
-                          onSelect={exportCollection}
-                        >
-                          <Download aria-hidden="true" /> Export CSV
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          disabled={!canReplace || collectionRows.length === 0}
-                          onSelect={() => setDeleteVersion(version)}
-                          className="text-destructive focus:text-destructive"
-                        >
-                          <Trash2 aria-hidden="true" /> Delete collection
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </header>
-                <div className="flex items-center gap-2">
-                  <div className="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-0.5">
-                    {!firstUse && (
-                      <>
-                        <div className="relative min-w-24 max-w-[min(28rem,45cqw)] flex-1">
-                          <Search
-                            aria-hidden="true"
-                            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                          />
-                          <Input
-                            ref={queryInputRef}
-                            className="border-transparent bg-muted pl-8 pr-9 shadow-none touch:pr-11"
-                            aria-label="Search your collection"
-                            value={query}
-                            placeholder="Search your collection…"
-                            onChange={(event) => {
-                              setQuery(event.target.value);
-                              setVisibleRowCount(100);
-                            }}
-                          />
-                          {query && (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="absolute right-0 top-1/2 -translate-y-1/2"
-                              aria-label="Clear collection search"
-                              onClick={() => {
-                                setQuery("");
+              <div
+                ref={toolbarRef}
+                className="@container/collection flex min-h-0 max-h-[60%] shrink-0"
+              >
+                <CardBrowsePanel.Toolbar
+                  standalone
+                  className={cn("w-full max-h-none border-b-0", shortTouch && "space-y-1 py-1")}
+                >
+                  <header className="flex items-center justify-between gap-2">
+                    <CollectionSummary rows={collectionRows} />
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {scanAction}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-9 @max-[28rem]/collection:px-2"
+                        title="Import"
+                        disabled={!canEdit}
+                        onClick={() => setImportOpen(true)}
+                      >
+                        <Upload aria-hidden="true" />
+                        <span className="@max-[28rem]/collection:sr-only">Import</span>
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Collection actions"
+                            title="Collection actions"
+                          >
+                            <EllipsisVertical aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            disabled={collectionRows.length === 0}
+                            onSelect={exportCollection}
+                          >
+                            <Download aria-hidden="true" /> Export CSV
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            disabled={!canReplace || collectionRows.length === 0}
+                            onSelect={() => setDeleteVersion(version)}
+                            className="text-destructive focus:text-destructive"
+                          >
+                            <Trash2 aria-hidden="true" /> Delete collection
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </header>
+                  <div className="flex items-center gap-2">
+                    <div className="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-0.5">
+                      {!firstUse && (
+                        <>
+                          <div className="relative min-w-24 max-w-[min(28rem,45cqw)] flex-1">
+                            <Search
+                              aria-hidden="true"
+                              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                            />
+                            <Input
+                              ref={queryInputRef}
+                              className="border-transparent bg-muted pl-8 pr-9 shadow-none touch:pr-11"
+                              aria-label="Search your collection"
+                              value={query}
+                              placeholder="Search your collection…"
+                              onChange={(event) => {
+                                setQuery(event.target.value);
                                 setVisibleRowCount(100);
-                                queryInputRef.current?.focus();
+                              }}
+                            />
+                            {query && (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="absolute right-0 top-1/2 -translate-y-1/2"
+                                aria-label="Clear collection search"
+                                onClick={() => {
+                                  setQuery("");
+                                  setVisibleRowCount(100);
+                                  queryInputRef.current?.focus();
+                                }}
+                              >
+                                <X aria-hidden="true" className="size-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                          <div
+                            role="group"
+                            aria-label="Collection view"
+                            className="flex shrink-0 items-center gap-1"
+                          >
+                            <Button
+                              variant={view === "grid" ? "selected" : "ghost"}
+                              size="icon"
+                              title="Grid view"
+                              aria-label="Grid view"
+                              aria-pressed={view === "grid"}
+                              onClick={() => {
+                                setView("grid");
+                                setVisibleRowCount(100);
                               }}
                             >
-                              <X aria-hidden="true" className="size-3.5" />
+                              <LayoutGrid aria-hidden="true" />
                             </Button>
-                          )}
-                        </div>
-                        <div
-                          role="group"
-                          aria-label="Collection view"
-                          className="flex shrink-0 items-center gap-1"
-                        >
-                          <Button
-                            variant={view === "grid" ? "selected" : "ghost"}
-                            size="icon"
-                            title="Grid view"
-                            aria-label="Grid view"
-                            aria-pressed={view === "grid"}
-                            onClick={() => {
-                              setView("grid");
-                              setVisibleRowCount(100);
-                            }}
-                          >
-                            <LayoutGrid aria-hidden="true" />
-                          </Button>
-                          <Button
-                            variant={view === "text" ? "selected" : "ghost"}
-                            size="icon"
-                            title="List view"
-                            aria-label="List view"
-                            aria-pressed={view === "text"}
-                            onClick={() => {
-                              setView("text");
-                              setVisibleRowCount(100);
-                            }}
-                          >
-                            <List aria-hidden="true" />
-                          </Button>
-                        </div>
-                        {view === "grid" && (
-                          <div className="shrink-0 whitespace-nowrap">
-                            <CardSizeSlider value={cardSize} onChange={setCardSize} />
+                            <Button
+                              variant={view === "list" ? "selected" : "ghost"}
+                              size="icon"
+                              title="List view"
+                              aria-label="List view"
+                              aria-pressed={view === "list"}
+                              onClick={() => {
+                                setView("list");
+                                setVisibleRowCount(100);
+                              }}
+                            >
+                              <List aria-hidden="true" />
+                            </Button>
                           </div>
-                        )}
-                      </>
-                    )}
-                    {query.trim() && rows.length > 0 && (
-                      <span
-                        role="status"
-                        className="shrink-0 whitespace-nowrap text-ui-meta text-muted-foreground tabular-nums"
-                      >
-                        {rows.length} {rows.length === 1 ? "match" : "matches"}
-                      </span>
-                    )}
+                          {view === "grid" && (
+                            <div className="shrink-0 whitespace-nowrap">
+                              <CardSizeSlider value={cardSize} onChange={setCardSize} />
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {query.trim() && rows.length > 0 && (
+                        <span
+                          role="status"
+                          className="shrink-0 whitespace-nowrap text-ui-meta text-muted-foreground tabular-nums"
+                        >
+                          {rows.length} {rows.length === 1 ? "match" : "matches"}
+                        </span>
+                      )}
+                    </div>
+                    {addAction}
                   </div>
-                  {addAction}
-                </div>
-              </CardBrowsePanel.Toolbar>
+                </CardBrowsePanel.Toolbar>
+              </div>
             )}
             <CardBrowsePanel.Body standalone>
               <CollectionSyncNotice
@@ -694,46 +842,82 @@ function CollectionInventory({
               )}
               {visibleRows.length > 0 && (
                 <div
+                  ref={inventoryRef}
                   className={
-                    view === "text"
-                      ? "divide-y divide-border"
-                      : "flex flex-wrap justify-center gap-x-3 gap-y-5 sm:justify-start"
+                    view === "list"
+                      ? "@container/collection divide-y divide-border/50"
+                      : "grid grid-flow-row-dense items-start gap-x-3 gap-y-4"
+                  }
+                  style={
+                    view === "grid"
+                      ? {
+                          gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${cardWidth}px), 1fr))`,
+                        }
+                      : undefined
                   }
                 >
+                  {/* Dense placement fills the rest of the selected row before its full-width editor. */}
                   {visibleRows.map(
                     ({ cardKey, name, setCode, collectorNumber, foil, condition, quantity }) => (
-                      <CollectionCard
-                        key={cardKey}
-                        name={name}
-                        setCode={setCode}
-                        collectorNumber={collectorNumber}
-                        foil={foil}
-                        condition={condition}
-                        quantity={quantity}
-                        view={view}
-                        cardWidth={CARD_WIDTH_MAP[cardSize]}
-                        readOnly={!canEdit}
-                        canEditDetails={canReplace}
-                        onEdit={(trigger) => {
-                          editTrigger.current = trigger;
-                          preview.handleMouseLeave();
-                          setEditing({ cardKey, quantity, version });
-                        }}
-                        onQuantityChange={(nextQuantity) =>
-                          void applyEdit(() => setQuantity(cardKey, nextQuantity, accountId))
-                        }
-                        onHover={(card, event) => {
-                          if (!card) {
-                            if (getSnapshot().card) dismiss();
-                            return;
-                          }
-                          handleMouseEnter(deckCardToPreviewDto(card), event, {
-                            placement: widePreview ? "pinned" : "auto",
-                            useAnchor: !widePreview,
-                          });
-                        }}
-                        onLeave={widePreview ? undefined : handleMouseLeave}
-                      />
+                      <Fragment key={cardKey}>
+                        <CollectionCard
+                          name={name}
+                          setCode={setCode}
+                          collectorNumber={collectorNumber}
+                          foil={foil}
+                          condition={condition}
+                          quantity={quantity}
+                          view={view}
+                          cardWidth={cardWidth}
+                          editorId={cardKey === editedRow?.cardKey ? editId : undefined}
+                          saving={savingEntry}
+                          onEdit={(trigger) => {
+                            if (cardKey === editedRow?.cardKey) {
+                              closeEntry();
+                            } else {
+                              editTrigger.current = trigger;
+                              if (!widePreview) dismiss();
+                              setEditing({ cardKey, quantity });
+                            }
+                          }}
+                          onHover={(card, event) => {
+                            if (!card) {
+                              if (getSnapshot().card) dismiss();
+                              return;
+                            }
+                            handleMouseEnter(deckCardToPreviewDto(card), event, {
+                              placement: widePreview ? "pinned" : "auto",
+                              useAnchor: !widePreview,
+                            });
+                          }}
+                          onLeave={handleMouseLeave}
+                        />
+                        {editing && editing.cardKey === cardKey && (
+                          <CollectionEntryEditor
+                            id={editId}
+                            cardKey={cardKey}
+                            quantity={editing.quantity}
+                            quantityBlocked={quantityBlocked}
+                            detailsBlocked={detailsBlocked}
+                            saving={savingEntry}
+                            onClose={closeEntry}
+                            onSaveQuantity={(nextQuantity) =>
+                              saveEntry(() =>
+                                setQuantity(cardKey, nextQuantity, accountId, editing.quantity),
+                              )
+                            }
+                            onSaveDetails={(nextCardKey, copies) =>
+                              saveEntry(() =>
+                                replaceQuantities(
+                                  moveCollectionCopies(quantities, cardKey, nextCardKey, copies),
+                                  accountId,
+                                  version,
+                                ),
+                              )
+                            }
+                          />
+                        )}
+                      </Fragment>
                     ),
                   )}
                 </div>
@@ -741,7 +925,7 @@ function CollectionInventory({
               {visibleRows.length < rows.length && (
                 <div className="flex justify-center py-4">
                   <Button
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={() => setVisibleRowCount((count) => count + 100)}
                   >
@@ -759,11 +943,12 @@ function CollectionInventory({
             paneRef={browseRef}
             open={browseOpen}
             visible={browseVisible}
+            overlayWhileClosing
           >
             <CardSearch
               onClose={closeBrowse}
               focusSignal={browser.focusSignal}
-              previewController={widePreview ? pinnedPreview : preview}
+              previewController={preview}
               collection={{
                 disabled: !canEdit || adding,
                 ownedCount: (name) => collectionQuantityForName(quantities, name),
@@ -773,43 +958,25 @@ function CollectionInventory({
           </CardBrowseDock>
         )}
       </div>
-      {canBrowse && widePreview && !showLanding && (
-        <div className="col-start-2 row-start-1 min-h-0">
+      {showPreviewRail && (
+        <div
+          className={cn(
+            "relative col-start-2 row-start-1 min-h-0",
+            previewCollapsed && "w-(--deck-editor-preview-tab-width)",
+          )}
+        >
           <CardPreviewRail
-            preview={pinnedPreview}
-            collapsed={previewCollapsed}
+            preview={preview}
+            collapsed={!previewVisible}
+            expandedRef={previewPaneRef}
+            expandedInert={previewClosing}
+            className={previewClosing ? "absolute inset-y-0 right-0" : undefined}
             onCollapsedChange={setPreviewCollapsed}
             renderDetails={(card) => <CardPreviewDetails card={card} />}
           />
         </div>
       )}
       {!widePreview && <HoverCardPreview preview={preview} imageSize="normal" />}
-      {editing && (
-        <CollectionEditDialog
-          cardKey={editing.cardKey}
-          quantity={editing.quantity}
-          blockedReason={
-            version !== editing.version
-              ? "Your collection changed. Close this editor and reopen the card."
-              : !canReplace
-                ? "Reload or sync your collection before saving this edit."
-                : undefined
-          }
-          onClose={() => setEditing(undefined)}
-          onRestoreFocus={() => {
-            const trigger = editTrigger.current;
-            if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-            else queryInputRef.current?.focus();
-          }}
-          onSave={(nextCardKey, copies) =>
-            replaceQuantities(
-              moveCollectionCopies(quantities, editing.cardKey, nextCardKey, copies),
-              accountId,
-              editing.version,
-            )
-          }
-        />
-      )}
       <CollectionImportDialog
         accountId={accountId}
         sessionExpired={sessionExpired}

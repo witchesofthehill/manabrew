@@ -220,10 +220,6 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
       quantities,
       syncedQuantities,
       attemptedVersion: version,
-      attemptedQuantities:
-        uncertain && draft.attemptedVersion === version
-          ? (draft.attemptedQuantities ?? draft.quantities)
-          : undefined,
     };
     writePendingAccountCollection(accountId, sending);
     try {
@@ -232,19 +228,25 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
       version = saved.version ?? version + 1;
       break;
     } catch (error) {
+      const previous = uncertain ? draft : { quantities, syncedQuantities };
       if (error instanceof HubRequestNotDispatchedError) {
-        writePendingAccountCollection(
-          accountId,
-          uncertain ? draft : { quantities, syncedQuantities },
-          sending,
-        );
+        writePendingAccountCollection(accountId, previous, sending);
         throw error;
       }
       if (!(error instanceof HubRequestError)) throw error;
       const failure = syncFailure(error);
-      if (error.status === 409 && attempt === 0) {
-        draft = uncertain ? sending : { quantities, syncedQuantities };
-        writePendingAccountCollection(accountId, draft);
+      const conflict = error.status === 409;
+      if (conflict || failure === "rate-limit" || failure === "rejected") {
+        writePendingAccountCollection(
+          accountId,
+          !uncertain && failure === "rejected" && error.status !== 401
+            ? { ...previous, rejected: true }
+            : previous,
+          sending,
+        );
+      }
+      if (conflict && attempt === 0) {
+        draft = previous;
         requireCurrentAccount(accountId, generation);
         let remote;
         try {
@@ -261,16 +263,6 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
         version = remote.version;
         setAccountSnapshot(version, syncedQuantities, quantities);
         continue;
-      }
-      if (
-        !uncertain &&
-        (error.status === 409 || failure === "rate-limit" || failure === "rejected")
-      ) {
-        writePendingAccountCollection(accountId, {
-          quantities,
-          syncedQuantities,
-          rejected: failure === "rejected" && error.status !== 401 ? true : undefined,
-        });
       }
       throw error;
     }

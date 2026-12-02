@@ -1,7 +1,7 @@
 import type { EngineGameStats } from "@/lib/engineTelemetry";
 import type { OfflinePlayGame } from "@/lib/offlinePlayRecord";
 import { getHubApiUrl } from "@/config/webRuntimeConfig";
-import { platformFetch } from "@/lib/platformFetch";
+import { platformFetch, withRequestTimeout } from "@/lib/platformFetch";
 import { getAccessToken, useAuthStore } from "@/stores/useAuthStore";
 import type {
   AccountDeckDetail,
@@ -88,6 +88,9 @@ export async function hubRequest(
     throw new HubRequestNotDispatchedError(
       "Collection account changed before this request could sync",
     );
+  if (bindSession && init?.signal?.aborted) {
+    throw new HubRequestNotDispatchedError("Collection request timed out before it could sync");
+  }
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await platformFetch(`${getHubApiUrl()}${path}`, { ...init, headers });
@@ -142,8 +145,8 @@ export function fetchHubCapabilities(): Promise<HubCapabilities> {
 }
 
 export function fetchAccountCollection(): Promise<CardCollection> {
-  return hubRequest("/api/collection", { signal: AbortSignal.timeout(15_000) }, true).then(
-    (response) => response.json(),
+  return withRequestTimeout(15_000, (signal) =>
+    hubRequest("/api/collection", { signal }, true).then((response) => response.json()),
   );
 }
 
@@ -169,16 +172,17 @@ export async function verifyCardPrintings(
 }
 
 export function saveAccountCollection(collection: CardCollection): Promise<CardCollection> {
-  return hubRequest(
-    "/api/collection",
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(collection),
-      signal: AbortSignal.timeout(15_000),
-    },
-    true,
-  ).then(async (response) => {
+  return withRequestTimeout(15_000, async (signal) => {
+    const response = await hubRequest(
+      "/api/collection",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(collection),
+        signal,
+      },
+      true,
+    );
     if (response.status === 204) {
       return { ...collection, version: (collection.version ?? 0) + 1 };
     }

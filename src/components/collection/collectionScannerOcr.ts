@@ -11,20 +11,33 @@ export class CollectionScannerOcr {
   private job = 0;
   private readonly assets: ScannerOcrAssets;
   private disposed = false;
-  private pending: Promise<string> = Promise.resolve("");
+  private pending = Promise.resolve();
 
   constructor(assets: ScannerOcrAssets) {
     this.assets = assets;
   }
 
-  async read(bitmap: ImageBitmap): Promise<string> {
-    if (this.disposed) throw new Error("Scanner stopped");
-    const result = this.pending.then(() => this.readBitmap(bitmap));
-    this.pending = result.catch(() => "");
-    return result;
+  async read(bitmap: ImageBitmap, signal: AbortSignal): Promise<string> {
+    if (this.disposed || signal.aborted) throw new Error("Scanner stopped");
+    return new Promise<string>((resolve, reject) => {
+      let active = false;
+      const abort = () => {
+        if (active) this.resetWorker();
+        reject(new Error("Scanner stopped"));
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      this.pending = this.pending
+        .then(() => {
+          if (signal.aborted) return "";
+          active = true;
+          return this.readBitmap(bitmap, signal);
+        })
+        .finally(() => signal.removeEventListener("abort", abort))
+        .then(resolve, reject);
+    });
   }
 
-  private async readBitmap(bitmap: ImageBitmap): Promise<string> {
+  private async readBitmap(bitmap: ImageBitmap, signal: AbortSignal): Promise<string> {
     if (this.disposed) throw new Error("Scanner stopped");
     const canvas = document.createElement("canvas");
     canvas.width = bitmap.width;
@@ -40,7 +53,7 @@ export class CollectionScannerOcr {
     }
     if (!image) return "";
     const bytes = await image.arrayBuffer();
-    if (this.disposed) throw new Error("Scanner stopped");
+    if (this.disposed || signal.aborted) throw new Error("Scanner stopped");
     try {
       if (!this.worker) await this.start();
       const result = await this.request(

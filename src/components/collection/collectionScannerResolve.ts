@@ -39,13 +39,14 @@ export async function resolveScan(
   ocr: CollectionScannerOcr,
   lock: string,
   current: () => boolean,
+  signal: AbortSignal,
 ): Promise<{ card: ScryfallCard } | PrintingReview> {
   const { candidates, footer } = frame;
   let code: PrintingCode | null = null;
   if (footer) {
     try {
       if (!current()) return { candidates };
-      code = readPrintingFooter(await ocr.read(footer));
+      code = readPrintingFooter(await ocr.read(footer, signal));
     } catch {
       return { candidates };
     } finally {

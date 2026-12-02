@@ -105,14 +105,19 @@ export default function CollectionScanner({
   const nextId = useRef(restoredEntries.reduce((max, entry) => Math.max(max, entry.id), 0));
   const outputInFlight = useRef(false);
   const committed = useRef(false);
-  const draftSavedForSignIn = useRef(false);
+  const draftSavedForSignIn = useRef(restoredEntries.length > 0);
   const mounted = useRef(false);
-  const [checking] = useState(() => new Map<number, number>());
+  const [checking] = useState(
+    () => new Map<number, { timeout: number; controller: AbortController }>(),
+  );
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      for (const timeout of checking.values()) clearTimeout(timeout);
+      for (const { timeout, controller } of checking.values()) {
+        clearTimeout(timeout);
+        controller.abort();
+      }
       checking.clear();
     };
   }, [checking]);
@@ -182,7 +187,8 @@ export default function CollectionScanner({
       setScanNotice(null);
       playSound("buttonClick");
       haptic("confirm");
-      const current = () => mounted.current && accountIsCurrent() && checking.has(entry.id);
+      const controller = new AbortController();
+      const current = () => mounted.current && accountIsCurrent() && !controller.signal.aborted;
       const finish = (result: PrintingReview | { card: ScryfallCard }) => {
         if (!clearPrintingCheck(entry.id) || !mounted.current) return;
         if (accountIsCurrent() && "card" in result) {
@@ -194,11 +200,13 @@ export default function CollectionScanner({
           );
         }
       };
-      checking.set(
-        entry.id,
-        window.setTimeout(() => finish(entry.review), PRINTING_CHECK_TIMEOUT_MS),
+      checking.set(entry.id, {
+        controller,
+        timeout: window.setTimeout(() => finish(entry.review), PRINTING_CHECK_TIMEOUT_MS),
+      });
+      void resolveScan(frame, ocr, setLock, current, controller.signal).then(finish, () =>
+        finish(entry.review),
       );
-      void resolveScan(frame, ocr, setLock, current).then(finish, () => finish(entry.review));
       return true;
     },
   });
@@ -245,10 +253,12 @@ export default function CollectionScanner({
   }
 
   function clearPrintingCheck(id: number) {
-    const timeout = checking.get(id);
-    if (timeout === undefined) return false;
-    clearTimeout(timeout);
-    return checking.delete(id);
+    const check = checking.get(id);
+    if (!check) return false;
+    checking.delete(id);
+    clearTimeout(check.timeout);
+    check.controller.abort();
+    return true;
   }
 
   function removeEntry(id: number) {
@@ -258,39 +268,48 @@ export default function CollectionScanner({
     setError("");
   }
 
+  const clearSavedDraft = useCallback(() => {
+    draftSavedForSignIn.current = false;
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      return;
+    }
+  }, [draftKey]);
+
+  const saveRecoveryDraft = useCallback(
+    (items: ScannerEntry[]) => {
+      try {
+        const draft = items.map((item) =>
+          "review" in item ? { id: item.id, review: item.review } : item,
+        );
+        sessionStorage.setItem(draftKey, JSON.stringify(draft));
+        draftSavedForSignIn.current = true;
+        return true;
+      } catch {
+        clearSavedDraft();
+        setError(
+          "Couldn’t keep this batch through sign-in. Keep this review open or create a deck draft.",
+        );
+        return false;
+      }
+    },
+    [clearSavedDraft, draftKey],
+  );
+
+  useLayoutEffect(() => {
+    if (!draftSavedForSignIn.current) return;
+    if (!sessionExpired || entries.length === 0) clearSavedDraft();
+    else saveRecoveryDraft(entries);
+  }, [clearSavedDraft, entries, saveRecoveryDraft, sessionExpired]);
+
   function recoverCollection() {
     if (!sessionExpired) {
       void useCollectionStore.getState().initialize(accountId);
       return;
     }
-    try {
-      if (entries.length > 0) {
-        const draft = entries.map((item) =>
-          "review" in item ? { id: item.id, review: item.review } : item,
-        );
-        sessionStorage.setItem(draftKey, JSON.stringify(draft));
-      }
-      draftSavedForSignIn.current = true;
-    } catch {
-      setError(
-        "Couldn’t keep this batch through sign-in. Keep this review open or create a deck draft.",
-      );
-      return;
-    }
-    showSignIn();
+    if (entries.length === 0 || saveRecoveryDraft(entries)) showSignIn();
   }
-
-  const clearSavedDraft = useCallback(() => {
-    try {
-      sessionStorage.removeItem(draftKey);
-      draftSavedForSignIn.current = false;
-    } catch {
-      return;
-    }
-  }, [draftKey]);
-  useLayoutEffect(() => {
-    if (entries.length === 0) clearSavedDraft();
-  }, [clearSavedDraft, entries.length]);
 
   async function addToCollection() {
     if (!canOutput || !collectionReady || outputInFlight.current || !accountIsCurrent()) return;

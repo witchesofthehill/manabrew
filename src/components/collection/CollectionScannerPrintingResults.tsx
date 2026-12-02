@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { CardPrintingPicker } from "@/components/editor/CardPrintingPicker";
 import { Button } from "@/components/ui/button";
 import type { ScryfallCard } from "@/types/scryfall";
-import { paperPrinting } from "./collectionScannerResolve";
+import { paperPrinting } from "@/lib/collection";
 
 export function CollectionScannerPrintingResults({
   results,

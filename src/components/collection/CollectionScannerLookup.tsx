@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { getCardBySetAndNumber, searchCards } from "@/api/scryfall";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { paperPrinting } from "@/lib/collection";
 import type { ScannerCandidate } from "@/lib/collectionScanner.types";
 import { chooseImageUrisForCard } from "@/stores/useScryfallStore";
 import type { ScryfallCard } from "@/types/scryfall";
 import { CollectionScannerCard } from "./CollectionScannerCard";
 import { CollectionScannerPrintingResults } from "./CollectionScannerPrintingResults";
 import { parsePrintingCode } from "./collectionScannerEvidence";
-import { fetchScanCandidate, paperPrinting, type PrintingReview } from "./collectionScannerResolve";
+import { fetchScanCandidate, type PrintingReview } from "./collectionScannerResolve";
 
 interface LookupProps {
   review?: PrintingReview;

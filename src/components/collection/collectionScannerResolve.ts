@@ -1,4 +1,5 @@
 import { getCardById, getCardBySetAndNumber } from "@/api/scryfall";
+import { paperPrinting } from "@/lib/collection";
 import {
   clearVisualMatch,
   type ScannerCandidate,
@@ -11,10 +12,6 @@ import type { CollectionScannerOcr } from "./collectionScannerOcr";
 export interface PrintingReview {
   candidates: ScannerCandidate[];
   footerPrinting?: ScryfallCard;
-}
-
-export function paperPrinting(card: ScryfallCard): boolean {
-  return !card.digital && card.games.includes("paper") && (card.foil || card.nonfoil);
 }
 
 export async function fetchScanCandidate(candidate: ScannerCandidate): Promise<ScryfallCard> {

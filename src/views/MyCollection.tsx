@@ -1,23 +1,40 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Download,
+  EllipsisVertical,
   LayoutGrid,
-  LibraryBig,
   List,
-  MoreHorizontal,
+  Plus,
   ScanLine,
   Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CollectionCard } from "@/components/collection/CollectionCard";
 import { CollectionDeleteDialog } from "@/components/collection/CollectionDeleteDialog";
 import { CollectionEditDialog } from "@/components/collection/CollectionEditDialog";
-import { CollectionQuickAdd } from "@/components/collection/CollectionQuickAdd";
+import { CollectionSummary } from "@/components/collection/CollectionSummary";
 import { CollectionSyncNotice } from "@/components/collection/CollectionSyncNotice";
+import { CardBrowseDock } from "@/components/deck/CardBrowseDock";
+import { CardBrowsePanel } from "@/components/deck/CardBrowsePanel";
+import { CardSizeSlider } from "@/components/editor/CardSizeSlider";
+import { CardSearch } from "@/components/editor/CardSearch";
+import { CARD_WIDTH_MAP, DEFAULT_CARD_SIZE } from "@/components/editor/deckBuilder.utils";
+import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,6 +53,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CollectionImportDialog } from "@/components/collection/CollectionImportDialog";
@@ -46,6 +64,8 @@ import { isFeatureEnabled } from "@/featureFlags";
 import { useCardCollection } from "@/hooks/useCardCollection";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { useKeybindings } from "@/hooks/useKeybindings";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ROUTES } from "@/lib/constants";
 import {
   COLLECTION_CONDITIONS,
@@ -53,13 +73,17 @@ import {
   collectionQuantityForName,
   moveCollectionCopies,
   parseCollectionCardKey,
+  paperPrinting,
+  type CollectionCondition,
 } from "@/lib/collection";
+import { registerEscapeHandler } from "@/lib/escapeKey";
+import { DECK_EDITOR_PREVIEW_QUERY, REDUCED_MOTION_QUERY } from "@/lib/responsive";
 import { cn } from "@/lib/utils";
-import { deckCardToPreviewDto, scryfallToDeckCard } from "@/lib/scryfall.utils";
+import { deckCardToPreviewDto, scryfallDisplayName } from "@/lib/scryfall.utils";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { PendingCollectionSyncError, useCollectionStore } from "@/stores/useCollectionStore";
 import { useSignInDialog } from "@/stores/useSignInDialogStore";
-import { chooseImageUrisForCard } from "@/stores/useScryfallStore";
+import type { ScryfallCard } from "@/types/scryfall";
 
 const CollectionScanner = lazy(() => import("@/components/collection/CollectionScanner"));
 
@@ -194,7 +218,12 @@ function CollectionInventory({
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
   const queryInputRef = useRef<HTMLInputElement>(null);
-  const quickAddId = useId();
+  const browseId = useId();
+  const [browser, setBrowser] = useState({ open: false, focusSignal: 0, fromLanding: false });
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
+  const browseTrigger = useRef<HTMLButtonElement>(null);
+  const restoreBrowseFocus = useRef(false);
   const [importOpen, setImportOpen] = useState(false);
   const editTrigger = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<{ cardKey: string; quantity: number; version: number }>();
@@ -202,9 +231,13 @@ function CollectionInventory({
   const [reviewSyncOpen, setReviewSyncOpen] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [view, setView] = useState<"text" | "grid">("grid");
+  const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [visibleRowCount, setVisibleRowCount] = useState(100);
-  const preview = useCardPreview();
+  const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY);
+  const preview = useCardPreview([query, view, widePreview], { subscribe: !widePreview });
+  const { dismiss, getSnapshot, handleMouseEnter, handleMouseLeave } = preview;
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const collectionRows = useMemo(
     () =>
       Object.entries(quantities)
@@ -229,10 +262,87 @@ function CollectionInventory({
     (syncError !== "storage" || pending);
   const canReplace = canEdit && !pending && !syncError;
   const firstUse = canReplace && collectionRows.length === 0 && !writeFailed;
+  const showLanding = firstUse && browser.focusSignal === 0;
+  const browseOpen = canBrowse && browser.open;
+  const {
+    ref: browseRef,
+    dockRef,
+    visible: browseVisible,
+  } = useDeckEditorPane(browseOpen, reducedMotion || (browseOpen && browser.fromLanding));
+  const openBrowse = useCallback(() => {
+    if (!canEdit) return false;
+    if (!browseOpen) dismiss();
+    restoreBrowseFocus.current = false;
+    setBrowser((current) => ({
+      open: true,
+      focusSignal: current.focusSignal + 1,
+      fromLanding: showLanding,
+    }));
+  }, [browseOpen, canEdit, dismiss, showLanding]);
+  const closeBrowse = useCallback(() => {
+    restoreBrowseFocus.current = true;
+    setBrowser((current) => ({ ...current, open: false }));
+    dismiss();
+  }, [dismiss]);
+  useLayoutEffect(() => {
+    if (browseVisible || !restoreBrowseFocus.current) return;
+    restoreBrowseFocus.current = false;
+    const trigger = browseTrigger.current;
+    (trigger && !trigger.disabled ? trigger : queryInputRef.current)?.focus({
+      preventScroll: true,
+    });
+  }, [browseVisible]);
+  useEffect(() => {
+    if (!browseOpen) return;
+    return registerEscapeHandler({
+      priority: "shortcut",
+      scope: () => browseRef.current,
+      handle: () => {
+        closeBrowse();
+        return true;
+      },
+    });
+  }, [browseOpen, browseRef, closeBrowse]);
+  useKeybindings({ "card-search-focus": openBrowse });
+  const pinnedPreview = {
+    ...preview,
+    flipCard: () => preview.flipCard(),
+    onMouseLeavePreview: () => {
+      const card = getSnapshot().card;
+      if (card) handleMouseEnter(card, undefined, { placement: "pinned" });
+    },
+  };
+  const addAction = (
+    <Button
+      ref={browseTrigger}
+      variant={browseOpen ? "selected" : scannerEnabled ? "outline" : "primary"}
+      size={showLanding ? "lg" : "sm"}
+      className={cn(!showLanding && "min-h-9 shrink-0 @max-sm/collection:px-2")}
+      title={browseOpen ? "Close search" : "Add cards"}
+      disabled={!canEdit && !browseOpen}
+      aria-expanded={browseOpen}
+      aria-controls={browser.focusSignal > 0 ? browseId : undefined}
+      onClick={browseOpen ? closeBrowse : openBrowse}
+    >
+      <Plus
+        aria-hidden="true"
+        className={cn("size-4 motion-safe:transition-transform", browseOpen && "rotate-45")}
+      />
+      <span className={cn(!showLanding && "@max-sm/collection:sr-only")}>
+        {browseOpen ? "Close search" : "Add cards"}
+      </span>
+    </Button>
+  );
   const scanAction = scannerEnabled && (
     <DialogTrigger asChild>
-      <Button variant="primary" size={firstUse ? "lg" : "default"}>
-        <ScanLine aria-hidden="true" /> Scan cards
+      <Button
+        variant="primary"
+        size={showLanding ? "lg" : "sm"}
+        className={cn(!showLanding && "min-h-9 @max-[28rem]/collection:px-2")}
+        title="Scan cards"
+      >
+        <ScanLine aria-hidden="true" />
+        <span className={cn(!showLanding && "@max-[28rem]/collection:sr-only")}>Scan cards</span>
       </Button>
     </DialogTrigger>
   );
@@ -337,6 +447,33 @@ function CollectionInventory({
       },
     );
   }
+  async function addCopies(
+    card: ScryfallCard,
+    count: number,
+    foil: boolean,
+    condition?: CollectionCondition,
+  ) {
+    if (
+      !canEdit ||
+      addingRef.current ||
+      !paperPrinting(card) ||
+      (foil ? !card.foil : !card.nonfoil)
+    ) {
+      return false;
+    }
+    addingRef.current = true;
+    setAdding(true);
+    const key = collectionCardKey(card.name, card.set, card.collector_number, foil, condition);
+    try {
+      const added = await applyEdit(() => mergeQuantities({ [key]: count }, accountId));
+      if (added) toast.success(`Added ${count} × ${scryfallDisplayName(card)}`);
+      else toast.error("Couldn’t add this card.");
+      return added;
+    } finally {
+      addingRef.current = false;
+      setAdding(false);
+    }
+  }
   async function deleteCollection() {
     if (deleteVersion === null) return;
     await replaceQuantities({}, accountId, deleteVersion);
@@ -344,231 +481,200 @@ function CollectionInventory({
     toast.success("Collection deleted");
   }
   return (
-    <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden">
-      <div
-        className={cn(
-          "@container min-w-0 flex-1 overflow-y-auto px-4 py-8 sm:px-6 lg:px-8",
-          shortTouch && "py-4 sm:py-4",
-        )}
-      >
-        <div className="w-full">
-          {firstUse ? (
-            <section className="flex flex-col items-center gap-4 pt-5 text-center">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 60 56"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                className="size-14 text-muted-foreground"
-              >
-                <rect x="19" y="9" width="30" height="41" rx="5" transform="rotate(14 34 29)" />
-                <g transform="rotate(-11 22 27)">
-                  <rect x="7" y="7" width="30" height="41" rx="5" className="fill-background" />
-                  <path d="M14 22h12m-11 6h9" />
-                </g>
-                <path d="M53 2v12m-6-6h12" />
-              </svg>
-              <div className="space-y-1">
-                <h1 className="text-2xl font-semibold">Start your collection</h1>
-                <p className="text-ui-body text-muted-foreground">
-                  Keep track of the cards and printings you own.
-                </p>
-              </div>
-              {scannerEnabled && (
-                <div className="flex w-full max-w-xs flex-col justify-center gap-2 sm:w-auto sm:flex-row">
-                  {scanAction}
-                  <Button variant="outline" size="lg" onClick={() => setImportOpen(true)}>
-                    Import a list
-                  </Button>
-                </div>
-              )}
-            </section>
-          ) : (
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <LibraryBig className="h-5 w-5 text-primary" />
-                  <h1 className="text-2xl font-semibold">My Collection</h1>
-                </div>
-                {canBrowse && (
-                  <p className="mt-1 text-ui-meta text-muted-foreground">
-                    {collectionRows.length} collection entries
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {scanAction}
-                {canBrowse && (
-                  <>
+    <div className="grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden">
+      <div className="@container/deck-panes grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] overflow-hidden [--deck-browse-width:min(35cqw,36rem,calc(100cqw-56rem))]">
+        <div
+          className={cn(
+            "@container/collection col-start-1 row-start-1 min-h-0 min-w-0",
+            browseVisible && "hidden xl:@deck-browse-dock/deck-panes:block",
+          )}
+        >
+          <CardBrowsePanel>
+            {!showLanding && <h1 className="sr-only">My Collection</h1>}
+            {!showLanding && canBrowse && (
+              <CardBrowsePanel.Toolbar standalone className={shortTouch ? "space-y-1 py-1" : ""}>
+                <header className="flex items-center justify-between gap-2">
+                  <CollectionSummary rows={collectionRows} />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {scanAction}
                     <Button
-                      variant={isTouch && !scannerEnabled ? "primary" : "outline"}
+                      variant="outline"
+                      size="sm"
+                      className="min-h-9 @max-[28rem]/collection:px-2"
+                      title="Import"
                       disabled={!canEdit}
                       onClick={() => setImportOpen(true)}
                     >
-                      <Upload aria-hidden="true" /> Import
+                      <Upload aria-hidden="true" />
+                      <span className="@max-[28rem]/collection:sr-only">Import</span>
                     </Button>
-                    {isTouch ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="outline">
-                            <MoreHorizontal className="h-4 w-4" /> Actions
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            disabled={collectionRows.length === 0}
-                            onSelect={exportCollection}
-                          >
-                            <Download className="h-4 w-4" /> Export CSV
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={!canReplace || collectionRows.length === 0}
-                            onSelect={() => setDeleteVersion(version)}
-                            className="text-destructive focus:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" /> Delete collection
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ) : (
-                      <>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
                         <Button
                           variant="outline"
-                          disabled={Object.keys(quantities).length === 0}
-                          onClick={exportCollection}
+                          size="icon"
+                          aria-label="Collection actions"
+                          title="Collection actions"
                         >
-                          <Download className="mr-1.5 h-4 w-4" /> Export CSV
+                          <EllipsisVertical aria-hidden="true" />
                         </Button>
-                        <Button
-                          variant="destructive-quiet"
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          disabled={collectionRows.length === 0}
+                          onSelect={exportCollection}
+                        >
+                          <Download aria-hidden="true" /> Export CSV
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
                           disabled={!canReplace || collectionRows.length === 0}
-                          onClick={() => setDeleteVersion(version)}
+                          onSelect={() => setDeleteVersion(version)}
+                          className="text-destructive focus:text-destructive"
                         >
-                          <Trash2 className="mr-1.5 h-4 w-4" /> Delete collection
-                        </Button>
+                          <Trash2 aria-hidden="true" /> Delete collection
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </header>
+                <div className="flex items-center gap-2">
+                  <div className="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-0.5">
+                    {!firstUse && (
+                      <>
+                        <div className="relative min-w-24 max-w-[min(28rem,45cqw)] flex-1">
+                          <Search
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                          />
+                          <Input
+                            ref={queryInputRef}
+                            className="border-transparent bg-muted pl-8 pr-9 shadow-none touch:pr-11"
+                            aria-label="Search your collection"
+                            value={query}
+                            placeholder="Search your collection…"
+                            onChange={(event) => {
+                              setQuery(event.target.value);
+                              setVisibleRowCount(100);
+                            }}
+                          />
+                          {query && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="absolute right-0 top-1/2 -translate-y-1/2"
+                              aria-label="Clear collection search"
+                              onClick={() => {
+                                setQuery("");
+                                setVisibleRowCount(100);
+                                queryInputRef.current?.focus();
+                              }}
+                            >
+                              <X aria-hidden="true" className="size-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                        <div
+                          role="group"
+                          aria-label="Collection view"
+                          className="flex shrink-0 items-center gap-1"
+                        >
+                          <Button
+                            variant={view === "grid" ? "selected" : "ghost"}
+                            size="icon"
+                            title="Grid view"
+                            aria-label="Grid view"
+                            aria-pressed={view === "grid"}
+                            onClick={() => {
+                              setView("grid");
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            <LayoutGrid aria-hidden="true" />
+                          </Button>
+                          <Button
+                            variant={view === "text" ? "selected" : "ghost"}
+                            size="icon"
+                            title="List view"
+                            aria-label="List view"
+                            aria-pressed={view === "text"}
+                            onClick={() => {
+                              setView("text");
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            <List aria-hidden="true" />
+                          </Button>
+                        </div>
+                        {view === "grid" && (
+                          <div className="shrink-0 whitespace-nowrap">
+                            <CardSizeSlider value={cardSize} onChange={setCardSize} />
+                          </div>
+                        )}
                       </>
                     )}
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-          <CollectionSyncNotice {...notice} busy={!sessionExpired && loading} className="mt-4" />
-
-          {canBrowse && (
-            <>
-              <div
-                className={cn(
-                  "mt-6 flex gap-2",
-                  firstUse
-                    ? "mx-auto w-full max-w-xs flex-col border-t pt-4"
-                    : "flex-wrap items-center",
-                )}
-              >
-                {firstUse ? (
-                  <label htmlFor={quickAddId} className="text-ui-label font-semibold">
-                    Add a card by name
-                  </label>
-                ) : (
-                  <div
-                    className={cn(
-                      "relative min-w-0 basis-56 max-w-md flex-1",
-                      isTouch && "basis-full max-w-none",
+                    {query.trim() && rows.length > 0 && (
+                      <span
+                        role="status"
+                        className="shrink-0 whitespace-nowrap text-ui-meta text-muted-foreground tabular-nums"
+                      >
+                        {rows.length} {rows.length === 1 ? "match" : "matches"}
+                      </span>
                     )}
-                  >
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      ref={queryInputRef}
-                      className="pl-9"
-                      aria-label="Search your collection"
-                      value={query}
-                      placeholder={`Search your collection`}
-                      onChange={(event) => {
-                        setQuery(event.target.value);
-                        setVisibleRowCount(100);
-                      }}
-                    />
                   </div>
-                )}
-                <CollectionQuickAdd
-                  id={quickAddId}
-                  placeholder={firstUse ? "Type a card name…" : undefined}
-                  className={firstUse ? "w-full" : "basis-56 flex-1 sm:max-w-xs"}
-                  disabled={!canEdit}
-                  getCount={(name) => collectionQuantityForName(quantities, name)}
-                  onAdd={(name, quantity, setCode, collectorNumber, foil) => {
-                    const cardKey = collectionCardKey(name, setCode, collectorNumber, foil);
-                    return applyEdit(() => mergeQuantities({ [cardKey]: quantity }, accountId));
-                  }}
-                  onHover={(card, event) => {
-                    if (!chooseImageUrisForCard(card, { frontOnly: true })) {
-                      preview.handleMouseLeave();
-                      return;
-                    }
-                    preview.handleMouseEnter(
-                      deckCardToPreviewDto(scryfallToDeckCard(card)),
-                      event,
-                      {
-                        placement: firstUse ? "auto" : "pinned",
-                      },
-                    );
-                  }}
-                  onLeave={preview.handleMouseLeave}
-                />
-                {firstUse ? (
-                  !scannerEnabled && (
-                    <Button
-                      variant="outline"
-                      onClick={() => setImportOpen(true)}
-                      className="mt-2 self-center"
-                    >
+                  {addAction}
+                </div>
+              </CardBrowsePanel.Toolbar>
+            )}
+            <CardBrowsePanel.Body standalone>
+              <CollectionSyncNotice
+                {...notice}
+                busy={!sessionExpired && loading}
+                className="mb-3"
+              />
+              {showLanding && (
+                <section
+                  className={cn(
+                    "flex flex-col items-center gap-4 py-10 text-center",
+                    shortTouch && "py-4",
+                  )}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 60 56"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    className="size-12 text-muted-foreground"
+                  >
+                    <rect x="19" y="9" width="30" height="41" rx="5" transform="rotate(14 34 29)" />
+                    <g transform="rotate(-11 22 27)">
+                      <rect x="7" y="7" width="30" height="41" rx="5" className="fill-background" />
+                      <path d="M14 22h12m-11 6h9" />
+                    </g>
+                    <path d="M53 2v12m-6-6h12" />
+                  </svg>
+                  <div className="space-y-1">
+                    <h1 className="text-xl font-semibold leading-tight">Start your collection</h1>
+                    <p className="text-ui-body text-muted-foreground">
+                      Keep track of the cards and printings you own.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {scanAction}
+                    {addAction}
+                    <Button variant="outline" size="lg" onClick={() => setImportOpen(true)}>
                       Import a list
                     </Button>
-                  )
-                ) : (
-                  <div className="flex shrink-0 overflow-hidden rounded-md border">
-                    <button
-                      type="button"
-                      title={`Grid view`}
-                      aria-label={`Grid view`}
-                      aria-pressed={view === "grid"}
-                      onClick={() => {
-                        setView("grid");
-                        setVisibleRowCount(100);
-                      }}
-                      className={cn(
-                        "flex h-9 w-9 items-center justify-center p-0 transition-colors touch:min-h-11 touch:min-w-11",
-                        view === "grid"
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:bg-muted",
-                      )}
-                    >
-                      <LayoutGrid className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title={`Text view`}
-                      aria-label={`Text view`}
-                      aria-pressed={view === "text"}
-                      onClick={() => {
-                        setView("text");
-                        setVisibleRowCount(100);
-                      }}
-                      className={cn(
-                        "flex h-9 w-9 items-center justify-center border-l p-0 transition-colors touch:min-h-11 touch:min-w-11",
-                        view === "text"
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:bg-muted",
-                      )}
-                    >
-                      <List className="h-4 w-4" />
-                    </button>
                   </div>
-                )}
-              </div>
-
+                </section>
+              )}
+              {firstUse && !showLanding && (
+                <p className="py-8 text-center text-ui-body text-muted-foreground">
+                  Cards you add will appear here.
+                </p>
+              )}
               {!loading && collectionRows.length > 0 && rows.length === 0 && (
                 <div className="space-y-2 py-8 text-center">
                   <p role="status" className="text-ui-body text-muted-foreground">
@@ -588,12 +694,11 @@ function CollectionInventory({
               )}
               {visibleRows.length > 0 && (
                 <div
-                  className={cn(
-                    "mt-4",
+                  className={
                     view === "text"
-                      ? "overflow-hidden rounded-xl border"
-                      : "grid grid-cols-2 gap-x-4 gap-y-6 @min-[36rem]:grid-cols-3 @min-[56rem]:grid-cols-4",
-                  )}
+                      ? "divide-y divide-border"
+                      : "flex flex-wrap justify-center gap-x-3 gap-y-5 sm:justify-start"
+                  }
                 >
                   {visibleRows.map(
                     ({ cardKey, name, setCode, collectorNumber, foil, condition, quantity }) => (
@@ -606,6 +711,7 @@ function CollectionInventory({
                         condition={condition}
                         quantity={quantity}
                         view={view}
+                        cardWidth={CARD_WIDTH_MAP[cardSize]}
                         readOnly={!canEdit}
                         canEditDetails={canReplace}
                         onEdit={(trigger) => {
@@ -616,45 +722,68 @@ function CollectionInventory({
                         onQuantityChange={(nextQuantity) =>
                           void applyEdit(() => setQuantity(cardKey, nextQuantity, accountId))
                         }
-                        onHover={(card, event) =>
-                          preview.handleMouseEnter(deckCardToPreviewDto(card), event, {
-                            placement: "pinned",
-                          })
-                        }
-                        onLeave={preview.handleMouseLeave}
+                        onHover={(card, event) => {
+                          if (!card) {
+                            if (getSnapshot().card) dismiss();
+                            return;
+                          }
+                          handleMouseEnter(deckCardToPreviewDto(card), event, {
+                            placement: widePreview ? "pinned" : "auto",
+                            useAnchor: !widePreview,
+                          });
+                        }}
+                        onLeave={widePreview ? undefined : handleMouseLeave}
                       />
                     ),
                   )}
                 </div>
               )}
               {visibleRows.length < rows.length && (
-                <div className="mt-6 flex justify-center">
+                <div className="flex justify-center py-4">
                   <Button
                     variant="outline"
+                    size="sm"
                     onClick={() => setVisibleRowCount((count) => count + 100)}
                   >
                     Show 100 more · {rows.length - visibleRows.length} remaining
                   </Button>
                 </div>
               )}
-            </>
-          )}
+            </CardBrowsePanel.Body>
+          </CardBrowsePanel>
         </div>
-      </div>
-      {firstUse ? (
-        <HoverCardPreview preview={preview} imageSize="normal" />
-      ) : (
-        canBrowse && (
-          <div className="hidden lg:contents">
-            <CardPreviewRail
-              preview={preview}
-              collapsed={previewCollapsed}
-              onCollapsedChange={setPreviewCollapsed}
-              renderDetails={(card) => <CardPreviewDetails card={card} />}
+        {canBrowse && browser.focusSignal > 0 && (
+          <CardBrowseDock
+            id={browseId}
+            dockRef={dockRef}
+            paneRef={browseRef}
+            open={browseOpen}
+            visible={browseVisible}
+          >
+            <CardSearch
+              onClose={closeBrowse}
+              focusSignal={browser.focusSignal}
+              previewController={widePreview ? pinnedPreview : preview}
+              collection={{
+                disabled: !canEdit || adding,
+                ownedCount: (name) => collectionQuantityForName(quantities, name),
+                onAdd: addCopies,
+              }}
             />
-          </div>
-        )
+          </CardBrowseDock>
+        )}
+      </div>
+      {canBrowse && widePreview && !showLanding && (
+        <div className="col-start-2 row-start-1 min-h-0">
+          <CardPreviewRail
+            preview={pinnedPreview}
+            collapsed={previewCollapsed}
+            onCollapsedChange={setPreviewCollapsed}
+            renderDetails={(card) => <CardPreviewDetails card={card} />}
+          />
+        </div>
       )}
+      {!widePreview && <HoverCardPreview preview={preview} imageSize="normal" />}
       {editing && (
         <CollectionEditDialog
           cardKey={editing.cardKey}

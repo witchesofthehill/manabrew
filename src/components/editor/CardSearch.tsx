@@ -1,4 +1,13 @@
-import { useCallback, useState, useRef, useEffect } from "react";
+import {
+  Fragment,
+  useCallback,
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { useCardSearch } from "@/hooks/useCards";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { Input } from "@/components/ui/input";
@@ -23,8 +32,8 @@ import { useDraggable } from "@dnd-kit/core";
 import { toast } from "sonner";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { useCollectionStore } from "@/stores/useCollectionStore";
-import { collectionQuantityForName } from "@/lib/collection";
-import { useScryfallStore } from "@/stores/useScryfallStore";
+import { collectionQuantityForName, paperPrinting } from "@/lib/collection";
+import { chooseImageUrisForCard, useScryfallStore } from "@/stores/useScryfallStore";
 import { CardDetailModal } from "@/components/editor/CardDetailModal";
 import {
   captureDeckEditSnapshot,
@@ -37,7 +46,11 @@ import { replacementSearchQuery } from "@/components/editor/deckEditor.utils";
 import { SetStudyToolbar } from "@/components/editor/SetStudyToolbar";
 import { SetStudyPicker } from "@/components/editor/SetStudyPicker";
 import { SetSelect } from "@/components/editor/SetSelect";
-import { deckCardToPreviewDto, scryfallToSearchResult } from "@/lib/scryfall.utils";
+import {
+  deckCardToPreviewDto,
+  scryfallDisplayName,
+  scryfallToSearchResult,
+} from "@/lib/scryfall.utils";
 import { shouldLocalizeScryfallSearchResults } from "@/lib/scryfallSearch";
 import { manaSymbolUrl } from "@/api/scryfall";
 import { ScryfallImg } from "@/components/ScryfallImg";
@@ -711,6 +724,17 @@ function FilterSeparator({ label }: { label: string }) {
     </div>
   );
 }
+type CollectionResult = {
+  edition: string;
+  owned: number;
+  printing: string;
+  label: string;
+  add: ReactNode;
+};
+
+const SEARCH_RESULT_ROW =
+  "flex items-center gap-2 rounded border-b border-border/30 px-2 py-1.5 last:border-0 hover:bg-muted/50 touch:min-h-11";
+
 function DraggableCardGrid({
   card,
   displayName,
@@ -718,6 +742,7 @@ function DraggableCardGrid({
   onAdd,
   replacing = false,
   standalone,
+  collectionResult,
   onHover,
   onLeave,
 }: {
@@ -727,10 +752,11 @@ function DraggableCardGrid({
   onAdd?: () => void;
   replacing?: boolean;
   standalone?: boolean;
+  collectionResult?: CollectionResult;
   onHover?: (card: DeckCard, e?: React.MouseEvent) => void;
   onLeave?: () => void;
 }) {
-  const dragDisabled = !!standalone || replacing;
+  const dragDisabled = !!standalone || !!collectionResult || replacing;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `search-${card.identity.id}`,
     data: { card },
@@ -744,7 +770,7 @@ function DraggableCardGrid({
         onPointerEnter={(e) => e.pointerType !== "touch" && onHover?.(card, e)}
         onFocus={() => onHover?.(card)}
         title={`Inspect ${displayName}`}
-        className="touch:min-w-11 touch:min-h-11 block aspect-[5/7] w-full cursor-zoom-in rounded-lg text-left motion-safe:transition-transform motion-safe:hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="touch:min-w-11 touch:min-h-11 block aspect-[5/7] min-w-0 w-full cursor-zoom-in rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-transform motion-safe:hover:-translate-y-1"
       >
         <CardThumbnail card={card} loading="lazy" />
       </button>
@@ -763,8 +789,30 @@ function DraggableCardGrid({
         isDragging && "opacity-30",
       )}
     >
-      <CardThumbnail card={card} />
-      <div className="absolute inset-0 bg-overlay/60 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1.5 rounded-lg pointer-events-none group-hover:pointer-events-auto touch:pointer-events-auto">
+      {collectionResult ? (
+        <button
+          type="button"
+          aria-label={collectionResult.label}
+          aria-haspopup="dialog"
+          onClick={onMoreInfo}
+          onFocus={() => onHover?.(card)}
+          title={`Inspect ${displayName}`}
+          className="block w-full cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <CardThumbnail card={card} loading="lazy" />
+        </button>
+      ) : (
+        <CardThumbnail card={card} />
+      )}
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-0 flex flex-col gap-1.5 rounded-lg",
+          collectionResult
+            ? "items-end justify-end p-1.5 transition-colors group-hover:bg-overlay/60 group-focus-within:bg-overlay/60"
+            : "items-center justify-center bg-overlay/60 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:opacity-100 touch:pointer-events-auto touch:opacity-100",
+        )}
+      >
+        {collectionResult?.add}
         {onAdd && (
           <Button
             variant="primary"
@@ -779,18 +827,20 @@ function DraggableCardGrid({
             {replacing ? "Replace" : "Add"}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="secondary"
-          className="touch:min-w-11 touch:min-h-11 w-full max-w-full gap-1 whitespace-normal px-1"
-          onClick={(e) => {
-            e.stopPropagation();
-            onMoreInfo();
-          }}
-        >
-          <Info className="h-3 w-3" />
-          More Info
-        </Button>
+        {!collectionResult && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="touch:min-w-11 touch:min-h-11 w-full max-w-full gap-1 whitespace-normal px-1"
+            onClick={(e) => {
+              e.stopPropagation();
+              onMoreInfo();
+            }}
+          >
+            <Info className="h-3 w-3" />
+            More Info
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -802,6 +852,7 @@ function DraggableCardRow({
   onAdd,
   replacing = false,
   standalone,
+  collectionResult,
   onHover,
   onLeave,
 }: {
@@ -811,16 +862,31 @@ function DraggableCardRow({
   onAdd?: () => void;
   replacing?: boolean;
   standalone?: boolean;
+  collectionResult?: CollectionResult;
   onHover?: (card: DeckCard, e?: React.MouseEvent) => void;
   onLeave?: () => void;
 }) {
-  const dragDisabled = !!standalone || replacing;
+  const dragDisabled = !!standalone || !!collectionResult || replacing;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `search-${card.identity.id}`,
     data: { card },
     disabled: dragDisabled,
   });
   const typeStr = [...(card.supertypes ?? []), ...(card.types ?? [])].join(" ");
+  const cardLabel = (
+    <>
+      <div className="h-8 w-8 shrink-0 overflow-hidden rounded bg-muted">
+        <GeneratedCardImage deckCard={card} className="h-full w-full" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-ui-label font-medium leading-tight">{displayName}</div>
+        <div className="truncate text-ui-meta leading-tight text-muted-foreground">
+          {collectionResult?.printing ?? typeStr}
+        </div>
+      </div>
+      {card.manaCost && <ManaSymbols cost={card.manaCost} size="sm" className="shrink-0" />}
+    </>
+  );
   return (
     <div
       ref={dragDisabled ? undefined : setNodeRef}
@@ -831,21 +897,27 @@ function DraggableCardRow({
       }
       onPointerLeave={onLeave ? (e) => e.pointerType !== "touch" && onLeave() : undefined}
       className={cn(
-        "flex touch:min-h-11 flex-wrap items-center gap-2 px-2 py-1.5 rounded hover:bg-muted/50 group border-b border-border/30 last:border-0",
+        SEARCH_RESULT_ROW,
+        "group",
+        !collectionResult && "flex-wrap",
         !dragDisabled && "cursor-grab active:cursor-grabbing",
         isDragging && "opacity-30",
       )}
     >
-      <div className="w-8 h-8 shrink-0 rounded overflow-hidden bg-muted">
-        <GeneratedCardImage deckCard={card} className="h-full w-full" />
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="text-ui-label font-medium truncate leading-tight">{displayName}</div>
-        <div className="text-ui-meta text-muted-foreground truncate leading-tight">{typeStr}</div>
-      </div>
-
-      {card.manaCost && <ManaSymbols cost={card.manaCost} size="sm" className="shrink-0" />}
+      {collectionResult ? (
+        <Button
+          variant="ghost"
+          className="h-auto min-h-8 min-w-0 flex-1 cursor-pointer justify-start p-0 text-left hover:bg-transparent"
+          aria-haspopup="dialog"
+          onClick={onMoreInfo}
+          onFocus={() => onHover?.(card)}
+        >
+          {cardLabel}
+        </Button>
+      ) : (
+        cardLabel
+      )}
+      {collectionResult?.add}
 
       {onAdd && (
         <Button
@@ -861,19 +933,21 @@ function DraggableCardRow({
           {replacing ? "Replace" : "Add"}
         </Button>
       )}
-      <Button
-        size="sm"
-        variant="ghost"
-        className="touch:min-w-11 touch:min-h-11 min-h-6 px-2 text-ui-label gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100 transition-opacity shrink-0 pointer-events-none group-hover:pointer-events-auto touch:pointer-events-auto"
-        onClick={(e) => {
-          e.stopPropagation();
-          onMoreInfo();
-        }}
-        onFocus={standalone && onHover ? () => onHover(card) : undefined}
-      >
-        <Info className="h-3 w-3" />
-        Info
-      </Button>
+      {!collectionResult && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="touch:min-w-11 touch:min-h-11 min-h-6 px-2 text-ui-label gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100 transition-opacity shrink-0 pointer-events-none group-hover:pointer-events-auto touch:pointer-events-auto"
+          onClick={(e) => {
+            e.stopPropagation();
+            onMoreInfo();
+          }}
+          onFocus={standalone && onHover ? () => onHover(card) : undefined}
+        >
+          <Info className="h-3 w-3" />
+          Info
+        </Button>
+      )}
     </div>
   );
 }
@@ -887,6 +961,9 @@ interface CardSearchProps {
   focusSignal?: number;
   replacement?: DeckCard;
   onCancelReplacement?: () => void;
+  collection?: NonNullable<ComponentProps<typeof CardDetailModal>["collection"]> & {
+    ownedCount: (name: string) => number;
+  };
 }
 export function CardSearch({
   standalone,
@@ -897,6 +974,7 @@ export function CardSearch({
   focusSignal,
   replacement,
   onCancelReplacement,
+  collection,
 }: CardSearchProps) {
   const addToMain = useDeckStore((s) => s.addToMain);
   const replacementFormat = useDeckStore((s) => (replacement ? s.currentDeck.format : undefined));
@@ -994,13 +1072,9 @@ export function CardSearch({
       ? `(${replacementQuery})`
       : replacementQuery
     : debouncedText;
-  const effectiveQuery = buildScryfallQuery(
-    searchText,
-    activeColors,
-    activeTypes,
-    activeCmc,
-    advanced,
-  );
+  const baseQuery = buildScryfallQuery(searchText, activeColors, activeTypes, activeCmc, advanced);
+  const effectiveQuery =
+    collection && baseQuery ? `(${baseQuery}) game:paper -is:digital` : baseQuery;
   const landing = standalone && !text.trim() && !effectiveQuery;
   const fitsPreviewRail = useMediaQuery("(min-width: 64rem) and (any-hover: hover)");
   const showPreviewRail = standalone && !landing && fitsPreviewRail;
@@ -1016,15 +1090,21 @@ export function CardSearch({
     { subscribe: !standalone && !previewController },
   );
   const preview = previewController ?? internalPreview;
+  const pinnedCollectionPreview = !!collection && fitsPreviewRail;
   const previewResult =
     !standalone || previewActive
       ? (card: DeckCard, event?: React.MouseEvent) =>
-          preview.handleMouseEnter(deckCardToPreviewDto(card), event, { useDelay: !!event })
+          preview.handleMouseEnter(deckCardToPreviewDto(card), event, {
+            useDelay: !!event && !collection,
+            placement: pinnedCollectionPreview ? "pinned" : undefined,
+            useAnchor: !!collection && !pinnedCollectionPreview,
+          })
       : undefined;
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } = useCardSearch(
     effectiveQuery,
     advanced.sort || (replacement ? "edhrec" : undefined),
     advanced.sortDir !== "auto" ? advanced.sortDir : undefined,
+    collection ? { offlineNameQuery: baseQuery, preservePrinting: true } : undefined,
   );
   const enteringSearch = standalone && !!text.trim() && !effectiveQuery;
   const hasClearableFilters = basicCount + advCount > Number(Boolean(advanced.set.trim()));
@@ -1090,16 +1170,57 @@ export function CardSearch({
       advanced: { ...INITIAL_ADVANCED, set: filters.advanced.set, sort },
     }));
   }
-  // Keep both DeckCard and raw ScryfallCard arrays in sync
-  const loadedCards = data?.pages.flatMap((p) => p.data) ?? [];
-  const rawCards = quantities
-    ? loadedCards.filter((card) => collectionQuantityForName(quantities, card.name) > 0)
-    : loadedCards;
+  const paperOnly = !!collection;
+  const rawCards = useMemo(() => {
+    const cards = data?.pages.flatMap((page) => page.data) ?? [];
+    if (paperOnly) return cards.filter(paperPrinting);
+    return quantities
+      ? cards.filter((card) => collectionQuantityForName(quantities, card.name) > 0)
+      : cards;
+  }, [data, paperOnly, quantities]);
   const preserveSearchLanguage = !shouldLocalizeScryfallSearchResults(effectiveQuery);
-  const searchResults = rawCards.map((card) =>
-    scryfallToSearchResult(card, locale, preserveSearchLanguage),
+  const searchResults = useMemo(
+    () =>
+      rawCards.map((card) => {
+        if (paperOnly && !chooseImageUrisForCard(card, { frontOnly: true })) {
+          return { card: null, displayName: scryfallDisplayName(card) };
+        }
+        const result = scryfallToSearchResult(card, locale, preserveSearchLanguage);
+        if (paperOnly) result.card.identity.foil = !card.nonfoil;
+        return result;
+      }),
+    [locale, paperOnly, preserveSearchLanguage, rawCards],
   );
-  const allCards: DeckCard[] = searchResults.map((result) => result.card);
+  function collectionResultAt(index: number): CollectionResult | undefined {
+    if (!collection) return;
+    const printing = rawCards[index];
+    const { card, displayName } = searchResults[index];
+    const edition = `${printing.set.toUpperCase()} #${printing.collector_number} · ${printing.nonfoil ? "Non-foil" : "Foil"}`;
+    const owned = collection.ownedCount(printing.name);
+    const summary = `${edition} · ${owned} owned`;
+    return {
+      edition,
+      owned,
+      printing: summary,
+      label: `Inspect ${displayName}, ${summary}`,
+      add: (
+        <Button
+          variant={viewMode === "grid" ? "primary" : "ghost"}
+          size="icon-sm"
+          className="pointer-events-auto shrink-0 aria-disabled:opacity-50 touch:min-h-11 touch:min-w-11"
+          title="Add one copy"
+          aria-label={`Add one copy of ${displayName}, ${edition}`}
+          aria-disabled={collection.disabled}
+          onFocus={card ? () => previewResult?.(card) : preview.dismiss}
+          onClick={() => {
+            if (!collection.disabled) void collection.onAdd(printing, 1, !printing.nonfoil);
+          }}
+        >
+          <Plus aria-hidden="true" />
+        </Button>
+      ),
+    };
+  }
   const detailIndex = detailCard ? rawCards.findIndex((card) => card.id === detailCard.id) : -1;
   useEffect(() => {
     if (
@@ -1168,24 +1289,26 @@ export function CardSearch({
       )}
     </Button>
   );
+  const SearchResult = viewMode === "grid" ? DraggableCardGrid : DraggableCardRow;
   return (
     <CardBrowsePanel>
       <CardBrowsePanel.Toolbar
         standalone={standalone}
-        className={landing ? "max-h-full border-b-0" : undefined}
+        className={cn(landing && "max-h-full border-b-0")}
       >
         {onClose && (
-          <Button
-            type="button"
-            size="sm"
-            variant="selected"
-            className="ml-auto flex xl:@deck-browse-dock/deck-panes:hidden"
-            aria-expanded={true}
-            onClick={onClose}
-          >
-            <Plus aria-hidden="true" className="size-4 rotate-45" />
-            Close search
-          </Button>
+          <div className="flex items-center gap-2 xl:@deck-browse-dock/deck-panes:hidden">
+            <Button
+              type="button"
+              size="sm"
+              variant="selected"
+              className="ml-auto"
+              onClick={onClose}
+            >
+              <Plus aria-hidden="true" className="size-4 rotate-45" />
+              Close search
+            </Button>
+          </div>
         )}
         {replacement && (
           <div className="space-y-2">
@@ -1660,20 +1783,22 @@ export function CardSearch({
                   </FilterBtn>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-ui-label text-muted-foreground/60 uppercase shrink-0">
-                  Game
-                </span>
-                {GAME_FILTERS.map((f) => (
-                  <FilterBtn
-                    key={f.id}
-                    active={advanced.game === f.id}
-                    onClick={() => toggleAdvString("game", f.id)}
-                  >
-                    {f.label}
-                  </FilterBtn>
-                ))}
-              </div>
+              {!collection && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-ui-label text-muted-foreground/60 uppercase shrink-0">
+                    Game
+                  </span>
+                  {GAME_FILTERS.map((f) => (
+                    <FilterBtn
+                      key={f.id}
+                      active={advanced.game === f.id}
+                      onClick={() => toggleAdvString("game", f.id)}
+                    >
+                      {f.label}
+                    </FilterBtn>
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-ui-label text-muted-foreground/60 uppercase shrink-0">
                   Lang
@@ -1757,7 +1882,9 @@ export function CardSearch({
             <p className="mb-3 text-ui-meta text-muted-foreground">
               {ownedMatchesOnly
                 ? `${rawCards.length} owned matches loaded`
-                : `${rawCards.length} of ${data.pages[0].total_cards} cards`}
+                : collection
+                  ? `${rawCards.length} paper cards loaded`
+                  : `${rawCards.length} of ${data.pages[0].total_cards} cards`}
             </p>
           )}
           {((status === "pending" && effectiveQuery) || enteringSearch) && (
@@ -1803,48 +1930,95 @@ export function CardSearch({
                   ? ownedMatchesOnly
                     ? "No owned replacements in the results loaded so far."
                     : "No matching replacements found."
-                  : "No cards match these filters. Try another color or reset your filters."}
+                  : collection
+                    ? "No paper cards match this search."
+                    : "No cards match these filters. Try another color or reset your filters."}
               </p>
             ))}
 
-          {viewMode === "grid" ? (
-            <div className="flex flex-wrap justify-center gap-3 pb-4 sm:justify-start">
-              {allCards.map((card, i) => (
-                <div
-                  key={card.identity.id}
-                  className="max-w-full shrink-0"
-                  style={{ width: standalone ? CARD_WIDTH_MAP[cardSize] : 110 }}
-                >
-                  <DraggableCardGrid
-                    card={card}
-                    displayName={searchResults[i].displayName}
-                    onMoreInfo={() => setDetailCard(rawCards[i])}
-                    onAdd={standalone ? undefined : () => applySearchResult(card)}
-                    replacing={!!replacement}
-                    standalone={standalone}
-                    onHover={previewResult}
-                    onLeave={standalone ? undefined : preview.handleMouseLeave}
-                  />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="pb-4">
-              {allCards.map((card, i) => (
-                <DraggableCardRow
-                  key={card.identity.id}
+          <div
+            className={cn(
+              "pb-4",
+              viewMode === "grid" && "gap-3",
+              viewMode === "grid" &&
+                (standalone
+                  ? "flex flex-wrap justify-center sm:justify-start"
+                  : "grid grid-cols-3"),
+            )}
+          >
+            {searchResults.map(({ card, displayName }, i) => {
+              const raw = rawCards[i];
+              const collectionResult = collectionResultAt(i);
+              const result = card ? (
+                <SearchResult
                   card={card}
-                  displayName={searchResults[i].displayName}
-                  onMoreInfo={() => setDetailCard(rawCards[i])}
-                  onAdd={standalone ? undefined : () => applySearchResult(card)}
+                  displayName={displayName}
+                  onMoreInfo={() => setDetailCard(raw)}
+                  onAdd={standalone || collection ? undefined : () => applySearchResult(card)}
                   replacing={!!replacement}
                   standalone={standalone}
+                  collectionResult={collectionResult}
                   onHover={previewResult}
-                  onLeave={standalone ? undefined : preview.handleMouseLeave}
+                  onLeave={
+                    standalone || pinnedCollectionPreview ? undefined : preview.handleMouseLeave
+                  }
                 />
-              ))}
-            </div>
-          )}
+              ) : (
+                collectionResult && (
+                  <div
+                    className={
+                      viewMode === "grid"
+                        ? "flex h-full min-w-0 flex-col justify-between gap-2 rounded-lg border bg-muted/30 p-2"
+                        : SEARCH_RESULT_ROW
+                    }
+                  >
+                    <Button
+                      variant="ghost"
+                      className="h-auto min-h-8 min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 whitespace-normal p-0 text-left hover:bg-transparent"
+                      aria-haspopup="dialog"
+                      onFocus={preview.dismiss}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType !== "touch") preview.dismiss();
+                      }}
+                      onClick={() => setDetailCard(raw)}
+                    >
+                      <span className="break-words text-ui-label font-medium">{displayName}</span>
+                      <span className="text-ui-meta text-muted-foreground">
+                        {collectionResult.printing}
+                      </span>
+                    </Button>
+                    {viewMode === "grid" ? (
+                      <div className="self-end">{collectionResult.add}</div>
+                    ) : (
+                      collectionResult.add
+                    )}
+                  </div>
+                )
+              );
+              return viewMode === "grid" ? (
+                <div
+                  key={raw.id}
+                  className={standalone ? "max-w-full shrink-0" : "min-w-0"}
+                  style={standalone ? { width: CARD_WIDTH_MAP[cardSize] } : undefined}
+                >
+                  {result}
+                  {card && collectionResult && (
+                    <div className="mt-1.5 min-w-0 text-ui-meta leading-tight text-muted-foreground">
+                      <p className="truncate font-medium text-foreground" title={displayName}>
+                        {displayName}
+                      </p>
+                      <p className="truncate" title={collectionResult.edition}>
+                        {collectionResult.edition}
+                      </p>
+                      <p className="tabular-nums">{collectionResult.owned} owned</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <Fragment key={raw.id}>{result}</Fragment>
+              );
+            })}
+          </div>
 
           <div ref={observerTarget} className="h-10 flex justify-center items-center">
             {isFetchingNextPage && (
@@ -1879,6 +2053,7 @@ export function CardSearch({
       {detailCard && (
         <CardDetailModal
           card={detailCard}
+          collection={collection}
           onClose={() => setDetailCard(null)}
           navigation={
             standalone && detailIndex >= 0

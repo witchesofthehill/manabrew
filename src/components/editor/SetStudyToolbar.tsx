@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SetStudyPicker } from "@/components/editor/SetStudyPicker";
-import { MAX_CARD_SIZE } from "@/components/editor/deckBuilder.utils";
+import { CardSizeSlider } from "@/components/editor/CardSizeSlider";
 import { ScryfallImg } from "@/components/ScryfallImg";
 import { manaSymbolUrl } from "@/api/scryfall";
 import type { ManaCode } from "@/types/scryfall";
@@ -85,18 +85,7 @@ export function SetStudyToolbar({
       <div className="flex min-h-9 max-w-full flex-wrap items-center justify-center gap-2 touch:min-h-11 lg:col-start-3 lg:row-start-1 lg:justify-start">
         {filtersToggle}
         {showResultControls && grid && (
-          <label className="touch:min-h-11 flex items-center gap-2 text-ui-label text-muted-foreground">
-            Card size
-            <input
-              type="range"
-              min={1}
-              max={MAX_CARD_SIZE}
-              step={1}
-              value={cardSize}
-              onChange={(event) => onCardSizeChange(Number(event.target.value))}
-              className="min-h-8 w-20 cursor-pointer accent-primary touch:min-h-11"
-            />
-          </label>
+          <CardSizeSlider value={cardSize} onChange={onCardSizeChange} />
         )}
         {showResultControls && children}
       </div>

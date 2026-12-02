@@ -1,3 +1,9 @@
+import type { ScryfallCard } from "@/types/scryfall";
+
+export function paperPrinting(card: ScryfallCard): boolean {
+  return !card.digital && card.games.includes("paper") && (card.foil || card.nonfoil);
+}
+
 export const COLLECTION_CONDITIONS = {
   nm: "Near Mint",
   lp: "Lightly Played",

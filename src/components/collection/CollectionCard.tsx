@@ -1,12 +1,13 @@
-import type { MouseEvent } from "react";
-import { ImageIcon } from "lucide-react";
+import { useMemo, type PointerEvent } from "react";
+import { ImageIcon, Pencil } from "lucide-react";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { COLLECTION_CONDITIONS, type CollectionCondition } from "@/lib/collection";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
+import { cn } from "@/lib/utils";
 import type { DeckCard } from "@/protocol/deck";
-import { useCard } from "@/stores/useScryfallStore";
+import { chooseImageUrisForCard, useCard } from "@/stores/useScryfallStore";
 interface CollectionCardProps {
   name: string;
   setCode?: string;
@@ -15,12 +16,13 @@ interface CollectionCardProps {
   condition?: CollectionCondition;
   quantity: number;
   view: "text" | "grid";
+  cardWidth: number;
   readOnly?: boolean;
   canEditDetails: boolean;
   onEdit: (trigger: HTMLButtonElement) => void;
   onQuantityChange: (quantity: number) => void;
-  onHover: (card: DeckCard, event: MouseEvent) => void;
-  onLeave: () => void;
+  onHover: (card: DeckCard | null, event: PointerEvent<HTMLElement>) => void;
+  onLeave?: () => void;
 }
 export function CollectionCard({
   name,
@@ -30,6 +32,7 @@ export function CollectionCard({
   condition,
   quantity,
   view,
+  cardWidth,
   readOnly,
   canEditDetails,
   onEdit,
@@ -38,10 +41,13 @@ export function CollectionCard({
   onLeave,
 }: CollectionCardProps) {
   const result = useCard({ name, setCode, collectorNumber });
-  const baseCard = result?.info ? scryfallToDeckCard(result.info) : null;
-  const card = baseCard
-    ? { ...baseCard, identity: { ...baseCard.identity, foil: foil ?? false } }
-    : null;
+  const info = result?.info;
+  const card = useMemo(() => {
+    if (!info || !chooseImageUrisForCard(info, { frontOnly: true })) return null;
+    const printing = scryfallToDeckCard(info);
+    printing.identity.foil = foil ?? false;
+    return printing;
+  }, [info, foil]);
   const displayName = card?.identity.name ?? name;
   const attributes = [
     foil === undefined ? null : foil ? "Foil" : "Non-foil",
@@ -49,92 +55,76 @@ export function CollectionCard({
   ]
     .filter(Boolean)
     .join(" · ");
-  const quantityInput = (
-    <Input
-      type="number"
-      min="0"
-      className="w-20 shrink-0 text-right font-mono"
-      value={quantity}
-      aria-label={`Owned copies of ${displayName}`}
-      readOnly={readOnly}
-      onChange={(event) => onQuantityChange(Number(event.target.value))}
-    />
-  );
-  const editButton = setCode && collectorNumber && (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="shrink-0"
-      aria-label={`Edit finish and condition for ${displayName}, ${setCode.toUpperCase()} #${collectorNumber}${attributes ? `, ${attributes}` : ""}`}
-      disabled={!canEditDetails}
-      onClick={(event) => onEdit(event.currentTarget)}
-    >
-      Edit
-    </Button>
-  );
-  if (view === "text") {
-    return (
-      <div
-        className="flex min-w-0 items-center gap-3 border-b px-4 py-3 last:border-b-0 hover:bg-muted/30"
-        onMouseEnter={(event) => card && onHover(card, event)}
-        onMouseLeave={onLeave}
-      >
-        <div className="min-w-0 flex-1">
-          <span className="block truncate text-ui-label" title={displayName}>
-            {displayName}
-          </span>
-          <div className="flex flex-wrap gap-x-3 text-ui-meta text-muted-foreground">
-            {setCode && collectorNumber && (
-              <span className="break-words uppercase">
-                {setCode} #{collectorNumber}
-              </span>
-            )}
-            {attributes && <span>{attributes}</span>}
-          </div>
-        </div>
-        {editButton}
-        <label className="flex shrink-0 flex-col gap-1 text-ui-meta text-muted-foreground">
-          Owned
-          {quantityInput}
-        </label>
-      </div>
-    );
-  }
+  const grid = view === "grid";
   return (
     <article
-      className="group min-w-0"
-      onMouseEnter={(event) => card && onHover(card, event)}
-      onMouseLeave={onLeave}
+      className={cn(
+        "group/card min-w-0",
+        grid
+          ? "grid max-w-full shrink-0 content-start gap-2"
+          : "flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/60 focus-within:bg-muted/40",
+      )}
+      style={grid ? { width: cardWidth } : undefined}
+      onPointerEnter={(event) => event.pointerType !== "touch" && onHover(card, event)}
+      onPointerMove={(event) => event.pointerType !== "touch" && onHover(card, event)}
+      onPointerLeave={onLeave}
     >
-      <div className="aspect-[5/7] overflow-hidden rounded-lg border border-border/70 bg-muted/40 shadow-sm transition-[border-color,transform] group-hover:-translate-y-0.5 group-hover:border-primary/60">
+      <div
+        className={cn(
+          "bg-muted",
+          grid
+            ? "aspect-[5/7] overflow-hidden rounded-lg"
+            : "size-8 shrink-0 overflow-hidden rounded",
+          "ring-2 ring-transparent motion-safe:transition-shadow group-hover/card:ring-ring",
+        )}
+      >
         {card ? (
           <CardThumbnail card={card} loading="lazy" />
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-muted-foreground">
-            <ImageIcon className="h-8 w-8 opacity-40" />
-            <span className="text-ui-meta">Loading {name}…</span>
+          <div className="grid h-full place-items-center text-muted-foreground">
+            <ImageIcon aria-hidden="true" className={grid ? "size-7" : "size-4"} />
           </div>
         )}
       </div>
-      <div className="mt-2 space-y-2">
-        <span className="block min-w-0" title={displayName}>
-          <span className="block truncate text-ui-label font-medium">{displayName}</span>
+      <div className={cn("min-w-0", !grid && "flex-1")}>
+        <div className="truncate text-ui-label font-medium leading-tight" title={displayName}>
+          {displayName}
+        </div>
+        <div className="text-ui-meta leading-tight text-muted-foreground">
           {setCode && collectorNumber && (
-            <span className="block break-words text-ui-meta uppercase text-muted-foreground">
-              {setCode} #{collectorNumber}
+            <span className="block truncate" title={`${setCode.toUpperCase()} #${collectorNumber}`}>
+              {setCode.toUpperCase()} #{collectorNumber}
             </span>
           )}
-          {attributes && (
-            <span className="block text-ui-meta text-muted-foreground">{attributes}</span>
-          )}
-        </span>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-meta text-muted-foreground">
-            Owned
-            {quantityInput}
-          </label>
-          {editButton}
+          {attributes && <span>{attributes}</span>}
         </div>
+      </div>
+      <div className={cn("flex shrink-0 items-end gap-1.5", grid && "flex-wrap")}>
+        <label className="grid gap-0.5 text-ui-meta text-muted-foreground">
+          Owned
+          <Input
+            type="number"
+            min="0"
+            className="min-h-8 w-16 px-2 text-right tabular-nums"
+            value={quantity}
+            aria-label={`Owned copies of ${displayName}`}
+            readOnly={readOnly}
+            onChange={(event) => onQuantityChange(Number(event.target.value))}
+          />
+        </label>
+        {setCode && collectorNumber && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn("h-8 w-8 shrink-0", grid && "ml-auto")}
+            title="Edit finish and condition"
+            aria-label={`Edit finish and condition for ${displayName}, ${setCode.toUpperCase()} #${collectorNumber}${attributes ? `, ${attributes}` : ""}`}
+            disabled={!canEditDetails}
+            onClick={(event) => onEdit(event.currentTarget)}
+          >
+            <Pencil aria-hidden="true" className="size-3.5" />
+          </Button>
+        )}
       </div>
     </article>
   );

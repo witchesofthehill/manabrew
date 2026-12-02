@@ -6,6 +6,7 @@ import {
   useDeckUnsavedChanges,
   revertDeckToLastSaved,
 } from "@/components/editor/deckBuilder.unsavedChanges";
+import { CardBrowseDock } from "@/components/deck/CardBrowseDock";
 import { CardSearch } from "@/components/editor/CardSearch";
 import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { useTopBarOverride } from "@/components/layout/TopBarOverride";
@@ -1342,29 +1343,21 @@ export default function DeckEditor() {
               />
             </div>
             {activeBrowser && !isReadOnly && (
-              <div
-                ref={searchDockRef}
-                className={cn(
-                  "col-start-1 row-start-1 min-h-0 min-w-full xl:@deck-browse-dock/deck-panes:col-start-2 xl:@deck-browse-dock/deck-panes:w-max xl:@deck-browse-dock/deck-panes:min-w-0 xl:@deck-browse-dock/deck-panes:max-w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:overflow-clip",
-                  !searchVisible && "hidden",
-                )}
+              <CardBrowseDock
+                dockRef={searchDockRef}
+                paneRef={searchRef}
+                open={showSearch}
+                visible={searchVisible}
               >
-                <aside
-                  ref={searchRef}
-                  inert={!showSearch}
-                  aria-label="Browse cards"
-                  className="h-full min-h-0 w-full min-w-0 overflow-hidden xl:@deck-browse-dock/deck-panes:w-(--deck-browse-width) xl:@deck-browse-dock/deck-panes:border-l"
-                >
-                  <CardSearch
-                    key={editorSessionId}
-                    onClose={closeCardSearch}
-                    previewController={previewController}
-                    focusSignal={activeBrowser.focusSignal}
-                    replacement={activeBrowser.replacement}
-                    onCancelReplacement={openCardSearch}
-                  />
-                </aside>
-              </div>
+                <CardSearch
+                  key={editorSessionId}
+                  onClose={closeCardSearch}
+                  previewController={previewController}
+                  focusSignal={activeBrowser.focusSignal}
+                  replacement={activeBrowser.replacement}
+                  onCancelReplacement={openCardSearch}
+                />
+              </CardBrowseDock>
             )}
           </div>
           <div

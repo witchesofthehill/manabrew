@@ -23,6 +23,7 @@ import java.util.List;
 
 final class MaybePay {
     private static final int MAX_CONVERTER_COMBINATIONS = 64;
+    private static final int MAX_COUPLED_SEARCH_NODES = 64;
 
     private final Player player;
     private List<Integer> floating;
@@ -37,13 +38,16 @@ final class MaybePay {
         if (needs.isEmpty()) {
             return true;
         }
-        final List<Integer> base = new ArrayList<>(floating());
+        final List<ActionSpace.ManaGroup> base = new ArrayList<>();
+        for (final int mask : floating()) {
+            base.add(new ActionSpace.ManaGroup(mask, 1));
+        }
         final List<List<ManaOption>> converterCards = new ArrayList<>();
         int bound = base.size();
         for (final CardChoices card : choicesFor(sa, null)) {
             if (card.choices.size() == 1) {
-                base.addAll(card.plainUnits());
-                bound += card.plainUnits().size();
+                base.addAll(card.plainGroups());
+                bound += card.choices.get(0).producedUnits();
                 continue;
             }
             converterCards.add(card.choices);
@@ -122,14 +126,14 @@ final class MaybePay {
             final int card = converterIndexes.get(i);
             chosen[card] = option;
             matching.addNeeds(option.costNeeds, card);
-            matching.addUnits(option.produced, card, card);
+            matching.addGroups(option.produced, card, card);
             active.add(option);
             tapCost += cardChoices.get(card).source.tapCost();
         }
 
         final List<Integer> optional = new ArrayList<>();
         for (int card = 0; card < cardChoices.size(); card++) {
-            if (chosen[card] == null && !cardChoices.get(card).plainUnits().isEmpty()) {
+            if (chosen[card] == null && !cardChoices.get(card).plainGroups().isEmpty()) {
                 optional.add(card);
             }
         }
@@ -141,16 +145,17 @@ final class MaybePay {
             if (matched == matching.needCount()) {
                 break;
             }
-            final List<Integer> units = cardChoices.get(card).plainUnits();
-            matching.addUnits(units, -1, card);
+            final List<ActionSpace.ManaGroup> groups = cardChoices.get(card).plainGroups();
+            final int units = ActionSpace.totalManaUnits(groups);
+            matching.addGroups(groups, -1, card);
             final int next = matching.maximumMatching();
             if (next > matched) {
                 matched = next;
                 chosen[card] = cardChoices.get(card).choices.get(0);
                 tapCost += cardChoices.get(card).source.tapCost();
-                plainUnits += units.size();
+                plainUnits += units;
             } else {
-                matching.removeLastUnits(units.size());
+                matching.removeLastUnits(units);
             }
         }
         if (matched < matching.needCount() || !hasActivationOrder(plainUnits, active)) {
@@ -162,23 +167,23 @@ final class MaybePay {
 
     private boolean canPayWithConverters(
             final List<Integer> needs,
-            final List<Integer> base,
+            final List<ActionSpace.ManaGroup> base,
             final List<List<ManaOption>> converterCards,
             final int[] picks
     ) {
         final ManaMatching matching = new ManaMatching();
         matching.addNeeds(needs, -1);
-        matching.addUnits(base, -1, -1);
+        matching.addGroups(base, -1, -1);
         final List<ManaOption> active = new ArrayList<>();
-        int plainUnits = base.size();
+        int plainUnits = ActionSpace.totalManaUnits(base);
         for (int i = 0; i < picks.length; i++) {
             final ManaOption option = converterCards.get(i).get(picks[i]);
             if (option.costNeeds.isEmpty()) {
-                matching.addUnits(option.produced, -1, -1);
-                plainUnits += option.produced.size();
+                matching.addGroups(option.produced, -1, -1);
+                plainUnits += option.producedUnits();
             } else {
                 matching.addNeeds(option.costNeeds, i);
-                matching.addUnits(option.produced, i, -1);
+                matching.addGroups(option.produced, i, -1);
                 active.add(option);
             }
         }
@@ -195,7 +200,7 @@ final class MaybePay {
                 continue;
             }
             final List<ManaOption> plainOptions = new ArrayList<>();
-            List<Integer> plain = new ArrayList<>();
+            List<ActionSpace.ManaGroup> plain = new ArrayList<>();
             final List<ManaOption> choices = new ArrayList<>();
             for (final ManaOption option : source.options) {
                 if (option.ability != null && !option.ability.getManaPart().meetsManaRestrictions(sa)) {
@@ -203,7 +208,7 @@ final class MaybePay {
                 }
                 if (option.costNeeds.isEmpty()) {
                     plainOptions.add(option);
-                    plain = ActionSpace.mergeAlternativeManaAbility(plain, option.produced);
+                    plain = mergeAlternativeManaGroups(plain, option.produced);
                 } else {
                     choices.add(option);
                 }
@@ -212,6 +217,45 @@ final class MaybePay {
             out.add(new CardChoices(source, plainOptions, choices));
         }
         return out;
+    }
+
+    private static List<ActionSpace.ManaGroup> mergeAlternativeManaGroups(
+            final List<ActionSpace.ManaGroup> current,
+            final List<ActionSpace.ManaGroup> candidate
+    ) {
+        if (candidate.isEmpty()) {
+            return current;
+        }
+        final int currentUnits = ActionSpace.totalManaUnits(current);
+        final int candidateUnits = ActionSpace.totalManaUnits(candidate);
+        if (current.isEmpty() || candidateUnits > currentUnits) {
+            return new ArrayList<>(candidate);
+        }
+        if (candidateUnits < currentUnits) {
+            return current;
+        }
+        final int currentMask = uniformMask(current);
+        final int candidateMask = uniformMask(candidate);
+        if (currentMask != 0 && candidateMask != 0) {
+            return List.of(new ActionSpace.ManaGroup(currentMask | candidateMask, currentUnits));
+        }
+        return current;
+    }
+
+    private static int uniformMask(final List<ActionSpace.ManaGroup> groups) {
+        if (groups.size() == 1) {
+            return groups.get(0).mask;
+        }
+        final int first = groups.get(0).mask;
+        if (Integer.bitCount(first) != 1) {
+            return 0;
+        }
+        for (int i = 1; i < groups.size(); i++) {
+            if (groups.get(i).mask != first) {
+                return 0;
+            }
+        }
+        return first;
     }
 
     private static void limitCombinations(final List<List<ManaOption>> converterChoices) {
@@ -248,7 +292,7 @@ final class MaybePay {
         final List<ManaOption> order = new ArrayList<>(active);
         order.sort(Comparator.comparing((ManaOption option) -> option.net() < 0)
                 .thenComparingInt(option -> option.net() < 0
-                        ? -option.produced.size()
+                        ? -option.producedUnits()
                         : option.costNeeds.size()));
         int available = plainUnits;
         for (final ManaOption option : order) {
@@ -315,7 +359,7 @@ final class MaybePay {
                 if (manaCost.countX() > 0) {
                     continue;
                 }
-                final List<Integer> produced = ActionSpace.producedManaMasks(manaAbility);
+                final List<ActionSpace.ManaGroup> produced = ActionSpace.producedManaGroups(manaAbility);
                 if (!produced.isEmpty()) {
                     options.add(new ManaOption(
                             manaAbility, produced, manaNeeds(new ManaCostBeingPaid(manaCost), manaAbility, player)));
@@ -324,7 +368,8 @@ final class MaybePay {
             if (options.isEmpty() && card.isLand() && !card.isTapped()) {
                 final int implicitMask = ActionSpace.implicitLandManaMask(card);
                 if (implicitMask != 0) {
-                    options.add(new ManaOption(null, List.of(implicitMask), List.of()));
+                    options.add(new ManaOption(
+                            null, List.of(new ActionSpace.ManaGroup(implicitMask, 1)), List.of()));
                 }
             }
             if (!options.isEmpty()) {
@@ -469,28 +514,26 @@ final class MaybePay {
             return (cost == null ? 0 : cost.getCostParts().size()) + (ability.getSubAbility() == null ? 0 : 1);
         }
 
-        private static boolean covers(final List<Integer> produced, final List<Integer> assigned) {
-            final boolean[] used = new boolean[produced.size()];
-            for (final int mask : assigned) {
-                boolean found = false;
-                for (int i = 0; i < produced.size() && !found; i++) {
-                    if (!used[i] && (produced.get(i) & mask) != 0) {
-                        used[i] = true;
-                        found = true;
-                    }
-                }
-                if (!found) {
-                    return false;
-                }
+        private static boolean covers(final List<ActionSpace.ManaGroup> produced, final List<Integer> assigned) {
+            if (ActionSpace.totalManaUnits(produced) < assigned.size()) {
+                return false;
             }
-            return true;
+            final ManaMatching check = new ManaMatching();
+            check.addNeeds(assigned, -1);
+            check.addGroups(produced, -1, -1);
+            return check.maximumMatching() == assigned.size();
         }
 
-        private static List<Integer> colorsFor(final List<Integer> produced, final List<Integer> assigned) {
-            final List<Integer> colors = new ArrayList<>();
-            for (int i = 0; i < produced.size(); i++) {
-                final int mask = i < assigned.size() ? produced.get(i) & assigned.get(i) : produced.get(i);
-                colors.add(pickColor(mask == 0 ? produced.get(i) : mask));
+        private static List<Integer> colorsFor(final List<ActionSpace.ManaGroup> produced, final List<Integer> assigned) {
+            final List<Integer> colors = new ArrayList<>(produced.size());
+            int offset = 0;
+            for (final ActionSpace.ManaGroup group : produced) {
+                int mask = group.mask;
+                for (int i = 0; i < group.count && offset + i < assigned.size(); i++) {
+                    mask &= assigned.get(offset + i);
+                }
+                colors.add(pickColor(mask == 0 ? group.mask : mask));
+                offset += group.count;
             }
             return colors;
         }
@@ -513,7 +556,7 @@ final class MaybePay {
             this.choices = choices;
         }
 
-        private List<Integer> plainUnits() {
+        private List<ActionSpace.ManaGroup> plainGroups() {
             return choices.get(0).produced;
         }
     }
@@ -542,17 +585,25 @@ final class MaybePay {
 
     private static final class ManaOption {
         private final SpellAbility ability;
-        private final List<Integer> produced;
+        private final List<ActionSpace.ManaGroup> produced;
         private final List<Integer> costNeeds;
 
-        private ManaOption(final SpellAbility ability, final List<Integer> produced, final List<Integer> costNeeds) {
+        private ManaOption(
+                final SpellAbility ability,
+                final List<ActionSpace.ManaGroup> produced,
+                final List<Integer> costNeeds
+        ) {
             this.ability = ability;
             this.produced = produced;
             this.costNeeds = costNeeds;
         }
 
+        private int producedUnits() {
+            return ActionSpace.totalManaUnits(produced);
+        }
+
         private int net() {
-            return produced.size() - costNeeds.size();
+            return producedUnits() - costNeeds.size();
         }
     }
 
@@ -562,6 +613,8 @@ final class MaybePay {
         private final List<Integer> unitMasks = new ArrayList<>();
         private final List<Integer> unitOwners = new ArrayList<>();
         private final List<Integer> unitCards = new ArrayList<>();
+        private final List<Integer> unitGroups = new ArrayList<>();
+        private int nextGroupId = 0;
         private int[] unitNeed = new int[0];
 
         private void addNeeds(final List<Integer> masks, final int owner) {
@@ -569,10 +622,16 @@ final class MaybePay {
             needOwners.addAll(Collections.nCopies(masks.size(), owner));
         }
 
-        private void addUnits(final List<Integer> masks, final int owner, final int card) {
-            unitMasks.addAll(masks);
-            unitOwners.addAll(Collections.nCopies(masks.size(), owner));
-            unitCards.addAll(Collections.nCopies(masks.size(), card));
+        private void addGroups(final List<ActionSpace.ManaGroup> groups, final int owner, final int card) {
+            for (final ActionSpace.ManaGroup group : groups) {
+                final int groupId = group.count > 1 && Integer.bitCount(group.mask) > 1 ? nextGroupId++ : -1;
+                for (int i = 0; i < group.count; i++) {
+                    unitMasks.add(group.mask);
+                    unitOwners.add(owner);
+                    unitCards.add(card);
+                    unitGroups.add(groupId);
+                }
+            }
         }
 
         private void removeLastUnits(final int count) {
@@ -580,6 +639,7 @@ final class MaybePay {
                 unitMasks.remove(unitMasks.size() - 1);
                 unitOwners.remove(unitOwners.size() - 1);
                 unitCards.remove(unitCards.size() - 1);
+                unitGroups.remove(unitGroups.size() - 1);
             }
         }
 
@@ -621,6 +681,102 @@ final class MaybePay {
         }
 
         private int maximumMatching() {
+            final int relaxed = bipartiteMatching();
+            if (relaxed == 0 || nextGroupId == 0 || findCoupledConflict() < 0) {
+                return relaxed;
+            }
+            final int[] saved = new int[unitMasks.size()];
+            for (int u = 0; u < saved.length; u++) {
+                saved[u] = unitMasks.get(u);
+            }
+            int specificNeeds = 0;
+            for (final int needMask : needMasks) {
+                if (needMask != ManaAtom.ALL_MANA_TYPES) {
+                    specificNeeds |= needMask;
+                }
+            }
+            final int[] bestMatched = { 0 };
+            final int[] nodes = { 0 };
+            final int[][] bestUnitNeed = { null };
+            searchCoupled(relaxed, Math.min(relaxed, needMasks.size()), specificNeeds, bestMatched, nodes, bestUnitNeed);
+            for (int u = 0; u < saved.length; u++) {
+                unitMasks.set(u, saved[u]);
+            }
+            if (bestUnitNeed[0] != null) {
+                unitNeed = bestUnitNeed[0];
+            } else {
+                Arrays.fill(unitNeed, -1);
+            }
+            return bestMatched[0];
+        }
+
+        private void searchCoupled(
+                final int currentMatched,
+                final int target,
+                final int specificNeeds,
+                final int[] bestMatched,
+                final int[] nodes,
+                final int[][] bestUnitNeed
+        ) {
+            if (currentMatched <= bestMatched[0]) {
+                return;
+            }
+            final int conflict = findCoupledConflict();
+            if (conflict < 0) {
+                bestMatched[0] = currentMatched;
+                bestUnitNeed[0] = unitNeed.clone();
+                return;
+            }
+            if (nodes[0] >= MAX_COUPLED_SEARCH_NODES) {
+                return;
+            }
+            int groupMask = 0;
+            for (int u = 0; u < unitGroups.size(); u++) {
+                if (unitGroups.get(u) == conflict) {
+                    groupMask = unitMasks.get(u);
+                    break;
+                }
+            }
+            int choices = groupMask & specificNeeds;
+            while (choices != 0) {
+                final int bit = Integer.lowestOneBit(choices);
+                choices ^= bit;
+                nodes[0]++;
+                setGroupMask(conflict, bit);
+                searchCoupled(bipartiteMatching(), target, specificNeeds, bestMatched, nodes, bestUnitNeed);
+                if (bestMatched[0] == target || nodes[0] >= MAX_COUPLED_SEARCH_NODES) {
+                    break;
+                }
+            }
+            setGroupMask(conflict, groupMask);
+        }
+
+        private void setGroupMask(final int groupId, final int mask) {
+            for (int u = 0; u < unitGroups.size(); u++) {
+                if (unitGroups.get(u) == groupId) {
+                    unitMasks.set(u, mask);
+                }
+            }
+        }
+
+        private int findCoupledConflict() {
+            final int[] allowed = new int[nextGroupId];
+            Arrays.fill(allowed, -1);
+            for (int u = 0; u < unitGroups.size(); u++) {
+                final int g = unitGroups.get(u);
+                if (g >= 0 && unitNeed[u] >= 0) {
+                    allowed[g] &= unitMasks.get(u) & needMasks.get(unitNeed[u]);
+                }
+            }
+            for (int g = 0; g < nextGroupId; g++) {
+                if (allowed[g] == 0) {
+                    return g;
+                }
+            }
+            return -1;
+        }
+
+        private int bipartiteMatching() {
             unitNeed = new int[unitMasks.size()];
             Arrays.fill(unitNeed, -1);
             int matched = 0;

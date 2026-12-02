@@ -1,10 +1,11 @@
-import { ChevronDown, X } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { LockKeyhole, LockKeyholeOpen } from "lucide-react";
+import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -27,7 +28,6 @@ export function CollectionScannerSettings({
   onSetLock,
   onPickerOpen,
 }: CollectionScannerSettingsProps) {
-  const setTrigger = useRef<HTMLButtonElement>(null);
   const allSets = useScryfallStore((state) => state.sets);
   const sets = useMemo(
     () =>
@@ -43,57 +43,51 @@ export function CollectionScannerSettings({
       ? "All paper sets"
       : "Set list unavailable";
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="shrink-0 text-ui-label text-muted-foreground">Set lock</span>
-      <Dialog open={pickerOpen} onOpenChange={onPickerOpen}>
-        <DialogTrigger asChild>
-          <Button
-            ref={setTrigger}
-            variant="outline"
-            size="sm"
-            className="min-w-0 justify-between"
-            aria-label={`Set lock: ${scope}`}
-            title={scope}
-            disabled={disabled || !sets.length}
-          >
-            <span className="truncate">{scope}</span>
-            <ChevronDown aria-hidden="true" />
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="max-w-3xl" data-modal-panel="">
-          <DialogHeader>
-            <DialogTitle>Set lock</DialogTitle>
-            <DialogDescription>Only match printings from the selected set.</DialogDescription>
-          </DialogHeader>
-          <SetPicker
-            variant="column"
-            sets={sets}
-            selectedCode={setLock}
-            prefetching={null}
-            onSelect={(code) => {
-              onSetLock(code);
-              onPickerOpen(false);
-            }}
-            resultsClassName="md:max-h-[min(24rem,50dvh)] md:overscroll-contain"
-          />
-        </DialogContent>
-      </Dialog>
-      {setLock && (
+    <Dialog open={pickerOpen} onOpenChange={onPickerOpen}>
+      <DialogTrigger asChild>
         <Button
-          variant="ghost"
-          size="icon-sm"
-          className="shrink-0"
-          aria-label="Clear set lock"
-          title="Clear set lock"
-          disabled={disabled}
-          onClick={() => {
-            setTrigger.current?.focus();
-            onSetLock("");
-          }}
+          variant={setLock ? "selected" : "outline"}
+          size="sm"
+          className="min-w-0 max-sm:w-9 max-sm:px-0"
+          aria-label={`Set lock: ${scope}`}
+          title={`Set lock: ${scope}`}
+          disabled={disabled || (!sets.length && !setLock)}
         >
-          <X aria-hidden="true" />
+          {setLock ? <LockKeyhole aria-hidden="true" /> : <LockKeyholeOpen aria-hidden="true" />}
+          <span className="hidden max-w-32 truncate sm:block">{scope}</span>
         </Button>
-      )}
-    </div>
+      </DialogTrigger>
+      <DialogContent className="max-w-3xl" data-modal-panel="">
+        <DialogHeader>
+          <DialogTitle>Set lock</DialogTitle>
+          <DialogDescription>Only match printings from the selected set.</DialogDescription>
+        </DialogHeader>
+        {setLock && (
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onSetLock("");
+                onPickerOpen(false);
+              }}
+            >
+              Clear set lock
+            </Button>
+          </DialogFooter>
+        )}
+        <SetPicker
+          variant="column"
+          sets={sets}
+          selectedCode={setLock}
+          prefetching={null}
+          onSelect={(code) => {
+            onSetLock(code);
+            onPickerOpen(false);
+          }}
+          resultsClassName="md:max-h-[min(24rem,50dvh)] md:overscroll-contain"
+        />
+      </DialogContent>
+    </Dialog>
   );
 }

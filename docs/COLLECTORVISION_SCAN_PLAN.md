@@ -2,11 +2,17 @@
 
 ## Outcome and scope
 
-A signed-in user opens the **Scan cards** tab in **My Collection** and presents one card at a time. Continuous scan queues each presentation once, including uncertain matches that need review. **Finish scanning** stops capture for printing, finish, and quantity review. Save the reviewed cards in one collection batch or create a deck draft without changing the collection. Camera frames stay on the device.
+A signed-in user selects **Scan cards** in **My Collection** to open the full-screen scanner, then selects **Start camera** and presents one card at a time. Continuous scan queues each presentation once, including uncertain matches that need review. **Finish scanning** stops capture for printing, finish, condition, and quantity review. Save the reviewed cards in one collection batch or create a deck draft without changing the collection. Camera frames stay on the device.
+
+The **Preview** panel sits above the scan list and starts on the newest scan. Hover over or focus a row to preview its printing. Select the row to edit it or resolve an uncertain match.
+
+In a scan's details, choose **Change printing** to compare paper editions by artwork, set, and collector number. The current printing is marked. Edit the copy's finish, condition, and quantity under **Copy details**.
 
 Ship first on HTTPS mobile Safari and Chrome. Support desktop web with a webcam or photo upload. Gate iOS, Android, and desktop Tauri camera support on the installed builds, not browser results. Keep photo upload and manual printing search available when live capture is unsupported, denied, or fails. Recognition can work offline after its assets are cached; full offline catalog and account access are not promised.
 
-This replaces the ManaBox scanning workflow, not its entire inventory model. Manabrew currently stores name, set, collector number, a foil boolean, and quantity. Language-specific copies, binders, condition, purchase price, and etched foil as a distinct finish need separate collection and import/export work. Keep original ManaBox CSVs for those fields.
+My Collection records name, set code, collector number, foil or non-foil finish, optional condition, and quantity. Copies of the same printing and finish with different conditions stay on separate rows. Collection CSVs preserve condition. A deck draft keeps the printing and finish, not the condition. Keep original ManaBox CSVs for fields Manabrew doesn't track, including language, binders, purchase price, and etched foil as a separate finish.
+
+After saving, use **Edit** on a printing in **My Collection** to change the finish or condition for one or more copies. Copies move to the matching finish and condition row if one already exists.
 
 ## 1. Prove the recognizer and pin its assets
 
@@ -30,12 +36,12 @@ The upstream demo worker returns one winning UUID and one similarity score. That
 
 Use visual matching to identify older cards and produce choices for modern cards. For ambiguous candidates, run a lazily loaded [Tesseract.js](https://github.com/naptha/tesseract.js) worker on the collector footer of the original-resolution rectified frame, not the 448 px embedding crop. Reuse one OCR worker per session. Accept OCR as corroboration only when an exact Scryfall set and collector number agrees with the visual identity. Keep collector numbers as strings; promo suffixes, hyphens, and special characters are meaningful. Exact OCR can recover a new release missing from the visual catalog if the card is otherwise corroborated or the user confirms the resolved printing. When the evidence is missing or disagrees, show the candidate printings or open manual search. No loose fuzzy match should add inventory.
 
-Foil remains an explicit choice or session default. Scryfall's available finishes can constrain the choice but cannot tell which copy is in front of the camera. Treat both faces of a double-faced printing as one inventory identity. If a localized card resolves to the same set and number, store the canonical card name and show that language is not tracked separately. Never substitute another edition just because the catalog lacks that language or printing.
+Foil remains an explicit choice. Scryfall can limit the available finishes but cannot tell which copy is in front of the camera. Condition is an optional manual grade. Treat both faces of a double-faced printing as one inventory identity. If a localized card resolves to the same set and number, store the canonical card name and show that language is not tracked separately. Never substitute another edition just because the catalog lacks that language or printing.
 
 ## 3. Build the scan and review session
 
 1. **Open.** Use `getUserMedia` with rear camera preferred and `audio: false`. Start on user action, handle unavailable and denied permissions, and support taking a photo or selecting an existing image. Use the shared responsive dialog or sheet conventions, with touch targets, accessible labels, keyboard controls, and readable status under the existing [style guide](STYLE_GUIDELINES.md) and [theme rules](agents/UI_THEME_RULES.md).
-   Keep Start camera visible before capture. Live capture fills the viewport, with the scanned count and finish action above the viewfinder and the set lock below it. The set lock opens the Limited set picker, including paper sets without draft boosters. Capture pauses while the picker is open.
+   The scanner fills the viewport before and after **Start camera**, with the scanned count and finish action above the same viewfinder and the set lock below it. Stop the camera without leaving the scanner; use Back to return to My Collection. The set lock opens the Limited set picker, including paper sets without draft boosters. Capture pauses while the picker is open.
 2. **Capture.** Web camera capture scans continuously. Throttle frame submissions and keep at most one inference in flight. Transfer the bitmap; close discarded bitmaps and ignore stale replies after camera changes or close. Do not keep running in a hidden tab. Stop camera tracks and release capture workers on exit, backgrounding, account change, or failure. Reopen the camera only when the user resumes.
 3. **Queue.** Use successive usable frames to confirm one card presentation. Show each match in the scanned cards panel, newest first, without interrupting capture. Keep uncertain matches in the queue. A weak frame with plausible card corners does not rearm capture. Clear the frame for three absent frames before showing the next card.
 4. **Review.** Open the scanned cards panel to inspect the image and change the printing, quantity, or foil, or remove the scan. It slides over the camera and pauses capture. Finish scanning stops the camera; resolve or remove uncertain printings before saving. Keep the queue transient, warn before discarding it, and never persist or upload photos.

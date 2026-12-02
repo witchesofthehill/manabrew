@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { collectionCardKey } from "@/lib/collection";
+import { COLLECTION_CONDITIONS, collectionCardKey } from "@/lib/collection";
 import {
   collectionQuantitiesFromPreview,
   parseCollectionFile,
@@ -398,6 +398,14 @@ export function CollectionImportDialog({
                   setMapping((current) => ({ ...current, quantityColumn }))
                 }
               />
+              <ColumnPicker
+                label="Condition"
+                headers={parsed.headers}
+                value={mapping.conditionColumn ?? null}
+                onChange={(conditionColumn) =>
+                  setMapping((current) => ({ ...current, conditionColumn }))
+                }
+              />
             </div>
 
             <div className="space-y-2">
@@ -467,6 +475,7 @@ export function CollectionImportDialog({
                       <th className="px-3 py-2 font-medium">Card name</th>
                       <th className="px-3 py-2 font-medium">Printing</th>
                       <th className="px-3 py-2 font-medium">Finish</th>
+                      <th className="px-3 py-2 font-medium">Condition</th>
                       <th className="px-3 py-2 text-right font-medium">Quantity</th>
                       <th className="px-3 py-2 font-medium">Status</th>
                     </tr>
@@ -486,6 +495,9 @@ export function CollectionImportDialog({
                         <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
                           {row.foil === true ? `Foil` : row.foil === false ? `Non-foil` : "—"}
                         </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                          {row.condition ? COLLECTION_CONDITIONS[row.condition] : "—"}
+                        </td>
                         <td className="px-3 py-2 text-right font-mono">
                           {row.valid ? row.quantity : "—"}
                         </td>
@@ -502,7 +514,7 @@ export function CollectionImportDialog({
                     ))}
                     {filteredPreview.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                        <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
                           {previewFilter === "all"
                             ? `No rows to show.`
                             : previewFilter === "ready"

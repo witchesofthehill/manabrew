@@ -1,12 +1,13 @@
+import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getCardBySetAndNumber, searchCards } from "@/api/scryfall";
-import { CardPrintingPicker } from "@/components/editor/CardPrintingPicker";
-import { ScryfallImg } from "@/components/ScryfallImg";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ScannerCandidate } from "@/lib/collectionScanner.types";
 import { chooseImageUrisForCard } from "@/stores/useScryfallStore";
 import type { ScryfallCard } from "@/types/scryfall";
+import { CollectionScannerCard } from "./CollectionScannerCard";
+import { CollectionScannerPrintingResults } from "./CollectionScannerPrintingResults";
 import { parsePrintingCode } from "./collectionScannerEvidence";
 import { fetchScanCandidate, paperPrinting, type PrintingReview } from "./collectionScannerResolve";
 
@@ -85,63 +86,71 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
   const footer = review?.footerPrinting;
   const candidates = review?.candidates.filter((candidate) => candidate.id !== footer?.id);
   const footerImage = footer && chooseImageUrisForCard(footer, { frontOnly: true })?.small;
+  const hasSuggestions = Boolean(footer || candidates?.length);
   return (
-    <div className="grid min-w-0 content-start gap-3">
-      {review && !footer && !candidates?.length && (
-        <p role="status" className="text-ui-meta text-muted-foreground">
-          No match. Try a card name or a set and collector number.
+    <div className="grid min-w-0 content-start gap-4">
+      {hasSuggestions && (
+        <section className="grid gap-2" aria-label="Suggested printings">
+          <h4 className="text-ui-label font-semibold">Suggested printings</h4>
+          <div className="divide-y rounded-lg border px-2">
+            {footer && (
+              <CollectionScannerCard
+                name={footer.name}
+                details={`${footer.set_name} · ${footer.set.toUpperCase()} #${footer.collector_number}`}
+                src={footerImage}
+                disabled={status === "loading"}
+                onSelect={() => onChoose(footer)}
+              />
+            )}
+            {candidates?.map((candidate) => {
+              const card = previews.get(candidate.id);
+              const src = card && chooseImageUrisForCard(card, { frontOnly: true })?.small;
+              return (
+                <CollectionScannerCard
+                  key={candidate.id}
+                  name={candidate.name}
+                  details={`${candidate.set.toUpperCase()} #${candidate.collectorNumber}`}
+                  src={src}
+                  disabled={status === "loading"}
+                  onSelect={() => void chooseCandidate(candidate)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {review && !hasSuggestions && (
+        <p role="status" className="text-ui-body text-muted-foreground">
+          No suggested match. Search for the card below.
         </p>
       )}
-      {footer && (
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-auto justify-start whitespace-normal text-left"
-          onClick={() => onChoose(footer)}
-        >
-          {footerImage && <ScryfallImg src={footerImage} alt="" className="w-8 rounded" />}
-          <span>
-            {footer.name} ({footer.set.toUpperCase()}) #{footer.collector_number}
-          </span>
-        </Button>
-      )}
-      {!!candidates?.length && (
-        <div className="grid gap-1">
-          {candidates.map((candidate) => {
-            const card = previews.get(candidate.id);
-            const src = card && chooseImageUrisForCard(card, { frontOnly: true })?.small;
-            return (
-              <Button
-                type="button"
-                variant="ghost"
-                key={candidate.id}
-                disabled={status === "loading"}
-                className="min-h-11 justify-start whitespace-normal text-left"
-                onClick={() => void chooseCandidate(candidate)}
-              >
-                {src && <ScryfallImg src={src} alt="" loading="lazy" className="w-8 rounded" />}
-                {candidate.name} ({candidate.set.toUpperCase()}) #{candidate.collectorNumber}
-              </Button>
-            );
-          })}
-        </div>
-      )}
       <form
-        className="flex flex-wrap items-end gap-2"
+        role="search"
+        aria-label="Search for a printing"
+        className="flex flex-wrap items-end gap-2 rounded-lg border bg-muted/20 p-3"
         onSubmit={(event) => {
           event.preventDefault();
           void findPrintings();
         }}
       >
-        <label className="grid min-w-44 flex-1 gap-1 text-ui-meta">
+        <label className="grid min-w-0 flex-[1_0_min(100%,14rem)] gap-1 text-ui-label font-medium">
           Card name or set and collector number
           <Input
             value={query}
+            type="search"
+            className="min-h-10 bg-background"
             onChange={(event) => setQuery(event.target.value)}
             placeholder="e.g. TDC 8"
           />
         </label>
-        <Button type="submit" variant="outline" disabled={!query.trim() || status === "loading"}>
+        <Button
+          type="submit"
+          variant="outline"
+          size="lg"
+          className="px-3"
+          disabled={!query.trim() || status === "loading"}
+        >
+          <Search aria-hidden="true" />
           Search
         </Button>
       </form>
@@ -160,43 +169,14 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
           No paper printings found.
         </p>
       )}
-      {!!results?.length && !printingName && (
-        <ul className="max-h-56 divide-y overflow-y-auto">
-          {results.map((card) => (
-            <li
-              key={card.id}
-              className="flex flex-wrap items-center justify-between gap-1 px-2 py-1"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-auto whitespace-normal text-left"
-                onClick={() => onChoose(card)}
-              >
-                {card.name} ({card.set.toUpperCase()}) #{card.collector_number}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setPrintingName(card.name)}
-              >
-                Other printings
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {printingName && (
-        <CardPrintingPicker
-          cardName={printingName}
-          layout="row"
-          onSelect={(card) => {
-            if (paperPrinting(card)) onChoose(card);
-            else setStatus("error");
-          }}
-        />
-      )}
+      <CollectionScannerPrintingResults
+        results={results}
+        printingName={printingName}
+        current={current}
+        loading={status === "loading"}
+        onChoose={onChoose}
+        onChangePrintingName={setPrintingName}
+      />
     </div>
   );
 }

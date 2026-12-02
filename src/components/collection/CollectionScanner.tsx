@@ -1,10 +1,11 @@
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { ArrowLeft, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useBeforeUnload, useBlocker, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -33,7 +34,13 @@ import { CardPresentation } from "./collectionScannerEvidence";
 import { resolveScan } from "./collectionScannerResolve";
 import { useCollectionScannerCapture } from "./useCollectionScannerCapture";
 
-export default function CollectionScanner({ accountId }: { accountId: string }) {
+export default function CollectionScanner({
+  accountId,
+  onClose,
+}: {
+  accountId: string;
+  onClose: () => void;
+}) {
   const navigate = useNavigate();
   const sessionExpired = useAuthStore((state) => state.expiredAccountId === accountId);
   const loadingCollection = useCollectionStore(
@@ -84,6 +91,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [presentation] = useState(() => new CardPresentation());
   const panelTrigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const stageTitle = useRef<HTMLHeadingElement>(null);
   const nextId = useRef(restoredEntries.reduce((max, entry) => Math.max(max, entry.id), 0));
   const outputInFlight = useRef(false);
@@ -159,6 +167,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
       card,
       quantity: previousPrinting?.quantity ?? 1,
       foil: card.foil && (!card.nonfoil || previousPrinting?.foil === true),
+      condition: previousPrinting?.condition,
     };
     setEntries((previous) =>
       existing ? previous.map((entry) => (entry.id === row.id ? row : entry)) : [...previous, row],
@@ -217,8 +226,8 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     setSaving(true);
     setError("");
     const quantities: Record<string, number> = {};
-    for (const { card, quantity, foil } of rows) {
-      const key = collectionCardKey(card.name, card.set, card.collector_number, foil);
+    for (const { card, quantity, foil, condition } of rows) {
+      const key = collectionCardKey(card.name, card.set, card.collector_number, foil, condition);
       quantities[key] = (quantities[key] ?? 0) + quantity;
     }
     try {
@@ -239,7 +248,7 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
     committed.current = true;
     clearSavedDraft();
     if (!pendingSync) toast.success("Scanned cards added to My Collection.");
-    navigate(ROUTES.MY_COLLECTION, { replace: true });
+    onClose();
   }
 
   function createDeck() {
@@ -319,105 +328,117 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
   );
 
   return (
-    <section aria-label="Card scanner" className="@container flex min-h-0 min-w-0 flex-1">
-      <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain md:pr-4">
-        <div className="mb-4 flex min-h-10 flex-wrap items-center justify-between gap-2">
-          <h1 ref={stageTitle} tabIndex={-1} className="text-xl font-semibold">
-            {reviewing ? "Review scans" : "Capture cards"}
-          </h1>
-          {dockPanel && scansButton}
-        </div>
-        {sessionExpired && !reviewing && (
-          <CollectionSyncNotice
-            title="Sign in again to keep scanning"
-            description={error || "Sign in to the same account to continue."}
-            action={{ label: "Sign in again", run: recoverCollection }}
-            className="mb-4"
-          />
-        )}
-        {reviewing ? (
-          <CollectionScannerReview
-            copies={copies}
-            pendingCount={pendingCount}
-            saving={saving}
-            canSave={canOutput}
-            collectionReady={collectionReady}
-            loadingCollection={loadingCollection}
-            sessionExpired={sessionExpired}
-            collectionIssue={collectionIssue}
-            onRecoverCollection={recoverCollection}
-            error={error}
-            onResume={() => {
-              setError("");
-              setSelected(null);
-              setReviewing(false);
-              stageTitle.current?.focus();
-            }}
-            onCreateDeck={createDeck}
-            onSave={() => void addToCollection()}
-          >
-            {!desktop && panel}
-          </CollectionScannerReview>
-        ) : (
-          <div className="grid max-w-2xl gap-4">
-            <CollectionScannerCamera
-              video={capture.video}
-              camera={capture.camera}
-              cameraAllowed={cameraAllowed}
-              continuous={continuous}
-              captureDisabled={captureDisabled || setPickerOpen}
-              progress={capture.progress}
-              busy={capture.takingPhoto}
-              error={capture.error ?? scanNotice}
-              actions={
-                <>
-                  <p role="status" className="sr-only">
-                    {copies} scanned
-                  </p>
-                  {scansButton}
-                  {copies > 0 && (
-                    <Button
-                      variant="primary"
-                      disabled={capture.takingPhoto}
-                      onClick={finishScanning}
-                    >
-                      Finish scanning
-                    </Button>
-                  )}
-                </>
-              }
-              settings={
-                <CollectionScannerSettings
-                  setLock={setLock}
-                  pickerOpen={setPickerOpen}
-                  disabled={captureDisabled}
-                  onSetLock={(set) => {
-                    presentation.interrupt();
-                    setSetLock(set);
-                  }}
-                  onPickerOpen={setSetPickerOpen}
-                />
-              }
-              onStart={() => {
-                setScanNotice(null);
-                void capture.startCamera();
-              }}
-              onLookup={() => {
-                setSelected("manual");
-                setPanelPreference(true);
-              }}
-              onStop={stopCapture}
-              onCapture={(file) => {
-                setScanNotice(null);
-                void capture.take("still", file);
-              }}
+    <>
+      <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 pb-2">
+        <div className="flex items-center gap-3">
+          <DialogClose asChild>
+            <Button
+              ref={closeButton}
+              variant="outline"
+              size="icon"
+              aria-label="Back to My Collection"
             >
-              {panel}
-            </CollectionScannerCamera>
+              <ArrowLeft aria-hidden="true" />
+            </Button>
+          </DialogClose>
+          {reviewing && (
+            <h1 ref={stageTitle} tabIndex={-1} className="text-xl font-semibold">
+              Review scans
+            </h1>
+          )}
+        </div>
+        {reviewing ? (
+          dockPanel && scansButton
+        ) : (
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <p role="status" className="sr-only">
+              {copies} scanned
+            </p>
+            {scansButton}
+            {copies > 0 && (
+              <Button variant="primary" disabled={capture.takingPhoto} onClick={finishScanning}>
+                Finish scanning
+              </Button>
+            )}
           </div>
         )}
-      </div>
-      {dockPanel && panel}
+      </header>
+      {reviewing ? (
+        <section aria-label="Review scans" className="@container flex min-h-0 min-w-0 flex-1">
+          <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain md:pr-4">
+            <CollectionScannerReview
+              copies={copies}
+              pendingCount={pendingCount}
+              saving={saving}
+              canSave={canOutput}
+              collectionReady={collectionReady}
+              loadingCollection={loadingCollection}
+              sessionExpired={sessionExpired}
+              collectionIssue={collectionIssue}
+              onRecoverCollection={recoverCollection}
+              error={error}
+              onResume={() => {
+                setError("");
+                setSelected(null);
+                setReviewing(false);
+                closeButton.current?.focus();
+              }}
+              onCreateDeck={createDeck}
+              onSave={() => void addToCollection()}
+            >
+              {!desktop && panel}
+            </CollectionScannerReview>
+          </div>
+          {dockPanel && panel}
+        </section>
+      ) : (
+        <CollectionScannerCamera
+          video={capture.video}
+          camera={capture.camera}
+          cameraAllowed={cameraAllowed}
+          continuous={continuous}
+          captureDisabled={captureDisabled || setPickerOpen}
+          progress={capture.progress}
+          busy={capture.takingPhoto}
+          error={capture.error ?? scanNotice}
+          notice={
+            sessionExpired && (
+              <CollectionSyncNotice
+                title="Sign in again to keep scanning"
+                description={error || "Sign in to the same account to continue."}
+                action={{ label: "Sign in again", run: recoverCollection }}
+              />
+            )
+          }
+          settings={
+            <CollectionScannerSettings
+              setLock={setLock}
+              pickerOpen={setPickerOpen}
+              disabled={captureDisabled}
+              onSetLock={(set) => {
+                presentation.interrupt();
+                setSetLock(set);
+              }}
+              onPickerOpen={setSetPickerOpen}
+            />
+          }
+          onStart={() => {
+            setScanNotice(null);
+            void capture.startCamera();
+          }}
+          onLookup={() => {
+            setSelected("manual");
+            setPanelPreference(true);
+          }}
+          onStop={stopCapture}
+          onCapture={(file) => {
+            setScanNotice(null);
+            void capture.take("still", file);
+          }}
+        >
+          {panel}
+        </CollectionScannerCamera>
+      )}
       <Dialog
         open={leaving}
         onOpenChange={(open) => {
@@ -450,6 +471,6 @@ export default function CollectionScanner({ accountId }: { accountId: string }) 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   );
 }

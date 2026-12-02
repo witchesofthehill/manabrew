@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Download,
   LayoutGrid,
@@ -11,20 +11,25 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CollectionCard } from "@/components/collection/CollectionCard";
 import { CollectionDeleteDialog } from "@/components/collection/CollectionDeleteDialog";
+import { CollectionEditDialog } from "@/components/collection/CollectionEditDialog";
 import { CollectionQuickAdd } from "@/components/collection/CollectionQuickAdd";
 import { CollectionSyncNotice } from "@/components/collection/CollectionSyncNotice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogOverlay,
+  DialogPortal,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,8 +48,10 @@ import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { ROUTES } from "@/lib/constants";
 import {
+  COLLECTION_CONDITIONS,
   collectionCardKey,
   collectionQuantityForName,
+  moveCollectionCopies,
   parseCollectionCardKey,
 } from "@/lib/collection";
 import { cn } from "@/lib/utils";
@@ -62,7 +69,9 @@ export default function MyCollection() {
   const signedInAccountId = useAuthStore((state) => state.account?.id);
   const expiredAccountId = useAuthStore((state) => state.expiredAccountId);
   const accountId = signedInAccountId ?? expiredAccountId;
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const scannerEnabled = !!accountId && isFeatureEnabled("collectionScanner");
   useEffect(() => {
     if (!scannerEnabled || authStatus !== "signedIn") return;
@@ -79,55 +88,71 @@ export default function MyCollection() {
   if (!accountId) return null;
 
   const showScanner = scannerEnabled && searchParams.get("tab") === "scan";
-  const inventoryParams = new URLSearchParams(searchParams);
-  inventoryParams.delete("tab");
-  const scanParams = new URLSearchParams(inventoryParams);
-  scanParams.set("tab", "scan");
-  const tabs = scannerEnabled && (
-    <nav aria-label="My Collection" className="mb-5 flex shrink-0 gap-2 border-b pb-3">
-      <Button asChild variant={showScanner ? "ghost" : "selected"}>
-        <Link
-          to={{ search: inventoryParams.toString() }}
-          aria-current={showScanner ? undefined : "page"}
-        >
-          <LibraryBig aria-hidden="true" /> Collection
-        </Link>
-      </Button>
-      <Button asChild variant={showScanner ? "selected" : "ghost"}>
-        <Link
-          to={{ search: scanParams.toString() }}
-          aria-current={showScanner ? "page" : undefined}
-        >
-          <ScanLine aria-hidden="true" /> Scan cards
-        </Link>
-      </Button>
-    </nav>
-  );
-
-  if (showScanner && accountId) {
-    return (
-      <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
-        {tabs}
-        <Suspense
-          fallback={
-            <p role="status" className="text-ui-body">
-              Opening scanner…
-            </p>
-          }
-        >
-          <CollectionScanner key={accountId} accountId={accountId} />
-        </Suspense>
-      </div>
-    );
+  function closeScanner() {
+    if (location.state?.collectionScanner) {
+      void navigate(-1);
+    } else {
+      setSearchParams(
+        (params) => {
+          const next = new URLSearchParams(params);
+          next.delete("tab");
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      );
+    }
   }
+
   return (
-    <CollectionInventory
-      key={accountId}
-      accountId={accountId}
-      sessionExpired={!signedInAccountId}
-      tabs={tabs}
-      scanSearch={scannerEnabled ? scanParams.toString() : undefined}
-    />
+    <Dialog
+      open={showScanner}
+      onOpenChange={(open) => {
+        if (open) {
+          const next = new URLSearchParams(searchParams);
+          next.set("tab", "scan");
+          setSearchParams(next, { state: { collectionScanner: true }, preventScrollReset: true });
+        } else {
+          closeScanner();
+        }
+      }}
+    >
+      <CollectionInventory
+        key={accountId}
+        accountId={accountId}
+        sessionExpired={!signedInAccountId}
+        scannerEnabled={scannerEnabled}
+      />
+      <DialogPortal>
+        <DialogOverlay />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          data-modal-panel=""
+          className="fixed inset-x-0 top-0 z-50 isolate flex h-[100dvh] flex-col overflow-hidden bg-background p-3 pt-[calc(var(--safe-area-inset-top)+0.75rem)] pr-[calc(var(--safe-area-inset-right)+0.75rem)] pb-[calc(var(--safe-area-inset-bottom)+0.75rem)] pl-[calc(var(--safe-area-inset-left)+0.75rem)]"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
+        >
+          <DialogTitle className="sr-only">Scan cards</DialogTitle>
+          <Suspense
+            fallback={
+              <div className="flex flex-wrap items-center gap-3">
+                <DialogClose asChild>
+                  <Button variant="outline">Back to My Collection</Button>
+                </DialogClose>
+                <p role="status" className="text-ui-body">
+                  Opening scanner…
+                </p>
+              </div>
+            }
+          >
+            {showScanner && (
+              <CollectionScanner key={accountId} accountId={accountId} onClose={closeScanner} />
+            )}
+          </Suspense>
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    </Dialog>
   );
 }
 
@@ -136,13 +161,11 @@ const EMPTY_COLLECTION: Record<string, number> = {};
 function CollectionInventory({
   accountId,
   sessionExpired,
-  tabs,
-  scanSearch,
+  scannerEnabled,
 }: {
   accountId: string;
   sessionExpired: boolean;
-  tabs: ReactNode;
-  scanSearch?: string;
+  scannerEnabled: boolean;
 }) {
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
@@ -173,6 +196,8 @@ function CollectionInventory({
   const queryInputRef = useRef<HTMLInputElement>(null);
   const quickAddId = useId();
   const [importOpen, setImportOpen] = useState(false);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState<{ cardKey: string; quantity: number; version: number }>();
   const [deleteVersion, setDeleteVersion] = useState<number | null>(null);
   const [reviewSyncOpen, setReviewSyncOpen] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
@@ -204,13 +229,20 @@ function CollectionInventory({
     (syncError !== "storage" || pending);
   const canReplace = canEdit && !pending && !syncError;
   const firstUse = canReplace && collectionRows.length === 0 && !writeFailed;
+  const scanAction = scannerEnabled && (
+    <DialogTrigger asChild>
+      <Button variant="primary" size={firstUse ? "lg" : "default"}>
+        <ScanLine aria-hidden="true" /> Scan cards
+      </Button>
+    </DialogTrigger>
+  );
   const visibleRows = rows.slice(0, visibleRowCount);
   function exportCollection() {
     const csv = [
-      "Quantity,Card Name,Set Code,Collector Number,Foil",
+      "Quantity,Card Name,Set Code,Collector Number,Foil,Condition",
       ...collectionRows.map(
-        ({ name, setCode, collectorNumber, foil, quantity }) =>
-          `${quantity},"${name.replaceAll('"', '""')}",${setCode ?? ""},${collectorNumber ?? ""},${foil === undefined ? "" : foil}`,
+        ({ name, setCode, collectorNumber, foil, condition, quantity }) =>
+          `${quantity},"${name.replaceAll('"', '""')}",${setCode ?? ""},${collectorNumber ?? ""},${foil === undefined ? "" : foil},${condition ? COLLECTION_CONDITIONS[condition] : ""}`,
       ),
     ].join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -319,7 +351,6 @@ function CollectionInventory({
           shortTouch && "py-4 sm:py-4",
         )}
       >
-        {tabs}
         <div className="w-full">
           {firstUse ? (
             <section className="flex flex-col items-center gap-4 pt-5 text-center">
@@ -345,11 +376,9 @@ function CollectionInventory({
                   Keep track of the cards and printings you own.
                 </p>
               </div>
-              {scanSearch && (
+              {scannerEnabled && (
                 <div className="flex w-full max-w-xs flex-col justify-center gap-2 sm:w-auto sm:flex-row">
-                  <Button asChild variant="primary" size="lg">
-                    <Link to={{ search: scanSearch }}>Scan cards</Link>
-                  </Button>
+                  {scanAction}
                   <Button variant="outline" size="lg" onClick={() => setImportOpen(true)}>
                     Import a list
                   </Button>
@@ -369,64 +398,61 @@ function CollectionInventory({
                   </p>
                 )}
               </div>
-              {canBrowse &&
-                (isTouch ? (
-                  <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2">
+                {scanAction}
+                {canBrowse && (
+                  <>
                     <Button
-                      variant="primary"
+                      variant={isTouch && !scannerEnabled ? "primary" : "outline"}
                       disabled={!canEdit}
                       onClick={() => setImportOpen(true)}
                     >
-                      <Upload className="h-4 w-4" /> Import
+                      <Upload aria-hidden="true" /> Import
                     </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="outline">
-                          <MoreHorizontal className="h-4 w-4" /> Actions
+                    {isTouch ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="outline">
+                            <MoreHorizontal className="h-4 w-4" /> Actions
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            disabled={collectionRows.length === 0}
+                            onSelect={exportCollection}
+                          >
+                            <Download className="h-4 w-4" /> Export CSV
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={!canReplace || collectionRows.length === 0}
+                            onSelect={() => setDeleteVersion(version)}
+                            className="text-destructive focus:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" /> Delete collection
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : (
+                      <>
+                        <Button
+                          variant="outline"
+                          disabled={Object.keys(quantities).length === 0}
+                          onClick={exportCollection}
+                        >
+                          <Download className="mr-1.5 h-4 w-4" /> Export CSV
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          disabled={collectionRows.length === 0}
-                          onSelect={exportCollection}
-                        >
-                          <Download className="h-4 w-4" /> Export CSV
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
+                        <Button
+                          variant="destructive-quiet"
                           disabled={!canReplace || collectionRows.length === 0}
-                          onSelect={() => setDeleteVersion(version)}
-                          className="text-destructive focus:text-destructive"
+                          onClick={() => setDeleteVersion(version)}
                         >
-                          <Trash2 className="h-4 w-4" /> Delete collection
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      disabled={!canEdit}
-                      onClick={() => setImportOpen(true)}
-                    >
-                      <Upload className="mr-1.5 h-4 w-4" /> Import
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={Object.keys(quantities).length === 0}
-                      onClick={exportCollection}
-                    >
-                      <Download className="mr-1.5 h-4 w-4" /> Export CSV
-                    </Button>
-                    <Button
-                      variant="destructive-quiet"
-                      disabled={!canReplace || collectionRows.length === 0}
-                      onClick={() => setDeleteVersion(version)}
-                    >
-                      <Trash2 className="mr-1.5 h-4 w-4" /> Delete collection
-                    </Button>
-                  </div>
-                ))}
+                          <Trash2 className="mr-1.5 h-4 w-4" /> Delete collection
+                        </Button>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           )}
           <CollectionSyncNotice {...notice} busy={!sessionExpired && loading} className="mt-4" />
@@ -492,7 +518,7 @@ function CollectionInventory({
                   onLeave={preview.handleMouseLeave}
                 />
                 {firstUse ? (
-                  !scanSearch && (
+                  !scannerEnabled && (
                     <Button
                       variant="outline"
                       onClick={() => setImportOpen(true)}
@@ -570,16 +596,23 @@ function CollectionInventory({
                   )}
                 >
                   {visibleRows.map(
-                    ({ cardKey, name, setCode, collectorNumber, foil, quantity }) => (
+                    ({ cardKey, name, setCode, collectorNumber, foil, condition, quantity }) => (
                       <CollectionCard
                         key={cardKey}
                         name={name}
                         setCode={setCode}
                         collectorNumber={collectorNumber}
                         foil={foil}
+                        condition={condition}
                         quantity={quantity}
                         view={view}
                         readOnly={!canEdit}
+                        canEditDetails={canReplace}
+                        onEdit={(trigger) => {
+                          editTrigger.current = trigger;
+                          preview.handleMouseLeave();
+                          setEditing({ cardKey, quantity, version });
+                        }}
                         onQuantityChange={(nextQuantity) =>
                           void applyEdit(() => setQuantity(cardKey, nextQuantity, accountId))
                         }
@@ -621,6 +654,32 @@ function CollectionInventory({
             />
           </div>
         )
+      )}
+      {editing && (
+        <CollectionEditDialog
+          cardKey={editing.cardKey}
+          quantity={editing.quantity}
+          blockedReason={
+            version !== editing.version
+              ? "Your collection changed. Close this editor and reopen the card."
+              : !canReplace
+                ? "Reload or sync your collection before saving this edit."
+                : undefined
+          }
+          onClose={() => setEditing(undefined)}
+          onRestoreFocus={() => {
+            const trigger = editTrigger.current;
+            if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+            else queryInputRef.current?.focus();
+          }}
+          onSave={(nextCardKey, copies) =>
+            replaceQuantities(
+              moveCollectionCopies(quantities, editing.cardKey, nextCardKey, copies),
+              accountId,
+              editing.version,
+            )
+          }
+        />
       )}
       <CollectionImportDialog
         accountId={accountId}

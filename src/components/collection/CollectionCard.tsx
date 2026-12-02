@@ -1,7 +1,9 @@
 import type { MouseEvent } from "react";
 import { ImageIcon } from "lucide-react";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { COLLECTION_CONDITIONS, type CollectionCondition } from "@/lib/collection";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import type { DeckCard } from "@/protocol/deck";
 import { useCard } from "@/stores/useScryfallStore";
@@ -10,9 +12,12 @@ interface CollectionCardProps {
   setCode?: string;
   collectorNumber?: string;
   foil?: boolean;
+  condition?: CollectionCondition;
   quantity: number;
   view: "text" | "grid";
   readOnly?: boolean;
+  canEditDetails: boolean;
+  onEdit: (trigger: HTMLButtonElement) => void;
   onQuantityChange: (quantity: number) => void;
   onHover: (card: DeckCard, event: MouseEvent) => void;
   onLeave: () => void;
@@ -22,9 +27,12 @@ export function CollectionCard({
   setCode,
   collectorNumber,
   foil,
+  condition,
   quantity,
   view,
   readOnly,
+  canEditDetails,
+  onEdit,
   onQuantityChange,
   onHover,
   onLeave,
@@ -35,6 +43,12 @@ export function CollectionCard({
     ? { ...baseCard, identity: { ...baseCard.identity, foil: foil ?? false } }
     : null;
   const displayName = card?.identity.name ?? name;
+  const attributes = [
+    foil === undefined ? null : foil ? "Foil" : "Non-foil",
+    condition && COLLECTION_CONDITIONS[condition],
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const quantityInput = (
     <Input
       type="number"
@@ -45,6 +59,18 @@ export function CollectionCard({
       readOnly={readOnly}
       onChange={(event) => onQuantityChange(Number(event.target.value))}
     />
+  );
+  const editButton = setCode && collectorNumber && (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="shrink-0"
+      aria-label={`Edit finish and condition for ${displayName}, ${setCode.toUpperCase()} #${collectorNumber}${attributes ? `, ${attributes}` : ""}`}
+      disabled={!canEditDetails}
+      onClick={(event) => onEdit(event.currentTarget)}
+    >
+      Edit
+    </Button>
   );
   if (view === "text") {
     return (
@@ -63,9 +89,10 @@ export function CollectionCard({
                 {setCode} #{collectorNumber}
               </span>
             )}
-            {foil !== undefined && <span>{foil ? `Foil` : `Non-foil`}</span>}
+            {attributes && <span>{attributes}</span>}
           </div>
         </div>
+        {editButton}
         <label className="flex shrink-0 flex-col gap-1 text-ui-meta text-muted-foreground">
           Owned
           {quantityInput}
@@ -97,16 +124,17 @@ export function CollectionCard({
               {setCode} #{collectorNumber}
             </span>
           )}
-          {foil !== undefined && (
-            <span className="block text-ui-meta text-muted-foreground">
-              {foil ? `Foil` : `Non-foil`}
-            </span>
+          {attributes && (
+            <span className="block text-ui-meta text-muted-foreground">{attributes}</span>
           )}
         </span>
-        <label className="flex flex-wrap items-center justify-between gap-2 text-ui-meta text-muted-foreground">
-          Owned
-          {quantityInput}
-        </label>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-ui-meta text-muted-foreground">
+            Owned
+            {quantityInput}
+          </label>
+          {editButton}
+        </div>
       </div>
     </article>
   );

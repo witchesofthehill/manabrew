@@ -130,6 +130,8 @@ export function DeckVsSelector({
   const selectedFormatRef = useRef(selectedFormat);
   selectedFormatRef.current = selectedFormat;
   const offlineEngine = singlePlayerSetup?.engine ?? resolveOfflineEngine();
+  const preferredAiController = usePreferencesStore((state) => state.aiController);
+  const aiController = singlePlayerSetup?.aiController ?? preferredAiController;
   const { details: accountDeckDetails } = useAccountDecks();
   const forkedPresetKeys = new Set(
     Object.values(accountDeckDetails)
@@ -440,8 +442,7 @@ export function DeckVsSelector({
         seats: roster.seats.map((seat) => ({ id: seat.id, deck: seat.deck! })),
         formatId: selectedFormat!,
         engine: offlineEngine,
-        aiController:
-          singlePlayerSetup?.aiController ?? usePreferencesStore.getState().aiController,
+        aiController,
       },
     );
     if (!started) {

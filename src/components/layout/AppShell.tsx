@@ -25,6 +25,7 @@ import { useStatusBanner } from "@/hooks/useStatusBanner";
 import { useDesktopUpdater } from "@/hooks/useDesktopUpdater";
 import { useEngineHostCloseGuard } from "@/hooks/useEngineHostCloseGuard";
 import { useLocalDeckAccountSync } from "@/hooks/useLocalDeckAccountSync";
+import { useDeckBracketWarmup } from "@/hooks/useDeckBracketWarmup";
 import { useSoundPreferencesRuntime } from "@/hooks/useSoundPreferencesRuntime";
 import { ROUTES } from "@/lib/constants";
 import { flushPublishedDeckPlayReports } from "@/lib/deckPlayEvidence";
@@ -71,13 +72,13 @@ export function AppShell() {
     pathname.startsWith(ROUTES.HUB) ||
     pathname.startsWith(ROUTES.DESIGN_SYSTEM) ||
     pathname === "/card-mock";
-  const hideNavChrome = isGameRoute;
   const activeTopBarOverride =
     topBarOverride?.locationKey === location.key &&
     topBarOverride.pathname === location.pathname &&
     topBarOverride.search === location.search
       ? topBarOverride
       : undefined;
+  const hideNavChrome = isGameRoute || activeTopBarOverride?.hidden;
 
   // Register Tauri event listeners at app level so they're always active.
   useEffect(() => {
@@ -118,6 +119,7 @@ export function AppShell() {
   useDesktopUpdater();
   useEngineHostCloseGuard();
   useLocalDeckAccountSync();
+  useDeckBracketWarmup(!isGameActive);
   useSoundPreferencesRuntime();
 
   function goToAdjacentPage(delta: number) {

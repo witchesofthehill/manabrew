@@ -1,5 +1,125 @@
 # Changelog
 
+## [3.101.0](https://github.com/witchesofthehill/manabrew/compare/v3.100.0...v3.101.0) (2026-12-01)
+
+### Features
+
+* **protocol:** add a starting-player prompt ([#1319](https://github.com/witchesofthehill/manabrew/issues/1319)) ([1a0fe69](https://github.com/witchesofthehill/manabrew/commit/1a0fe69e78a82cdd75ad6642e72965cd9f774edd))
+
+## [3.100.0](https://github.com/witchesofthehill/manabrew/compare/v3.99.0...v3.100.0) (2026-12-01)
+
+### Features
+
+* **ui:** redesign the deck editor workbench ([#1307](https://github.com/witchesofthehill/manabrew/issues/1307)) ([5166c53](https://github.com/witchesofthehill/manabrew/commit/5166c53cbe3756527b81f38d0703654bd5007755))
+
+## Unreleased
+
+### Features
+
+- **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
+- **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
+- **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.
+- **Deck editor:** Decks with no cover art show a small image icon in the square beside the name. Cover art fills that square without moving the name or filter bar.
+- **Deck editor:** Edit as text replaces the card area with a text editor. The Preview panel shows the highlighted suggestion or the card on the current line. Review and apply changes as one undoable edit. Empty sections, signature spells, and requested printings are preserved.
+- **Deck editor:** Press Cmd/Ctrl+F in Edit as text to open Find and replace. Set and collector number suggestions show the exact printing in the Preview panel.
+- **Deck editor:** Importing, adding from a list, and editing as text show syntax colors and clickable diagnostics for unrecognized lines. The editor underlines card names that Scryfall cannot match exactly.
+- **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged. In the import dialogs, the highlighted suggestion shows a card image beside the list.
+- **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
+- **Deck editor:** Set symbols appear beside set codes in the deck text, set autocomplete, and Change deck printings. Copied deck text stays plain.
+- **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
+- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Mana appears above Overview. Bracket and Combos collapse independently. Collection is last.
+- **Deck editor:** Hover, click, focus, or tap a combo row to see its cards, high-contrast outcome tags, requirements, and numbered steps. Add a missing card below its image. Preview responds faster to mouse movement and keeps its width between combos.
+- **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
+- **Life tracker:** Life totals are read-only; Player menu → Set life opens a keypad without the system keyboard. Table tools use one row, and compact seats keep counters, mana, and commander damage in Player tools.
+- **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.
+- **Life tracker:** Choose a deck opens the multiplayer lobby's deck picker. Jump between My Decks, Community, and Presets without moving the search field or confirming the selected deck. Import partners, both Oathbreaker and signature spell pairs, and the deck's separate Companion card.
+- **Life tracker:** In Free position, open Game → Layout → Arrange seats to drag a seat or move, pinch, and twist it with two fingers. Seat controls can position or reset any player without dragging. Tap Done to return to life tracking.
+
+### Fixes
+
+- **Deck editor:** Cmd+V and Ctrl+V paste at the cursor in deck text dialogs without adding cards to the deck behind the dialog.
+- **Deck editor:** Grid and Stacks leave card faces clear of the three-dot button. Right-click or long-press a card for its actions.
+- **Deck editor:** Deck checks sit next to the save status below the deck name. The button and menu use green for healthy checks, yellow for warnings, and red for format errors. Removed the View options menu.
+- **Deck editor:** Removed the divider above Deck analysis.
+- **Deck editor:** The deck text field uses a neutral border instead of an orange glow when focused.
+- **Deck editor:** Remove one copy from the selected printing, and replace a card with another printing even at the deck's copy limit.
+- **Deck editor:** Canceled card name suggestions no longer delay other card lookups.
+- **Life tracker:** Fullscreen hides app navigation and keeps the Game strip and enabled phase controls visible. Use More → Exit fullscreen to return.
+- **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
+- **Life tracker:** Clear removes the picked Companion from the draft.
+- **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
+- **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
+- **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
+- **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
+
+## [3.99.0](https://github.com/witchesofthehill/manabrew/compare/v3.98.0...v3.99.0) (2026-11-30)
+
+### Features
+
+* **forge:** add opt-in deterministic bot rewind ([#1280](https://github.com/witchesofthehill/manabrew/issues/1280)) ([4e5da15](https://github.com/witchesofthehill/manabrew/commit/4e5da15d10aab185f9b39b21a5b0e40062b9acac))
+
+## [3.98.0](https://github.com/witchesofthehill/manabrew/compare/v3.97.2...v3.98.0) (2026-11-29)
+
+### Features
+
+* **relay:** community listings ([#1313](https://github.com/witchesofthehill/manabrew/issues/1313)) ([01b24f1](https://github.com/witchesofthehill/manabrew/commit/01b24f113a27f2b347fda5dcabf1a5daf5e4c340))
+
+## [3.97.2](https://github.com/witchesofthehill/manabrew/compare/v3.97.1...v3.97.2) (2026-11-29)
+
+### Fixes
+
+* target player prompts rendering ([#1314](https://github.com/witchesofthehill/manabrew/issues/1314)) ([0e2936f](https://github.com/witchesofthehill/manabrew/commit/0e2936f23433560c5f70b1e3d23df4c16820555d))
+
+## [3.97.1](https://github.com/witchesofthehill/manabrew/compare/v3.97.0...v3.97.1) (2026-11-28)
+
+### Fixes
+
+* buffer overflow ([#1310](https://github.com/witchesofthehill/manabrew/issues/1310)) ([009fa9f](https://github.com/witchesofthehill/manabrew/commit/009fa9fbf8ba9c2b05182c25c0fef5aa23b90e98))
+
+## [3.97.0](https://github.com/witchesofthehill/manabrew/compare/v3.96.5...v3.97.0) (2026-11-27)
+
+### Fixes
+
+* **ui:** unify escape dismissal and fullscreen handling ([#1142](https://github.com/witchesofthehill/manabrew/issues/1142)) ([874224d](https://github.com/witchesofthehill/manabrew/commit/874224d275642a892cd8757b08f772af4af43fd0))
+
+## [3.96.5](https://github.com/witchesofthehill/manabrew/compare/v3.96.4...v3.96.5) (2026-11-26)
+
+### Fixes
+
+* **forge:** finish hybrid mana payments from the pool ([#1302](https://github.com/witchesofthehill/manabrew/issues/1302)) ([88068ee](https://github.com/witchesofthehill/manabrew/commit/88068eed68072d3c8fc5138cee3fc49db7153764))
+
+## [3.96.4](https://github.com/witchesofthehill/manabrew/compare/v3.96.3...v3.96.4) (2026-11-26)
+
+### Fixes
+
+* **ironsmith:** update ironsmith-wasm to 1.0.4 ([#1301](https://github.com/witchesofthehill/manabrew/issues/1301)) ([9243dfd](https://github.com/witchesofthehill/manabrew/commit/9243dfdc4b2fff7bc113dd76c91fa44b6252e8b3))
+
+## [3.96.3](https://github.com/witchesofthehill/manabrew/compare/v3.96.2...v3.96.3) (2026-11-26)
+
+### Fixes
+
+* **ironsmith:** stop Commander games freezing, start seats together, stop the guest hand blinking ([#1300](https://github.com/witchesofthehill/manabrew/issues/1300)) ([6eb573a](https://github.com/witchesofthehill/manabrew/commit/6eb573accc2db0ddfe322e868aaa68f9b5ff91ff))
+
+## [3.96.2](https://github.com/witchesofthehill/manabrew/compare/v3.96.1...v3.96.2) (2026-11-25)
+
+### Fixes
+
+* **telemetry:** file offline games that are left or force-ended ([#1288](https://github.com/witchesofthehill/manabrew/issues/1288)) ([9e338a9](https://github.com/witchesofthehill/manabrew/commit/9e338a9be2a11a49443cfe60a35afec4015ad850))
+
+## [3.96.1](https://github.com/witchesofthehill/manabrew/compare/v3.96.0...v3.96.1) (2026-11-25)
+
+## [3.96.0](https://github.com/witchesofthehill/manabrew/compare/v3.95.0...v3.96.0) (2026-11-25)
+
+### Features
+
+* **matchmaking:** group Find a game decks by bracket ([#1287](https://github.com/witchesofthehill/manabrew/issues/1287)) ([ad8c052](https://github.com/witchesofthehill/manabrew/commit/ad8c052712c7709275b44d0960c89e78ee3cf461))
+
+## [3.95.0](https://github.com/witchesofthehill/manabrew/compare/v3.94.0...v3.95.0) (2026-11-25)
+
+### Features
+
+* **matchmaking:** choose Manabot fill before searching ([#1284](https://github.com/witchesofthehill/manabrew/issues/1284)) ([73781b5](https://github.com/witchesofthehill/manabrew/commit/73781b5d064d8e66022cf20c84803978dda58dd5))
+
 ## [3.94.0](https://github.com/witchesofthehill/manabrew/compare/v3.93.0...v3.94.0) (2026-11-25)
 
 ### Features

@@ -1212,7 +1212,18 @@ impl BotAgent for SimpleAi {
             .unwrap_or_default()
             .to_ascii_lowercase();
         match prompt.input {
-        PromptInput::Mulligan(manabrew_protocol::prompts::mulligan::MulliganInput {
+            PromptInput::ChooseStartingPlayer(input) => {
+                use manabrew_protocol::prompts::ChooseStartingPlayerOutput;
+                let player_id = if input.player_ids.contains(&deciding_player_id) {
+                    deciding_player_id
+                } else {
+                    input.player_ids.into_iter().next()?
+                };
+                Some(PromptOutput::ChooseStartingPlayer(
+                    ChooseStartingPlayerOutput::ChooseStartingPlayerDecision { player_id },
+                ))
+            }
+            PromptInput::Mulligan(manabrew_protocol::prompts::mulligan::MulliganInput {
                 hand_card_ids,
                 mulligan_count,
             }) => {
@@ -1329,7 +1340,14 @@ impl BotAgent for SimpleAi {
                     )
                 };
                 let mut assignments = Vec::new();
-                if !reprompted {
+                if reprompted {
+                    assignments.extend(attackers.iter().filter_map(|a| {
+                        a.suggested_target_id.as_ref().map(|target_id| AttackAssignment {
+                            attacker_id: a.attacker_id.clone(),
+                            target_id: target_id.clone(),
+                        })
+                    }));
+                } else {
                     for a in &attackers {
                         if keep.contains(&a.attacker_id) && !a.must_attack {
                             continue;

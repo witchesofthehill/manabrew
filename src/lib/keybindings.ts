@@ -25,6 +25,12 @@ export function hasActiveVirtualTextInput(): boolean {
   return virtualTextInputOwners.size > 0;
 }
 
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
 function defineKeybindings<const T extends readonly KeybindingDef[]>(
   definitions: T,
 ): readonly (T[number] & KeybindingDef)[] {
@@ -52,19 +58,13 @@ export const KEYBINDINGS = defineKeybindings([
   },
   {
     id: "deck-editor-focus-filter",
-    label: `Focus the card filter`,
+    label: `Focus Filter deck`,
     category: "Deck editor",
     defaultCombo: { key: "f", mod: true },
   },
   {
-    id: "deck-editor-focus-quick-add",
-    label: `Focus quick-add card`,
-    category: "Deck editor",
-    defaultCombo: { key: "a", alt: true },
-  },
-  {
     id: "deck-editor-toggle-search",
-    label: `Toggle card search`,
+    label: `Toggle Browse cards`,
     category: "Deck editor",
     defaultCombo: { key: "s", alt: true },
   },

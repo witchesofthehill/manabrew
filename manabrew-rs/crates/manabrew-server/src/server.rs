@@ -184,7 +184,8 @@ async fn run_health_listener(
     let app = Router::new()
         .route("/health", get(health_handler))
         .route("/metrics", get(metrics_handler))
-        .with_state((state, metrics_handle));
+        .with_state((state.clone(), metrics_handle))
+        .merge(crate::directory::router(state));
 
     let listener = match TcpListener::bind(addr).await {
         Ok(l) => l,
@@ -195,7 +196,12 @@ async fn run_health_listener(
     };
     info!("[server] health endpoint on http://{}/health", addr);
 
-    if let Err(e) = axum::serve(listener, app).await {
+    if let Err(e) = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    {
         error!("[server] health listener stopped: {}", e);
     }
 }

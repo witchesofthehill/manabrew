@@ -67,6 +67,7 @@ import { type RollTrajectory } from "./dice/DiceAnimation";
 export const MODAL_TYPES = new Set([
   "chooseBoolean",
   "chooseFromSelection",
+  "chooseStartingPlayer",
   "revealCards",
   "scry",
   "chooseColor",
@@ -381,6 +382,19 @@ function sameRecord(left: Record<string, number>, right: Record<string, number>)
   );
 }
 
+function sameOptionalStringRecord(
+  left: Readonly<Record<string, string | null>> | undefined,
+  right: Readonly<Record<string, string | null>> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const leftKeys = Object.keys(left);
+  return (
+    leftKeys.length === Object.keys(right).length &&
+    leftKeys.every((key) => left[key] === right[key])
+  );
+}
+
 function samePayManaInfo(
   left: PromptOverlaySpec["action"]["payManaCostInfo"],
   right: PromptOverlaySpec["action"]["payManaCostInfo"],
@@ -394,6 +408,7 @@ function samePayManaInfo(
     left.description === right.description &&
     sameRecord(left.manaPool, right.manaPool) &&
     left.canConfirmFromPool === right.canConfirmFromPool &&
+    left.cancellable === right.cancellable &&
     left.delveCount === right.delveCount &&
     left.delveAvailable === right.delveAvailable &&
     !!left.onOpenDelve === !!right.onOpenDelve &&
@@ -420,6 +435,7 @@ function sameActionPresentation(
       left.selectedAttackDefenderId === right.selectedAttackDefenderId &&
       left.multipleAttackDefenders === right.multipleAttackDefenders &&
       left.attackAssignmentCount === right.attackAssignmentCount &&
+      left.attackError === right.attackError &&
       left.mustAttackHint === right.mustAttackHint &&
       left.pendingAttacker === right.pendingAttacker &&
       left.pendingBlocker === right.pendingBlocker &&
@@ -500,6 +516,7 @@ export function samePromptPresentation(
   if (
     left.currentPrompt !== right.currentPrompt ||
     left.gameView !== right.gameView ||
+    !sameOptionalStringRecord(left.playerAvatars, right.playerAvatars) ||
     left.turnColor !== right.turnColor ||
     left.sourceDeckCard !== right.sourceDeckCard ||
     left.modalHidden !== right.modalHidden ||

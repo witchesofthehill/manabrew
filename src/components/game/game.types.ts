@@ -67,6 +67,7 @@ export interface PromptActionSpec {
   selectedAttackDefenderId?: string | null;
   multipleAttackDefenders: boolean;
   attackAssignmentCount: number;
+  attackError?: string;
   mustAttackHint?: string | null;
   onDeclareAttackers: (attackerIds: string[], defenderId?: string) => void;
   onBeginAttackTargetPick: (attackerIds: string[]) => void;
@@ -112,6 +113,7 @@ export interface PromptActionSpec {
     description?: string;
     manaPool: Record<string, number>;
     canConfirmFromPool: boolean;
+    cancellable: boolean;
     delveCount?: number;
     delveAvailable?: boolean;
     onOpenDelve?: () => void;

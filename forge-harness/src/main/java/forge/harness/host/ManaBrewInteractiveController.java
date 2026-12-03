@@ -11,6 +11,8 @@ import forge.harness.common.HarnessPlayPlumbing;
 import forge.harness.common.ParityOrder;
 import forge.harness.common.SnapshotExtractor;
 import forge.harness.protocol.SelectionOption;
+import forge.harness.protocol.TargetKind;
+import forge.harness.protocol.TargetRef;
 
 import com.google.common.collect.ListMultimap;
 import com.google.common.collect.Lists;
@@ -36,6 +38,7 @@ import forge.game.ability.effects.RollDiceEffect;
 import forge.game.card.*;
 import forge.game.card.sticker.Sticker;
 import forge.game.combat.Combat;
+import forge.game.combat.CombatExplainer;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.*;
 import forge.game.keyword.Keyword;
@@ -58,6 +61,7 @@ import forge.item.PaperCard;
 import forge.util.Aggregates;
 import forge.util.ITriggerEvent;
 import forge.util.Lang;
+import forge.util.Localizer;
 import forge.util.MessageUtil;
 import forge.util.collect.FCollectionView;
 import org.apache.commons.lang3.tuple.ImmutablePair;
@@ -383,7 +387,9 @@ public final class ManaBrewInteractiveController extends PlayerController implem
 
     @Override
     public void declareAttackers(final Player attacker, final Combat combat) {
-        combat.clearAttackers();
+        for (final Card card : CardLists.filterControlledBy(combat.getAttackers(), attacker)) {
+            combat.removeFromCombat(card);
+        }
         if (passUntilPhase != null
                 && !PriorityFastForward.reachedTarget(game, passUntilPlayer, passUntilPhase)
                 && CombatUtil.validateAttackers(combat)) {
@@ -391,17 +397,40 @@ public final class ManaBrewInteractiveController extends PlayerController implem
         }
         final List<Card> legalAttackers = ChoiceSpace.sortNative(
                 CombatChoiceSpace.legalAttackers(attacker, combat), ParityOrder.cardComparator());
-        final List<Pair<Card, GameEntity>> assignments = session.awaitAttackAssignments(
-                SnapshotExtractor.playerIndex(game, attacker), combat, legalAttackers);
-        final CardCollection selected = new CardCollection();
-        for (final Pair<Card, GameEntity> assignment : assignments) {
-            final Card card = assignment.getLeft();
-            final GameEntity defender = assignment.getRight();
-            if (card != null && defender != null && !selected.contains(card)
-                    && CombatUtil.canAttack(card, defender)) {
-                combat.addAttacker(card, defender);
-                selected.add(card);
+        final int seat = me();
+        String error = null;
+        while (!session.isClosed() && !game.isGameOver() && !player.hasLost()) {
+            final List<Pair<Card, GameEntity>> assignments =
+                    session.awaitAttackAssignments(seat, combat, legalAttackers, error);
+            if (session.isClosed() || game.isGameOver() || player.hasLost()) {
+                return;
             }
+            final CardCollection selected = new CardCollection();
+            final List<String> reasons = new ArrayList<>();
+            for (final Pair<Card, GameEntity> assignment : assignments) {
+                final Card card = assignment.getLeft();
+                final GameEntity defender = assignment.getRight();
+                if (selected.contains(card)) {
+                    continue;
+                }
+                final String reason = CombatExplainer.whyCantAttack(card, defender);
+                if (reason != null) {
+                    reasons.add(reason);
+                } else {
+                    combat.addAttacker(card, defender);
+                    selected.add(card);
+                }
+            }
+            if (reasons.isEmpty()) {
+                reasons.addAll(CombatExplainer.explainInvalidAttack(combat, attacker));
+            }
+            if (reasons.isEmpty()) {
+                return;
+            }
+            for (final Card card : selected) {
+                combat.removeFromCombat(card);
+            }
+            error = String.join("\n", reasons);
         }
     }
 
@@ -733,7 +762,10 @@ public final class ManaBrewInteractiveController extends PlayerController implem
     @Override
     public CardCollection chooseCardsToDiscardFrom(
             final Player playerDiscard, final SpellAbility sa, final CardCollection validCards, final int min, final int max,
-            final CardCollectionView visibleToChooser) {
+            final DelayedReveal delayedReveal) {
+        if (playerDiscard != player && delayedReveal != null) {
+            reveal(delayedReveal);
+        }
         return session.awaitCardChoice("choose_discard", me(), validCards, min, max);
     }
 
@@ -1094,11 +1126,38 @@ public final class ManaBrewInteractiveController extends PlayerController implem
         if (spells == null || spells.isEmpty() || num <= 0) {
             return new ArrayList<>();
         }
-        final List<String> labels = new ArrayList<>();
+        final List<SelectionOption> options = new ArrayList<>();
         for (final SpellAbility spell : spells) {
-            labels.add(spell == null ? "Ability" : spell.toString());
+            final String label = spell == null ? null : spell.toUnsuppressedString();
+            options.add(new SelectionOption(label == null || label.isBlank() ? "Ability" : label, 1, false));
         }
-        final List<Integer> chosen = session.awaitModeChoice(me(), labels, num, num, sourceName(sa));
+        String description = title != null && !title.isBlank() ? sourceNamePrompt(title, sa) : null;
+        if (sa != null && sa.getHostCard() != null && sa.hasParam("ShowCurrentCard")) {
+            final CardCollection currentCards =
+                    AbilityUtils.getDefinedCards(sa.getHostCard(), sa.getParam("ShowCurrentCard"), sa);
+            if (!currentCards.isEmpty()) {
+                final String promptCurrent =
+                        Localizer.getInstance().getMessage("lblCurrentCard") + ": " + currentCards.get(0);
+                description = description == null ? promptCurrent : description + "\n" + promptCurrent;
+            }
+        }
+        final List<TargetRef> targets = new ArrayList<>();
+        final Object affected = params != null ? params.get("Affected") : null;
+        if (affected instanceof Player) {
+            targets.add(new TargetRef(
+                    TargetKind.PLAYER,
+                    "player-" + SnapshotExtractor.playerIndex(getGame(), (Player) affected),
+                    null,
+                    null));
+        } else if (affected instanceof Card) {
+            targets.add(new TargetRef(
+                    TargetKind.CARD,
+                    SnapshotExtractor.javaCardId((Card) affected),
+                    null,
+                    null));
+        }
+        final List<Integer> chosen =
+                session.awaitModeChoice(me(), options, num, num, sourceName(sa), description, sourceCardId(sa), targets);
         final List<SpellAbility> selected = new ArrayList<>();
         for (final Integer index : chosen) {
             if (index != null && index >= 0 && index < spells.size()) {
@@ -2032,9 +2091,7 @@ public final class ManaBrewInteractiveController extends PlayerController implem
         // (mirrors InputPayManaOfCostPayment's constructor).
         boolean mandatory = false;
         if (sa.getPayCosts() != null && sa.getPayCosts().isMandatory()) {
-            final List<Mana> refund = new ArrayList<>();
-            mandatory = pool.payManaCostFromPool(new ManaCostBeingPaid(unpaid), sa, true, refund);
-            pool.refundMana(refund);
+            mandatory = poolCanCover(pool, unpaid, sa);
         }
         int guard = 0;
         while (guard++ < 512) {
@@ -2147,7 +2204,7 @@ public final class ManaBrewInteractiveController extends PlayerController implem
                     if (!canConfirm) {
                         break;
                     }
-                    pool.payManaCostFromPool(unpaid, sa, false, sa.getPayingMana());
+                    AutoPay.payManaCostFromPool(pool, unpaid, sa, false, sa.getPayingMana());
                     if (unpaid.isPaid()) {
                         sa.getPayingManaAbilities().addAll(sessionManaAbilities);
                         return true;
@@ -2173,7 +2230,7 @@ public final class ManaBrewInteractiveController extends PlayerController implem
     private boolean poolCanCover(final ManaPool pool, final ManaCostBeingPaid unpaid, final SpellAbility sa) {
         final ManaCostBeingPaid probe = new ManaCostBeingPaid(unpaid.toManaCost());
         final List<Mana> spent = new ArrayList<>();
-        final boolean paid = pool.payManaCostFromPool(probe, sa, true, spent);
+        final boolean paid = AutoPay.payManaCostFromPool(pool, probe, sa, true, spent);
         if (!paid) {
             pool.refundMana(spent);
         }
@@ -2492,7 +2549,8 @@ public final class ManaBrewInteractiveController extends PlayerController implem
         if (players.size() <= 1) {
             return players.get(0);
         }
-        return session.awaitFirstPlayerRoll(me(), players);
+        final Player chooser = isFirstGame ? session.awaitFirstPlayerRoll(me(), players) : player;
+        return chooser.isAI() ? chooser : session.awaitStartingPlayerChoice(chooser, players);
     }
 
     @Override

@@ -4,6 +4,7 @@ import {
   getUiFontFloor,
   getUiFontSize,
   isTouchUi,
+  UI_FONT_FAMILY,
 } from "@/themes/typography";
 import {
   Container,
@@ -11,11 +12,17 @@ import {
   FederatedPointerEvent,
   Graphics,
   Rectangle,
+  Sprite,
+  Text,
+  TextStyle,
+  type Texture,
 } from "pixi.js";
 import { OPPONENT_SEATS } from "@/components/game/game.types";
-import { opponentsInTurnOrder } from "@/components/game/game.utils";
+import { getInitials, opponentsInTurnOrder } from "@/components/game/game.utils";
+import { stripUsernameTag } from "@/lib/username";
 import { hexToNum } from "@/pixi/colorUtils";
 import { CardSprite } from "@/pixi/CardSprite";
+import { cachedAvatarTexture, loadAvatarTexture } from "@/pixi/hud/avatarTextureCache";
 import { loadManaSymbolTexture } from "@/pixi/manaSymbolCache";
 import { ensureTextContrast, readableTextColor } from "@/themes/gameTheme";
 import { TOUCH_MOVE_SLOP_PX } from "@/lib/responsive";
@@ -117,6 +124,26 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       case "chooseFromSelection":
         this.renderSelection(input.presentation, input.options, input.minTotal, input.maxTotal);
         break;
+      case "chooseStartingPlayer": {
+        const players = this.spec!.gameView.players;
+        const options = input.playerIds.map((playerId) => ({
+          label: players.find((player) => player.id === playerId)?.name ?? playerId,
+          weight: 1,
+          canRepeat: false,
+        }));
+        this.renderSelection(
+          { title: "Choose who plays first", targets: [] },
+          options,
+          1,
+          1,
+          ([index]) =>
+            this.spec!.respond({
+              type: "chooseStartingPlayerDecision",
+              playerId: input.playerIds[index],
+            }),
+        );
+        break;
+      }
       case "revealCards":
         this.renderCards(input.presentation, input.cards, 0, 0, true);
         break;
@@ -294,19 +321,48 @@ export abstract class PromptModalLayer extends PromptLayerBase {
         header.addChild(guidance);
         bodyTop = Math.max(bodyTop, 16 + guidance.height + 8);
       }
+      const targetBadges = this.buildPromptTargetBadges(
+        presentation.targets,
+        width - PANEL_PADDING * 2,
+      );
+      if (targetBadges) {
+        targetBadges.position.set(PANEL_PADDING, bodyTop);
+        header.addChild(targetBadges);
+        bodyTop += targetBadges.height + 8;
+      }
     } else {
-      if (presentation.description) {
-        const description = promptRichText(
-          presentation.description,
-          14,
-          this.theme.appTheme.foreground,
+      const targetBanner = this.buildPromptTargetBanner(
+        presentation.targets,
+        presentation.description,
+        width - PANEL_PADDING * 2,
+      );
+      if (targetBanner) {
+        targetBanner.position.set(PANEL_PADDING, bodyTop);
+        header.addChild(targetBanner);
+        bodyTop += targetBanner.height + 10;
+      } else {
+        if (presentation.description) {
+          const description = promptRichText(
+            presentation.description,
+            14,
+            this.theme.appTheme.foreground,
+            width - PANEL_PADDING * 2,
+            { role: "body" },
+          );
+          description.alpha = 0.9;
+          description.position.set(PANEL_PADDING, bodyTop);
+          header.addChild(description);
+          bodyTop += description.height + 6;
+        }
+        const targetBadges = this.buildPromptTargetBadges(
+          presentation.targets,
           width - PANEL_PADDING * 2,
-          { role: "body" },
         );
-        description.alpha = 0.9;
-        description.position.set(PANEL_PADDING, bodyTop);
-        header.addChild(description);
-        bodyTop += description.height + 6;
+        if (targetBadges) {
+          targetBadges.position.set(PANEL_PADDING, bodyTop);
+          header.addChild(targetBadges);
+          bodyTop += targetBadges.height + 10;
+        }
       }
       if (presentation.text) {
         const rules = promptRichText(
@@ -349,10 +405,8 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       minimize.accessible = true;
       minimize.accessibleTitle = "Hide prompt to inspect battlefield";
       minimize.tabIndex = 0;
-      minimize.position.set(
-        width - PANEL_PADDING - Math.max(6, getUiControlFloor() / 2),
-        Math.max(20, 12 + getUiControlFloor() / 2),
-      );
+      const minimizeInset = Math.max(22, 12 + getUiControlFloor() / 2);
+      minimize.position.set(width - minimizeInset, minimizeInset);
       header.addChild(minimize);
     }
 
@@ -722,6 +776,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     options: SelectionOption[],
     minTotal: number,
     maxTotal: number,
+    submit?: (chosenIndices: number[]) => void,
   ): void {
     const showFilter = options.length > 5;
     const indexedOptions = options.map((option, index) => ({ option, index }));
@@ -881,7 +936,11 @@ export abstract class PromptModalLayer extends PromptLayerBase {
         row.addChild(check);
       }
 
-      label.position.set(42, 10);
+      const textBlockTop =
+        option.canRepeat && stackedQuantity
+          ? 10
+          : Math.max(10, Math.round((rowHeight - labelBlockHeight) / 2));
+      label.position.set(42, textBlockTop);
       row.addChild(label);
       if (showWeights) {
         const weight = promptText(
@@ -890,7 +949,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
           selected ? this.theme.gameTheme.cardSelection : this.theme.appTheme["muted-foreground"],
           { weight: "600" },
         );
-        weight.position.set(42, 14 + label.height);
+        weight.position.set(42, textBlockTop + label.height + 4);
         row.addChild(weight);
       }
 
@@ -962,21 +1021,20 @@ export abstract class PromptModalLayer extends PromptLayerBase {
 
     const selectedTotal = this.selectionTotal(options);
     const canConfirm = selectedTotal >= minTotal && selectedTotal <= maxTotal;
+    const unit = showWeights ? " points" : "";
     const requirement = compactSelection
       ? minTotal === maxTotal
-        ? `${selectedTotal} of ${maxTotal} points`
-        : `${selectedTotal} points · need ${minTotal}–${maxTotal}`
+        ? `${selectedTotal} of ${maxTotal}${unit}`
+        : `${selectedTotal}${unit} · need ${minTotal}–${maxTotal}`
       : minTotal === maxTotal
-        ? `${selectedTotal} of ${maxTotal} points selected`
-        : `${selectedTotal} points selected · choose ${minTotal}–${maxTotal}`;
+        ? `${selectedTotal} of ${maxTotal}${unit} selected`
+        : `${selectedTotal}${unit} selected · choose ${minTotal}–${maxTotal}`;
     const status = promptText(
       requirement,
       compactSelection ? 13 : 11,
       canConfirm ? this.successForeground : this.theme.appTheme["muted-foreground"],
-      { weight: "600", width: availableWidth },
+      { weight: "600", width: Math.max(1, availableWidth - confirmWidth - 12) },
     );
-    status.position.set(2, 10);
-    footer.addChild(status);
     const confirmLabel = minTotal === 0 && selectedTotal === 0 ? "SKIP" : "CONFIRM";
     const confirm = this.makeButton(
       confirmLabel,
@@ -986,7 +1044,8 @@ export abstract class PromptModalLayer extends PromptLayerBase {
           .flatMap(([selectedIndex, selectedCount]) =>
             Array.from({ length: selectedCount }, () => Number(selectedIndex)),
           );
-        this.spec!.respond({ type: "selectionDecision", chosenIndices });
+        if (submit) submit(chosenIndices);
+        else this.spec!.respond({ type: "selectionDecision", chosenIndices });
       },
       {
         disabled: !canConfirm,
@@ -995,7 +1054,8 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       },
     );
     confirm.position.set(availableWidth - confirm.buttonWidth, 0);
-    footer.addChild(confirm);
+    status.position.set(2, Math.round((confirm.buttonHeight - status.height) / 2));
+    footer.addChild(status, confirm);
   }
 
   protected selectionTotal(options: SelectionOption[]): number {
@@ -3788,6 +3848,228 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     confirm.position.set(width - PANEL_PADDING * 2 - confirm.buttonWidth, 0);
     footer.addChild(confirm);
     this.startRollAnimation();
+  }
+
+  private resolveTargetPlayers(targets: TargetRef[]) {
+    const players = this.spec?.gameView.players;
+    if (!players || targets.length === 0) return [];
+    const seen = new Set<string>();
+    const targetPlayers = [];
+    for (const target of targets) {
+      if (target.kind !== "player" || seen.has(target.id)) continue;
+      const player = players.find((candidate) => candidate.id === target.id);
+      if (!player) continue;
+      seen.add(target.id);
+      targetPlayers.push(player);
+    }
+    return targetPlayers;
+  }
+
+  protected buildPromptTargetBanner(
+    targets: TargetRef[],
+    description: string | undefined,
+    maxWidth: number,
+  ): Container | null {
+    const targetPlayers = this.resolveTargetPlayers(targets);
+    if (targetPlayers.length !== 1) return null;
+    const player = targetPlayers[0]!;
+    const baseName = stripUsernameTag(player.name);
+    const isLocal = player.id === this.spec?.localPlayerId && !this.spec?.action.spectator;
+    const showYouTag = isLocal && baseName.toLowerCase() !== "you";
+    const playerColor = this.rollPlayerColor(player.id);
+    const gt = this.theme.gameTheme;
+
+    const avatarDiameter = 24;
+    const avatarRing = 2;
+    const avatarOuter = avatarDiameter + avatarRing * 2;
+    const avatarGap = 10;
+    const textX = avatarOuter + avatarGap;
+
+    let youTag: Container | null = null;
+    let youTagSpace = 0;
+    if (showYouTag) {
+      const tagInk = readableTextColor(playerColor, gt.canvas.shadow, gt.textOnTinted);
+      const tagLabel = promptText("YOU", 10, tagInk, {
+        weight: "800",
+        letterSpacing: 0.6,
+        role: "meta",
+      });
+      const tagH = Math.max(18, Math.ceil(tagLabel.height) + 4);
+      const tagW = Math.ceil(tagLabel.width) + 12;
+      youTag = new Container();
+      youTag.eventMode = "none";
+      const tagBg = new Graphics()
+        .roundRect(0, 0, tagW, tagH, tagH / 2)
+        .fill({ color: hexToNum(playerColor) });
+      tagBg.eventMode = "none";
+      tagLabel.position.set(
+        Math.round((tagW - tagLabel.width) / 2),
+        Math.round((tagH - tagLabel.height) / 2),
+      );
+      youTag.addChild(tagBg, tagLabel);
+      youTag.boundsArea = new Rectangle(0, 0, tagW, tagH);
+      youTagSpace = tagW + 8;
+    }
+
+    const textWidth = Math.max(80, maxWidth - textX - youTagSpace);
+    const label = description
+      ? promptRichText(description, 14, this.theme.appTheme.foreground, textWidth, {
+          role: "body",
+        })
+      : promptText(baseName, 14, this.theme.appTheme.foreground, {
+          weight: "600",
+          width: textWidth,
+          truncate: true,
+          role: "label",
+        });
+    if (description) label.alpha = 0.9;
+    const rowHeight = Math.max(avatarOuter, Math.ceil(label.height));
+
+    const banner = new Container();
+    banner.eventMode = "none";
+    const avatar = this.buildTargetPlayerAvatar(
+      baseName,
+      playerColor,
+      this.spec?.playerAvatars?.[player.id] ?? null,
+      avatarDiameter,
+      avatarRing,
+    );
+    avatar.position.set(avatarOuter / 2, rowHeight / 2);
+    label.position.set(textX, Math.round((rowHeight - label.height) / 2));
+    banner.addChild(avatar, label);
+    let contentWidth = textX + label.width;
+    if (youTag) {
+      youTag.position.set(
+        Math.min(maxWidth - youTag.width, Math.ceil(contentWidth) + 8),
+        Math.round((rowHeight - youTag.height) / 2),
+      );
+      banner.addChild(youTag);
+      contentWidth = youTag.x + youTag.width;
+    }
+    banner.boundsArea = new Rectangle(0, 0, Math.min(maxWidth, contentWidth), rowHeight);
+    return banner;
+  }
+
+  protected buildPromptTargetBadges(targets: TargetRef[], maxWidth: number): Container | null {
+    const targetPlayers = this.resolveTargetPlayers(targets);
+    if (targetPlayers.length === 0) return null;
+
+    const row = new Container();
+    row.eventMode = "none";
+    const gap = 14;
+    const rowGap = 6;
+    const avatarDiameter = 22;
+    const avatarRing = 2;
+    const avatarOuter = avatarDiameter + avatarRing * 2;
+    const avatarGap = 8;
+    const maxLabelWidth = Math.max(40, maxWidth - avatarOuter - avatarGap);
+    let x = 0;
+    let y = 0;
+    let maxRowRight = 0;
+
+    for (const player of targetPlayers) {
+      const baseName = stripUsernameTag(player.name);
+      const isLocal = player.id === this.spec?.localPlayerId && !this.spec?.action.spectator;
+      const displayName =
+        isLocal && baseName.toLowerCase() !== "you" ? `${baseName} (You)` : baseName;
+      const playerColor = this.rollPlayerColor(player.id);
+      const label = promptText(displayName, 13, this.theme.appTheme.foreground, {
+        weight: "600",
+        width: maxLabelWidth,
+        truncate: true,
+        role: "label",
+      });
+      const itemHeight = Math.max(avatarOuter, Math.ceil(label.height));
+      const itemWidth = Math.min(maxWidth, Math.ceil(avatarOuter + avatarGap + label.width));
+      if (x > 0 && x + itemWidth > maxWidth) {
+        x = 0;
+        y += itemHeight + rowGap;
+      }
+
+      const item = new Container();
+      item.eventMode = "none";
+      item.position.set(x, y);
+      const avatar = this.buildTargetPlayerAvatar(
+        baseName,
+        playerColor,
+        this.spec?.playerAvatars?.[player.id] ?? null,
+        avatarDiameter,
+        avatarRing,
+      );
+      avatar.position.set(avatarOuter / 2, itemHeight / 2);
+      label.position.set(avatarOuter + avatarGap, Math.round((itemHeight - label.height) / 2));
+      item.addChild(avatar, label);
+      row.addChild(item);
+
+      x += itemWidth + gap;
+      maxRowRight = Math.max(maxRowRight, x - gap);
+    }
+
+    row.boundsArea = new Rectangle(0, 0, maxRowRight, y + avatarOuter);
+    return row;
+  }
+
+  private buildTargetPlayerAvatar(
+    name: string,
+    playerColor: string,
+    avatarUrl: string | null,
+    diameter: number,
+    ringWidth: number,
+  ): Container {
+    const gt = this.theme.gameTheme;
+    const radius = diameter / 2;
+    const avatar = new Container();
+    avatar.eventMode = "none";
+    const ring = new Graphics()
+      .circle(0, 0, radius + ringWidth)
+      .fill({ color: hexToNum(playerColor) });
+    const face = new Graphics()
+      .circle(0, 0, radius)
+      .fill({ color: hexToNum(gt.phaseStrip.background) });
+    const initials = new Text({
+      text: getInitials(name),
+      style: new TextStyle({
+        fontFamily: UI_FONT_FAMILY,
+        fontSize: Math.max(9, getUiFontFloor("meta")),
+        fontWeight: "800",
+        fill: hexToNum(
+          readableTextColor(gt.phaseStrip.background, gt.canvas.shadow, gt.textOnTinted),
+        ),
+      }),
+    });
+    initials.anchor.set(0.5);
+    const photo = new Sprite();
+    photo.anchor.set(0.5);
+    photo.visible = false;
+    const photoMask = new Graphics()
+      .circle(0, 0, radius)
+      .fill({ color: hexToNum(gt.textOnTinted) });
+    photo.mask = photoMask;
+    photoMask.visible = false;
+    const showPhoto = (texture: Texture) => {
+      const cover = diameter / Math.min(texture.width, texture.height);
+      photo.texture = texture;
+      photo.width = texture.width * cover;
+      photo.height = texture.height * cover;
+      photo.visible = photoMask.visible = true;
+      initials.visible = false;
+    };
+    if (avatarUrl) {
+      const cached = cachedAvatarTexture(avatarUrl);
+      if (cached) showPhoto(cached);
+      else {
+        void loadAvatarTexture(avatarUrl)
+          .then((texture) => {
+            if (avatar.destroyed) return;
+            showPhoto(texture);
+            this.callbacks.onRenderRequested?.();
+          })
+          .catch(() => {});
+      }
+    }
+    for (const child of [ring, face, initials, photo, photoMask]) child.eventMode = "none";
+    avatar.addChild(ring, face, initials, photoMask, photo);
+    return avatar;
   }
 
   protected rollPlayerColor(playerId: string | undefined): string {

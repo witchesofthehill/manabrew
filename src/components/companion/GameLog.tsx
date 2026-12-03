@@ -84,6 +84,15 @@ function describeEvent(event: CompanionEvent, session: CompanionSession): string
       return `${nameFor(event.playerId, session)} removed ${event.counter.label}`;
     case "commander":
       return `${nameFor(event.playerId, session)} set commander slot ${event.slot + 1} → ${event.next?.name ?? "(empty)"}`;
+    case "commanderSetup": {
+      const { commanders, companion } = event.next;
+      const cards = commanders.flatMap((card) => (card ? [card.name] : []));
+      if (companion) cards.push(`${companion.name} (companion)`);
+      const name = event.next.name ?? nameFor(event.playerId, session);
+      return cards.length
+        ? `${name} chose ${cards.join(" + ")}`
+        : `${name} cleared their commander cards`;
+    }
     case "dead":
       return `${nameFor(event.playerId, session)} ${event.next ? `eliminated` : `revived`}`;
     case "cmdDmg": {

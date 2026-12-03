@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
-import { ImportDeckTextDialog } from "@/components/editor/ImportDeckTextDialog";
+import { DeckTextWorkspace } from "@/components/editor/DeckTextWorkspace";
 import { NewDeckChoiceDialog } from "@/components/editor/NewDeckChoiceDialog";
 import { useDeckTextImport } from "@/components/editor/useDeckTextImport";
 import { CommunityDeckShelf } from "@/components/play/CommunityDeckShelf";
@@ -186,7 +186,7 @@ export function PlayDeckShelf({
         }}
         onFromScratch={buildFromScratch}
       />
-      <ImportDeckTextDialog open={importOpen} onOpenChange={setImportOpen} onImport={importDeck} />
+      <DeckTextWorkspace open={importOpen} onOpenChange={setImportOpen} onImport={importDeck} />
     </section>
   );
 }

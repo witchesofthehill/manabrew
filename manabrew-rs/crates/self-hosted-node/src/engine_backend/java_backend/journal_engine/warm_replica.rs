@@ -42,6 +42,9 @@ pub struct JournalHost {
     acknowledged: Option<u64>,
 }
 
+/// The only Forge AI policy whose decisions replay identically in another process.
+pub const FORGE_AI_POLICY: &str = "deterministic-v1";
+
 impl JournalHost {
     pub fn start(request: &str, epoch: u64) -> Result<Self, String> {
         Self::start_matching(request, epoch, None)
@@ -60,11 +63,15 @@ impl JournalHost {
                     .into(),
             );
         }
-        if value["players"]
-            .as_array()
-            .is_none_or(|players| players.iter().any(|p| p["ai"] == true))
-        {
-            return Err("warm replication awaits deterministic internal Forge bots".into());
+        let Some(players) = value["players"].as_array() else {
+            return Err("warm replication requires a player list".into());
+        };
+        // Forge AI choices are not journal entries: the follower recomputes
+        // them, so they must come from the work-bounded deterministic policy.
+        if players.iter().any(|p| p["ai"] == true) && value["forgeAiPolicy"] != FORGE_AI_POLICY {
+            return Err(format!(
+                "warm replication with Forge AI seats requires forgeAiPolicy {FORGE_AI_POLICY}"
+            ));
         }
         let engine = JournalEngine::spawn()?;
         let actual = engine.call("replayIdentity", "")?;
@@ -484,15 +491,21 @@ mod tests {
     }
 
     fn request() -> String {
+        request_with_ai(&[])
+    }
+
+    fn request_with_ai(ai_seats: &[usize]) -> String {
         let mut cards = scenario_deck("Mountain");
         cards[0].name = "Krenko, Mob Boss".into();
         let players = (0..4)
             .map(|seat| {
-                PlayerConfig::new(
+                let mut player = PlayerConfig::new(
                     format!("Replica seat {seat}"),
                     &cards,
                     vec!["Krenko, Mob Boss".into()],
-                )
+                );
+                player.ai = ai_seats.contains(&seat);
+                player
             })
             .collect();
         let mut request = serde_json::to_value(StartGameRequest::new(
@@ -506,6 +519,9 @@ mod tests {
         request["snapshotRecording"] = json!(false);
         request["decisionJournal"] = json!(true);
         request["decisionJournalCommitBarrier"] = json!(true);
+        if !ai_seats.is_empty() {
+            request["forgeAiPolicy"] = json!(FORGE_AI_POLICY);
+        }
         request.to_string()
     }
 
@@ -628,6 +644,104 @@ mod tests {
         assert!(
             witness.promote(boundary.sequence, 3).is_err(),
             "diverged replica stays invalidated"
+        );
+        promoted.terminate().unwrap();
+        drop(witness);
+        drop(standby);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn forge_ai_seats_require_the_deterministic_policy() {
+        let mut request: Value = serde_json::from_str(&request_with_ai(&[1])).unwrap();
+        request.as_object_mut().unwrap().remove("forgeAiPolicy");
+        let error = JournalHost::start(&request.to_string(), 1).err().unwrap();
+        assert!(error.contains("forgeAiPolicy"), "{error}");
+        request["forgeAiPolicy"] = json!("legacy");
+        assert!(JournalHost::start(&request.to_string(), 1).is_err());
+    }
+
+    /// A matchmade pod with Forge bot fill: two humans, two built-in Forge AI
+    /// seats. The bots' choices are recomputed by each follower, so a
+    /// promoted standby only matches if the policy is deterministic across
+    /// processes.
+    #[test]
+    #[ignore]
+    fn warm_journal_replica_promotes_with_forge_ai_seats() {
+        let dir = std::env::temp_dir().join(format!("manabrew-warm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut source = JournalHost::start(&request_with_ai(&[1, 3]), 1).unwrap();
+        let manifest = next_batch(&mut source);
+        let (mut standby, receipt) =
+            WarmReplica::start(&manifest, &dir.join("standby.jsonl")).unwrap();
+        let (mut witness, _) = WarmReplica::start(&manifest, &dir.join("witness.jsonl")).unwrap();
+        let standby_pid = standby.process_id().unwrap();
+        source.acknowledge(&receipt).unwrap();
+        let mut ai = SimpleAi::default();
+        let mut conceded = false;
+        let mut boundary = source.boundary().unwrap();
+        standby.verify(&boundary).unwrap();
+        witness.verify(&boundary).unwrap();
+        for _ in 0..600 {
+            let turn = source.snapshot(None).unwrap()["turn"].as_u64().unwrap();
+            if turn >= 6 {
+                break;
+            }
+            let input = if !conceded && turn >= 3 {
+                conceded = true;
+                json!({"type":"directive","player":2,"directive":{"type":"concede"}})
+            } else {
+                action(&boundary, &mut ai)
+            };
+            source.submit_action(&input).unwrap();
+            let batch = next_batch(&mut source);
+            let receipt = standby.apply(&batch).unwrap();
+            assert_eq!(witness.apply(&batch).unwrap(), receipt);
+            source.acknowledge(&receipt).unwrap();
+            boundary = source.boundary().unwrap();
+            standby.verify(&boundary).unwrap();
+            witness.verify(&boundary).unwrap();
+        }
+        assert!(conceded);
+        assert!(source.snapshot(None).unwrap()["turn"].as_u64().unwrap() >= 6);
+        let views: Vec<_> = (0..4)
+            .map(|seat| source.snapshot(Some(seat)).unwrap())
+            .collect();
+        for bot in [1, 3] {
+            let id = &views[0]["players"][bot]["id"];
+            let permanents = views[0]["zones"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|z| z["zone"] == "battlefield" && &z["ownerId"] == id)
+                .map_or(0, |z| z["count"].as_u64().unwrap());
+            assert!(permanents >= 1, "Forge AI seat {bot} must have played");
+        }
+        source.terminate().unwrap();
+        let mut promoted = standby.promote(boundary.sequence, 2).unwrap();
+        assert_eq!(promoted.process_id(), standby_pid);
+        for (seat, view) in views.iter().enumerate() {
+            assert_eq!(&promoted.snapshot(Some(seat)).unwrap(), view);
+        }
+        witness.advance_epoch(1, 2).unwrap();
+        boundary = promoted.boundary().unwrap();
+        witness.verify(&boundary).unwrap();
+        let promoted_at = boundary.sequence;
+        for _ in 0..600 {
+            if promoted.snapshot(None).unwrap()["turn"].as_u64().unwrap() >= 9 {
+                break;
+            }
+            promoted.submit_action(&action(&boundary, &mut ai)).unwrap();
+            let batch = next_batch(&mut promoted);
+            let receipt = witness.apply(&batch).unwrap();
+            promoted.acknowledge(&receipt).unwrap();
+            boundary = promoted.boundary().unwrap();
+            witness.verify(&boundary).unwrap();
+        }
+        assert!(promoted.snapshot(None).unwrap()["turn"].as_u64().unwrap() >= 9);
+        assert!(
+            boundary.sequence > promoted_at + 6,
+            "verify continued play, not only promotion"
         );
         promoted.terminate().unwrap();
         drop(witness);

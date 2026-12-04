@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useSharedDeck } from "@/hooks/useSharedDeck";
+import { useServerStore } from "@/stores/useServerStore";
+import { getFormat } from "@/lib/formats";
+import { trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
+import { USER_FACING_ERROR_MESSAGES } from "@/types/server";
+import type { ServerErrorCode } from "@/types/server";
+import type { Deck } from "@/protocol/deck";
+
+interface SharedDeckLobbyProps {
+  code: string;
+  roomId: string | null;
+  canSelect: boolean;
+  onSelect: (deck: Deck, commanderName?: string) => Promise<void>;
+}
+
+export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDeckLobbyProps) {
+  const { deck, error: loadError, retry } = useSharedDeck(code);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const connected = useServerStore((state) => state.connected);
+  const room = useServerStore((state) => state.currentRoom);
+  const username = useServerStore((state) => state.username);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [applied, setApplied] = useState<string>();
+  const attempted = useRef<string | undefined>(undefined);
+  const roomFormat = room ? getFormat(room.format.toLowerCase()) : undefined;
+  const formatMatches =
+    room?.format === "Any" || (deck && (roomFormat?.deckFormat ?? roomFormat?.id) === deck.format);
+  const eligible =
+    connected &&
+    canSelect &&
+    room?.status === "Lobby" &&
+    !room.draft_config &&
+    !room.sealed_config &&
+    (!roomId || room.room_id === roomId) &&
+    formatMatches;
+  const hasSelection = room?.players.find(
+    (player) => player.username === username,
+  )?.selected_deck_name;
+
+  async function selectDeck() {
+    if (!deck || !room || !eligible || busy) return;
+    attempted.current = room.room_id;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await onSelect(deck, deck.commanders?.[0]?.identity.name);
+      setApplied(room.room_id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not select the shared deck.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!deck || !room || !eligible || hasSelection || busy || attempted.current === room.room_id)
+      return;
+    void selectDeck();
+  });
+
+  async function join() {
+    if (!roomId || !connected || room || busy) return;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roomId)) {
+      setError("This link has an invalid table ID. Ask for a new link.");
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      trackClientUiAction("lobby_join");
+      await useServerStore.getState().joinRoom(roomId, password || undefined);
+    } catch (failure) {
+      const code = failure instanceof Error ? failure.message : "";
+      setError(
+        USER_FACING_ERROR_MESSAGES[code as ServerErrorCode] ??
+          "Could not join this table. It may have closed or already started.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function dismiss() {
+    const params = new URLSearchParams(location.search);
+    params.delete("d");
+    params.delete("room");
+    navigate(
+      { pathname: location.pathname, search: params.toString() },
+      { replace: true, state: location.state },
+    );
+  }
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-card px-4 py-3 text-ui-body sm:px-6 lg:px-8">
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="break-words font-semibold">{deck?.name ?? "Shared deck"}</p>
+        {loadError || error ? (
+          <p role="alert" className="text-destructive">
+            {loadError ?? error}
+          </p>
+        ) : (
+          <p role="status" className="text-muted-foreground">
+            {!deck
+              ? "Loading deck…"
+              : busy
+                ? "Preparing your table…"
+                : applied === room?.room_id && applied
+                  ? "Your shared deck is selected."
+                  : !connected
+                    ? "Connecting to multiplayer…"
+                    : roomId && room && room.room_id !== roomId
+                      ? "Leave your current table to join the linked table."
+                      : room && !eligible
+                        ? "This deck cannot be selected at this table. Choose a table with a matching format."
+                        : room
+                          ? "Use this deck at your table."
+                          : roomId
+                            ? "Join the linked table with this deck."
+                            : "Choose or create a table below. This deck will be selected when you join."}
+          </p>
+        )}
+      </div>
+      {loadError && (
+        <Button variant="outline" onClick={retry}>
+          Retry loading
+        </Button>
+      )}
+      {deck && roomId && !room && (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void join();
+          }}
+        >
+          <Input
+            type="password"
+            autoComplete="off"
+            placeholder="Table password (if needed)"
+            aria-label="Table password (if needed)"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <Button variant="primary" type="submit" disabled={!connected || busy}>
+            Join table
+          </Button>
+        </form>
+      )}
+      {deck && eligible && applied !== room?.room_id && (
+        <Button variant="primary" disabled={busy} onClick={() => void selectDeck()}>
+          Use shared deck
+        </Button>
+      )}
+      <Button variant="ghost" disabled={busy} onClick={dismiss}>
+        Dismiss
+      </Button>
+    </div>
+  );
+}

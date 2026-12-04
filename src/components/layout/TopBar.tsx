@@ -16,6 +16,7 @@ function normalizePathname(pathname: string) {
 }
 function getRouteTitle(pathname: string, search: string): string | null {
   pathname = normalizePathname(pathname);
+  if (pathname === "/play/shared") return "Shared Deck";
   if (pathname === ROUTES.PLAY) return null;
   if (pathname === ROUTES.PLAY_OFFLINE_CONSTRUCTED) {
     return `Singleplayer`;

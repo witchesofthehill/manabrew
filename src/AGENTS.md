@@ -76,6 +76,8 @@ Deep subsystem docs split out of this file:
 
 ## Deck editor
 
+Shared play links use the experimental `mbx1.` codec in `lib/deckCode.ts`; the shared MTG format in issue #124 remains unsettled. Keep version changes explicit, preserve all playable zones, and never use share-code bytes as a gameplay deck fingerprint. The web contract and acceptance cases live in `docs/DECK_PLAY_LINKS.md`.
+
 The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. The three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.
 
 Grid and Stacks card faces open their actions on right-click, stationary touch hold, or Shift+F10. Touch dragging requires movement beyond the long-press slop after the short hold; a stationary hold must never activate dnd-kit or consume an inspection tap before the menu opens. List rows retain inline actions and token thumbnails retain long-press preview.

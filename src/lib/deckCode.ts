@@ -1,4 +1,5 @@
 import type { Deck, DeckCard, DeckFormat } from "@/protocol/deck";
+import { readDeckCodeSet, writeDeckCodeSet } from "@/lib/deckCodeSetRegistry";
 import {
   DeckCodeReader,
   DeckCodeWriter,
@@ -59,7 +60,7 @@ function compareCollectors(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function encodeDeckCode(deck: Deck): string {
+export function encodeDeckCode(deck: Deck, options: { literalSets?: boolean } = {}): string {
   if (!deck.format || !FORMATS.includes(deck.format))
     throw new Error("Choose a deck format before sharing.");
   const entries: DeckCodeEntry[] = [];
@@ -84,12 +85,10 @@ export function encodeDeckCode(deck: Deck): string {
     throw new Error(`Share links support between 1 and ${MAX_CARDS} cards.`);
   const sets = [...new Set(entries.map((entry) => entry.setCode))].sort();
   const writer = new DeckCodeWriter();
-  writer.uint(1);
+  writer.uint(2);
   writer.uint(0);
   writer.text(deck.name, 256);
   writer.text(deck.format, 32);
-  writer.uint(sets.length);
-  for (const set of sets) writer.text(set, 12);
   const zones = DECK_CODE_ZONES.filter((zone) => entries.some((entry) => entry.zone === zone));
   writer.uint(zones.length);
   for (const zone of zones) {
@@ -104,7 +103,7 @@ export function encodeDeckCode(deck: Deck): string {
       );
       writer.uint(runs.length);
       for (const set of runs) {
-        writer.uint(sets.indexOf(set));
+        writeDeckCodeSet(writer, set, options.literalSets);
         const run = cards
           .filter((entry) => entry.count === copies && entry.setCode === set)
           .sort((a, b) => compareCollectors(a.collectorNumber, b.collectorNumber));
@@ -128,12 +127,13 @@ export function encodeDeckCode(deck: Deck): string {
 
 export function decodeDeckCode(code: string): DecodedDeckCode {
   const reader = new DeckCodeReader(decodeDeckCodeBytes(code));
-  if (reader.uint() !== 1 || reader.uint() !== 0)
+  const version = reader.uint();
+  if ((version !== 1 && version !== 2) || reader.uint() !== 0)
     throw new Error("This deck code uses an unsupported version or extension.");
   const name = reader.text(256);
   const format = reader.text(32) as DeckFormat;
   if (!FORMATS.includes(format)) throw new Error("This deck uses an unsupported format.");
-  const setCount = reader.uint(MAX_CARDS);
+  const setCount = version === 1 ? reader.uint(MAX_CARDS) : 0;
   const sets = Array.from({ length: setCount }, () => reader.text(12));
   if (sets.some((set) => !/^[a-z0-9]{2,12}$/.test(set)) || new Set(sets).size !== sets.length)
     throw new Error("This deck code has an invalid set dictionary.");
@@ -153,7 +153,7 @@ export function decodeDeckCode(code: string): DecodedDeckCode {
       if (!count) throw new Error("This deck code has a zero card count.");
       const runCount = reader.uint(MAX_CARDS);
       for (let run = 0; run < runCount; run++) {
-        const setCode = sets[reader.uint(MAX_CARDS)];
+        const setCode = version === 1 ? sets[reader.uint(MAX_CARDS)] : readDeckCodeSet(reader);
         if (!setCode) throw new Error("This deck code references an unknown set.");
         const cardCount = reader.uint(MAX_CARDS);
         let previous = 0;

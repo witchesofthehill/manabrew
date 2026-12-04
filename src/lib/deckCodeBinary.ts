@@ -72,14 +72,15 @@ function base64url(bytes: Uint8Array): string {
 }
 
 export function encodeDeckCodeBytes(bytes: number[]): string {
+  if (bytes[0] !== 1 && bytes[0] !== 2) throw new Error("This deck code version is not supported.");
   if (bytes.length + 2 > MAX_DECK_CODE_BYTES)
     throw new Error("This deck is too large to share in a link.");
   const crc = checksum(Uint8Array.from(bytes));
-  return `mbx1.${base64url(Uint8Array.from([...bytes, crc >> 8, crc & 255]))}`;
+  return `mbx${bytes[0]}.${base64url(Uint8Array.from([...bytes, crc >> 8, crc & 255]))}`;
 }
 
 export function decodeDeckCodeBytes(code: string): Uint8Array {
-  if (!code.startsWith("mbx1.")) throw new Error("This deck code version is not supported.");
+  if (!/^mbx[12]\./.test(code)) throw new Error("This deck code version is not supported.");
   const encoded = code.slice(5);
   if (encoded.length > (MAX_DECK_CODE_BYTES * 4) / 3 || !/^[A-Za-z0-9_-]+$/.test(encoded))
     throw new Error("This deck code is invalid or too large.");
@@ -96,5 +97,6 @@ export function decodeDeckCodeBytes(code: string): Uint8Array {
   const body = bytes.subarray(0, -2);
   if (checksum(body) !== bytes[bytes.length - 2] * 256 + bytes[bytes.length - 1])
     throw new Error("This deck code is incomplete or damaged. Ask for a new link.");
+  if (body[0] !== Number(code[3])) throw new Error("This deck code has mismatched versions.");
   return body;
 }

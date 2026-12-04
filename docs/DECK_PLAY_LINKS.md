@@ -3,8 +3,8 @@
 This branch implements a web entry point for a deck supplied by another tool.
 It is a draft for review with ArcaneMetriX, not a published shared MTG standard.
 The encoding decisions in [RFC #124](https://github.com/witchesofthehill/manabrew/issues/124)
-remain open. New links use `mbx2.` with a shared set registry. The decoder also
-accepts the earlier `mbx1.` codes. These experimental formats remain separate
+remain open. New links use `mbx3.` with a shared set registry and compact fields.
+The decoder also accepts the earlier `mbx1.` and `mbx2.` codes. These experimental formats remain separate
 from the RFC's `2.` sketch and a future agreed `mtg` format; neither of those
 prefixes is accepted.
 
@@ -49,29 +49,67 @@ The codec has no runtime app dependencies; its protocol imports are type-only.
 `deckCodeBinary.ts` contains the integer, UTF-8, checksum and base64url operations.
 `deckShareLink(deck, roomId?)` builds the link. App routing and card lookup are
 separate from the encoding. `encodeDeckCode(deck, { literalSets: true })` writes
-a self-contained v2 code without numeric registry references, for recipients
-with an older registry. This preserves printings but usually makes a larger code.
+a self-contained v3 code without numeric set references, including inside collector
+numbers, for recipients with an older registry. This preserves printings but usually
+makes a larger code. The recipient still needs a decoder that supports v3.
 
-Every integer is an unsigned LEB128 varint, with a maximum of five bytes and a
-maximum value of 2^32−1. Strings are a byte-length varint followed by UTF-8 bytes.
+Integers are unsigned LEB128 varints, with a maximum of five bytes and a maximum
+value of 2^32−1, except the zone bitmap, which is exactly one raw byte. Strings
+are a byte-length varint followed by UTF-8 bytes unless specified below.
 Text length limits count bytes, not characters. No compression is applied.
 
-The v2 payload order is:
+The v3 payload order is:
 
-1. Version `2`, then flags `0`. The outer prefix and inner version must agree.
+1. Version `3`, then flags `0`. The outer prefix and inner version must agree.
    Unknown versions or nonzero flags are rejected.
-2. Deck name (up to 256 bytes), then format (up to 32 bytes).
-3. Nonempty zone count. Each zone contains its ID and copy-count group count.
-4. Each group contains its copy count and set-run count. Groups sort by copy count.
-5. Each run contains its set reference, printing count, and collector numbers.
+2. Deck name (up to 256 bytes), then format ID (see the table below).
+3. One zone bitmap byte. Bit `i` means zone ID `i` is present. Present zones follow
+   in ascending ID order, without separate zone IDs or a zone count.
+4. Each zone starts with its copy-count group count. Groups sort by copy count.
+5. Each group starts with `2 * setRunCount + hasExplicitCount`. A low bit of zero
+   means one copy of each printing. A low bit of one is followed by the copy count.
+6. Each run contains its set reference, printing count, and collector numbers.
    A positive set reference is a shared registry ID. Zero is followed by a literal
    set-code string. Runs sort lexically by the resolved set code, regardless of
    registry ID. Numeric collectors sort numerically before literal collectors;
    literal collectors sort by UTF-16 code units.
-6. Two checksum bytes, most significant byte first.
+7. Two checksum bytes, most significant byte first.
 
-There is no per-deck set dictionary in v2. Both registered and literal set codes
+There is no per-deck set dictionary in v3. Both registered and literal set codes
 are lowercase ASCII letters and digits, 2–12 characters long.
+
+### Collector numbers in v3
+
+Canonical unsigned decimal collector numbers from 0 to 2^31−1 use the delta from
+the previous numeric collector in that run, **plus one**. The initial previous
+value is zero. This uses all positive varint values for numbers and reserves zero
+for a literal. For example, numeric collectors `0`, `63`, `64` encode as `1`, `64`, `2`.
+
+After a zero, read a literal tag:
+
+- `0`: read a set reference, then an unsigned number from 0 to 2^31−1. Reconstruct
+  `UPPERCASE_SET-NUMBER`, without leading zeros. The set reference uses the same
+  registry/literal syntax as a run reference.
+- `1`: read an unsigned number from 0 to 2^31−1, then a suffix string. The suffix
+  must be nonempty and start with a character outside `0`–`9`. Concatenate the decimal number
+  without leading zeros and the suffix.
+- `2` through `66`: read exactly `tag - 2` UTF-8 bytes as the full collector number.
+  There is no additional string-length field.
+
+A literal never changes the previous numeric value. The reconstructed collector
+must be nonempty, contain no control characters, and fit in 64 UTF-8 bytes.
+
+The encoder considers tag 0 for uppercase set-prefixed numbers when the prefix is
+registered and `literalSets` is false; otherwise it considers tag 1 for a canonical
+numeric prefix followed by a suffix. It uses that representation only when shorter
+than the full literal, and uses the full literal on ties. Identifiers that do not
+fit these rules use the full-literal fallback, preserving mixed case, leading zeros
+and Unicode exactly. Forcing literal sets disables numeric references inside
+collectors too; it does not change their meaning.
+
+For example, printing `plst` with collector number `KHM-178` remains **that PLST
+printing**. The nested `khm` reference only compresses the collector string; it does
+not change the printing's set to KHM.
 
 ### Shared set registry
 
@@ -91,7 +129,7 @@ Registry rules:
 - Append new codes only. Never reorder, delete, rename, or reuse an existing ID.
   The initial ordering procedure must never be rerun on an established registry.
 - An encoder writes zero plus the literal code for a set absent from its registry.
-  This needs no registry update and works in every v2 decoder.
+  This needs no registry update and works in every v2 or v3 decoder.
 - A decoder must reject an unknown positive ID and ask for an updated registry
   or a literal-set link. It must not guess, skip cards, or substitute printings.
 - Pin the artifact to a reviewed commit when integrating. No runtime registry
@@ -100,20 +138,23 @@ Registry rules:
 
 ### Earlier experimental codes
 
-`mbx1.` remains readable. Its payload has version `1`, flags `0`, name and format,
-then a per-deck set dictionary (count followed by string codes). Each set run
-uses a zero-based index into that dictionary instead of a v2 set reference.
-Everything after the set reference, including collector encoding and checksum,
-is unchanged. New encodes use v2; a v1-only decoder cannot read v2 codes.
+`mbx1.` and `mbx2.` remain readable with their original layouts:
 
-### Collector numbers and zones (both versions)
+- Version `1` or `2`, flags `0`, name and a format **string** (up to 32 bytes).
+- V1 then has a per-deck set dictionary: count followed by string codes. Each set
+  run uses a zero-based index into that dictionary. V2 has no dictionary and uses
+  registry IDs/literal set references as in v3.
+- A zone count, then each zone's ID and copy-count group count. Each group stores
+  its explicit copy count and set-run count, then its runs.
+- Each run has its set reference, printing count and collector numbers. Numeric
+  collector deltas are multiplied by two. Tag `1` introduces a full length-prefixed
+  collector string (up to 64 UTF-8 bytes). Other odd tags are invalid. Literals do
+  not change the previous numeric value.
+- The same checksum and base64url envelope, with the matching version prefix.
 
-Canonical unsigned decimal collector numbers from 0 to 2^31−1 use a delta from
-the previous numeric collector in that run, multiplied by two. The initial
-previous value is zero. Tag `1` introduces a full literal collector-number string
-(up to 64 UTF-8 bytes); a literal does not change the previous numeric value.
-Other odd tags are invalid. This preserves `107★`, `M19-185`, `2a`, leading zeros,
-and other nonnumeric identifiers without assuming a suffix grammar.
+New encodes use v3. A decoder supporting only v1/v2 cannot read v3 codes.
+
+### Zones and formats
 
 | Zone ID | Deck field                     |
 | ------- | ------------------------------ |
@@ -126,14 +167,30 @@ and other nonnumeric identifiers without assuming a suffix grammar.
 | 6       | `schemes`                      |
 | 7       | `planes`                       |
 
-Formats are the current protocol's `DeckFormat` strings: `standard`, `pioneer`,
-`modern`, `legacy`, `vintage`, `pauper`, `premodern`, `commander`,
-`paupercommander`, `brawl`, `oathbreaker`, `draft`, `sealed`. A missing or unknown
-format is rejected. A deck format is not a complete table/game configuration.
+V3 format IDs are fixed, zero-based indices. Append new formats only; never reorder,
+remove or reuse existing IDs. Unknown IDs are rejected. V1/v2 use the corresponding
+strings. A missing or unknown format is rejected. A deck format is not a complete
+table/game configuration.
+
+| Format ID | Format string     |
+| --------- | ----------------- |
+| 0         | `standard`        |
+| 1         | `pioneer`         |
+| 2         | `modern`          |
+| 3         | `legacy`          |
+| 4         | `vintage`         |
+| 5         | `pauper`          |
+| 6         | `premodern`       |
+| 7         | `commander`       |
+| 8         | `paupercommander` |
+| 9         | `brawl`           |
+| 10        | `oathbreaker`     |
+| 11        | `draft`           |
+| 12        | `sealed`          |
 
 The checksum is CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xffff,
 no reflection, no final XOR. It covers the whole payload before the checksum.
-Append it, base64url-encode without padding, and prepend `mbx2.`. The checksum
+Append it, base64url-encode without padding, and prepend `mbx3.`. The checksum
 detects accidental corruption; it does not authenticate the sender.
 
 The decoder bounds the complete binary payload at 12,000 bytes and the expanded
@@ -153,28 +210,38 @@ and an explicit version change.
 ## Measured example
 
 Elven Empire — Ironsmith Edition has 100 cards including its commander and
-printings from 22 sets. The registry changes its code from **479 to 360 characters**
-(355 to 266 binary bytes), a 24.8% character reduction without compression.
-The name, format, exact printings, quantities, zones and checksum are retained.
+printings from 22 sets. Its name, format, exact printings, quantities, zones and
+two-byte checksum are retained.
+
+| Encoding                    | Binary bytes | Code characters |
+| --------------------------- | -----------: | --------------: |
+| V1, per-deck set dictionary |          355 |             479 |
+| V2, shared set IDs          |          266 |             360 |
+| V3, compact fields          |          233 |         **316** |
+| V3, forced literal sets     |          344 |             464 |
+
+V3 saves another **44 characters (12.2%)** over v2, or **163 characters (34.0%)**
+over v1, without compression. Literal-set links repeat codes across runs, so that
+compatibility option can be larger than v1 on other decks.
 
 ```text
-mbx2.AgAiRWx2ZW4gRW1waXJlIOKAlCBJcm9uc21pdGggRWRpdGlvbgljb21tYW5kZXICAAMBFVABrANlAbwCIAPwARYoLQHSAh0DsgMc0AegAQO4ARQKQgKiCywGBqIChAUsqgJiZl0PFAYEQgIEBAQIDAwEEBweMQbUAQ62Am5uDl4BnAMOAcQDDAG-BLIBAQEEMjE5cwEGAQdDMTUtMTEzAQdHUk4tMjQ4AQZLSEMtOTABB0tITS0xNzgBB0xHTi0xNDQBB01NQS0xNTSLAQIEHEAB9gJhAfgCAwqIDAQMEs4d9gEKCPRCigEpBJQEKhooIwGEBA0BCwHIBBABCwHQBAEBAQEDAfIpm4w
+mbx3.AwAiRWx2ZW4gRW1waXJlIOKAlCBJcm9uc21pdGggRWRpdGlvbgcDAypQAdcBZQGfASADeQwVLQGqAR0D2gEP6QOgAQNdCwZCAtIFFwYGkgHDAheWATI0XQ8LBAMiAgMDAwUHBwMJDxAxBmsInAE4OAheAc8BDgHjAQwBoAKyAQEABjIxOXMBBgAJQzE1LTExMwAAFfgBAABdWgAAMbIBAAlMR04tMTQ0AACtAZoBiwECAw9AAbwBYQG9AQMKhQYDBwroDnwGBbshRikEiwIWDhUjAYMCAw0LAaUCAxALAakCAQIDAfoUIaQ
 ```
 
-Forcing literal sets produces 488 characters for this same deck. Unlike v1's
-per-deck dictionary, v2 literal codes repeat when a set appears in multiple runs.
+Across all 68 preset definitions, with `historicBrawl` normalized to `brawl` and
+commanders/signature spells separated as in the app, total encoded lengths are
+26,254 (v1), 17,788 (v2), and **15,555 (v3)** characters. V3 saves 12.6% over v2.
+Every preset round-tripped through v1, v2, v3 and all-literal v3.
+The registry was seeded from these same presets, so these figures describe
+this corpus, not independent evidence of typical partner-deck savings.
 
-Across all 68 preset definitions, with `historicBrawl` normalized to `brawl` as
-in the app, total encoded length falls from 26,250 to 17,784 characters (32.3%).
-Individual savings range from 50 to 319 characters. Every preset round-tripped
-through v1, v2 and all-literal v2. The registry was seeded from these same presets,
-so these figures describe this corpus, not independent evidence of typical
-partner-deck savings.
-
-Additional codec checks cover all eight zones, unknown literal sets, nonnumeric
-and Unicode collector numbers, deterministic ordering, unknown numeric registry
-IDs, mismatched versions, truncation and checksum corruption. These do not replace
-browser/gameplay acceptance.
+Additional codec checks cover all eight zones and all format IDs, unknown literal
+sets, nonnumeric/Unicode collector numbers, leading zeros, deterministic ordering,
+maximum counts and string lengths, unknown numeric registry IDs, invalid literal
+tags and reconstructed collectors, malformed UTF-8, numeric overflow, duplicate
+printings, mismatched versions, truncation and checksum corruption. All-literal
+codes are checked for numeric set references in both runs and collector strings.
+These checks do not replace browser/gameplay acceptance.
 
 ## Referral attribution
 

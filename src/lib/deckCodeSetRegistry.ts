@@ -3,6 +3,10 @@ import type { DeckCodeReader, DeckCodeWriter } from "@/lib/deckCodeBinary";
 
 const ids = new Map(sets.map((set, index) => [set, index + 1]));
 
+export function hasDeckCodeSet(set: string): boolean {
+  return ids.has(set);
+}
+
 export function writeDeckCodeSet(writer: DeckCodeWriter, set: string, literal = false) {
   const id = literal ? 0 : (ids.get(set) ?? 0);
   writer.uint(id);

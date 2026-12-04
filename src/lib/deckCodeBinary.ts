@@ -29,11 +29,15 @@ export class DeckCodeReader {
     this.bytes = bytes;
   }
 
+  byte(): number {
+    if (this.offset >= this.bytes.length) throw new Error("This deck code is incomplete.");
+    return this.bytes[this.offset++];
+  }
+
   uint(max = 0xffffffff): number {
     let value = 0;
     for (let index = 0; index < 5; index++) {
-      if (this.offset >= this.bytes.length) throw new Error("This deck code is incomplete.");
-      const byte = this.bytes[this.offset++];
+      const byte = this.byte();
       value += (byte & 127) * 128 ** index;
       if (value > max) throw new Error("This deck code exceeds the supported limits.");
       if (byte < 128) {
@@ -45,9 +49,12 @@ export class DeckCodeReader {
   }
 
   text(limit: number): string {
-    const size = this.uint(limit);
+    return this.utf8(this.uint(limit));
+  }
+
+  utf8(size: number): string {
     if (size > this.bytes.length - this.offset) throw new Error("This deck code is incomplete.");
-    const value = new TextDecoder("utf-8", { fatal: true }).decode(
+    const value = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
       this.bytes.subarray(this.offset, this.offset + size),
     );
     this.offset += size;
@@ -72,7 +79,7 @@ function base64url(bytes: Uint8Array): string {
 }
 
 export function encodeDeckCodeBytes(bytes: number[]): string {
-  if (bytes[0] !== 1 && bytes[0] !== 2) throw new Error("This deck code version is not supported.");
+  if (![1, 2, 3].includes(bytes[0])) throw new Error("This deck code version is not supported.");
   if (bytes.length + 2 > MAX_DECK_CODE_BYTES)
     throw new Error("This deck is too large to share in a link.");
   const crc = checksum(Uint8Array.from(bytes));
@@ -80,7 +87,7 @@ export function encodeDeckCodeBytes(bytes: number[]): string {
 }
 
 export function decodeDeckCodeBytes(code: string): Uint8Array {
-  if (!/^mbx[12]\./.test(code)) throw new Error("This deck code version is not supported.");
+  if (!/^mbx[123]\./.test(code)) throw new Error("This deck code version is not supported.");
   const encoded = code.slice(5);
   if (encoded.length > (MAX_DECK_CODE_BYTES * 4) / 3 || !/^[A-Za-z0-9_-]+$/.test(encoded))
     throw new Error("This deck code is invalid or too large.");

@@ -5,7 +5,7 @@ import { useSharedDeck } from "@/hooks/useSharedDeck";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { useGameStore } from "@/stores/useGameStore";
 import { ROUTES } from "@/lib/constants";
-import { DECK_CODE_ZONES } from "@/lib/deckCode";
+import { MANABREW_DECK_CODE_ZONES } from "@/lib/deckCodeAdapter";
 import { getFormat } from "@/lib/formats";
 import type { SelectedDeck } from "@/components/lobby/deckSelection.types";
 
@@ -18,6 +18,8 @@ const ZONE_NAMES = {
   contraptions: "Contraptions",
   schemes: "Schemes",
   planes: "Planes",
+  maybeboard: "Maybeboard",
+  tokens: "Tokens",
 };
 
 export default function SharedDeck() {
@@ -100,7 +102,7 @@ export default function SharedDeck() {
             )}
           </div>
           <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
-            {DECK_CODE_ZONES.map((zone) => {
+            {MANABREW_DECK_CODE_ZONES.map((zone) => {
               const cards =
                 zone === "companion"
                   ? deck.companion

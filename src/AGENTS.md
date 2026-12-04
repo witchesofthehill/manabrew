@@ -76,7 +76,7 @@ Deep subsystem docs split out of this file:
 
 ## Deck editor
 
-Shared play links write experimental `mbx3.` codes and still read `mbx1.` / `mbx2.` in `lib/deckCode.ts`; the shared MTG format in issue #124 remains unsettled. `lib/deckCodeSets.json` is the partner set registry: index + 1 is the ID; append only, never reorder or reuse IDs. Format IDs in `lib/deckCode.ts` are also append-only. Keep version changes explicit, preserve all playable zones, and never use share-code bytes as a gameplay deck fingerprint. The web contract and acceptance cases live in `docs/DECK_PLAY_LINKS.md`.
+Shared play links write experimental `mbx4.` codes and still read `mbx1.`–`mbx3.` in `lib/deckCode.ts`; issue #124 remains unsettled. The MIT codec has its own data shape and relative imports for reuse outside Manabrew; `lib/deckCodeAdapter.ts` checks app support before lookup. Unknown format/zone IDs round-trip in the codec and must never be silently discarded or relabeled by the app. Set IDs (`lib/deckCodeSets.json`, index + 1), format IDs and zone IDs are append-only. Keep version changes explicit and never use share-code bytes as a gameplay deck fingerprint. The spec, license scope and vectors are in `docs/DECK_PLAY_LINKS.md`.
 
 The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. The three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.
 

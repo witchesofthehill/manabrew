@@ -1,12 +1,13 @@
-import type { Deck, DeckCard, DeckFormat } from "@/protocol/deck";
-import { hasDeckCodeSet, readDeckCodeSet, writeDeckCodeSet } from "@/lib/deckCodeSetRegistry";
+// SPDX-License-Identifier: MIT
+import { hasDeckCodeSet, readDeckCodeSet, writeDeckCodeSet } from "./deckCodeSetRegistry";
 import {
   DeckCodeReader,
   DeckCodeWriter,
   decodeDeckCodeBytes,
   encodeDeckCodeBytes,
-} from "@/lib/deckCodeBinary";
+} from "./deckCodeBinary";
 
+// Zone and format IDs are array indices; append only.
 export const DECK_CODE_ZONES = [
   "cards",
   "commanders",
@@ -16,11 +17,12 @@ export const DECK_CODE_ZONES = [
   "contraptions",
   "schemes",
   "planes",
+  "maybeboard",
+  "tokens",
 ] as const;
-export type DeckCodeZone = (typeof DECK_CODE_ZONES)[number];
+export type DeckCodeZone = (typeof DECK_CODE_ZONES)[number] | number;
 const MAX_CARDS = 1_000;
-// Format IDs are array indices; append only.
-const FORMATS: readonly DeckFormat[] = [
+export const DECK_CODE_FORMATS = [
   "standard",
   "pioneer",
   "modern",
@@ -34,7 +36,19 @@ const FORMATS: readonly DeckFormat[] = [
   "oathbreaker",
   "draft",
   "sealed",
-];
+  "casual",
+  "standardbrawl",
+  "predh",
+  "tinyleaders",
+  "historic",
+  "timeless",
+  "alchemy",
+  "explorer",
+  "canadianhighlander",
+  "pennydreadful",
+  "oldschool",
+] as const;
+export type DeckCodeFormat = (typeof DECK_CODE_FORMATS)[number] | number;
 export interface DeckCodeEntry {
   zone: DeckCodeZone;
   setCode: string;
@@ -43,7 +57,7 @@ export interface DeckCodeEntry {
 }
 export interface DecodedDeckCode {
   name: string;
-  format: DeckFormat;
+  format: DeckCodeFormat;
   entries: DeckCodeEntry[];
 }
 
@@ -101,37 +115,56 @@ function readLiteralCollector(reader: DeckCodeReader): string {
   return reader.utf8(tag - 2);
 }
 
-export function encodeDeckCode(deck: Deck, options: { literalSets?: boolean } = {}): string {
-  if (!deck.format || !FORMATS.includes(deck.format))
-    throw new Error("Choose a deck format before sharing.");
-  const entries: DeckCodeEntry[] = [];
-  for (const zone of DECK_CODE_ZONES) {
-    const cards: DeckCard[] =
-      zone === "companion" ? (deck.companion ? [deck.companion] : []) : (deck[zone] ?? []);
-    const grouped = new Map<string, DeckCodeEntry>();
-    for (const card of cards) {
-      const setCode = card.identity.setCode.toLowerCase();
-      const collectorNumber = card.identity.cardNumber;
-      if (!/^[a-z0-9]{2,12}$/.test(setCode) || !collectorNumber || /\p{Cc}/u.test(collectorNumber))
-        throw new Error(`Choose an exact printing for ${card.identity.name} before sharing.`);
-      const key = `${setCode}:${collectorNumber}`;
-      const entry = grouped.get(key);
-      if (entry) entry.count++;
-      else grouped.set(key, { zone, setCode, collectorNumber, count: 1 });
-    }
-    entries.push(...grouped.values());
+function zoneId(zone: DeckCodeZone): number {
+  const id = typeof zone === "number" ? zone : DECK_CODE_ZONES.indexOf(zone);
+  if (!Number.isInteger(id) || id < 0 || id > 31)
+    throw new Error("This deck code has an invalid zone ID.");
+  return id;
+}
+
+export function encodeDeckCode(
+  deck: DecodedDeckCode,
+  options: { literalSets?: boolean } = {},
+): string {
+  const formatId =
+    typeof deck.format === "number" ? deck.format : DECK_CODE_FORMATS.indexOf(deck.format);
+  if (!Number.isInteger(formatId) || formatId < 0 || formatId > 0xffffffff)
+    throw new Error("This deck code has an invalid format ID.");
+  const grouped = new Map<string, DeckCodeEntry>();
+  for (const entry of deck.entries) {
+    const id = zoneId(entry.zone);
+    const zone = DECK_CODE_ZONES[id] ?? id;
+    const setCode = entry.setCode.toLowerCase();
+    const collectorNumber = entry.collectorNumber;
+    if (!/^[a-z0-9]{2,12}$/.test(setCode) || !collectorNumber || /\p{Cc}/u.test(collectorNumber))
+      throw new Error("This deck code requires an exact printing for every entry.");
+    if (!Number.isInteger(entry.count) || entry.count < 1 || entry.count > MAX_CARDS)
+      throw new Error("This deck code has an invalid copy count.");
+    const key = `${id}:${setCode}:${collectorNumber}`;
+    const existing = grouped.get(key);
+    if (existing) existing.count += entry.count;
+    else grouped.set(key, { zone, setCode, collectorNumber, count: entry.count });
   }
+  const entries = [...grouped.values()];
   const count = entries.reduce((sum, entry) => sum + entry.count, 0);
   if (!count || count > MAX_CARDS)
     throw new Error(`Share links support between 1 and ${MAX_CARDS} cards.`);
+  if (
+    entries
+      .filter((entry) => entry.zone === "companion")
+      .reduce((sum, entry) => sum + entry.count, 0) > 1
+  )
+    throw new Error("This deck code has more than one companion.");
   const sets = [...new Set(entries.map((entry) => entry.setCode))].sort();
   const writer = new DeckCodeWriter();
-  writer.uint(3);
+  writer.uint(4);
   writer.uint(0);
   writer.text(deck.name, 256);
-  writer.uint(FORMATS.indexOf(deck.format));
-  const zones = DECK_CODE_ZONES.filter((zone) => entries.some((entry) => entry.zone === zone));
-  writer.bytes.push(zones.reduce((mask, zone) => mask | (1 << DECK_CODE_ZONES.indexOf(zone)), 0));
+  writer.uint(formatId);
+  const zones = [...new Set(entries.map((entry) => entry.zone))].sort(
+    (a, b) => zoneId(a) - zoneId(b),
+  );
+  writer.uint(zones.reduce<number>((mask, zone) => mask + 2 ** zoneId(zone), 0));
   for (const zone of zones) {
     const cards = entries.filter((entry) => entry.zone === zone);
     const counts = [...new Set(cards.map((entry) => entry.count))].sort((a, b) => a - b);
@@ -168,12 +201,19 @@ export function encodeDeckCode(deck: Deck, options: { literalSets?: boolean } = 
 export function decodeDeckCode(code: string): DecodedDeckCode {
   const reader = new DeckCodeReader(decodeDeckCodeBytes(code));
   const version = reader.uint();
-  if (![1, 2, 3].includes(version) || reader.uint() !== 0)
+  if (![1, 2, 3, 4].includes(version) || reader.uint() !== 0)
     throw new Error("This deck code uses an unsupported version or extension.");
   const name = reader.text(256);
-  const format =
-    version === 3 ? FORMATS[reader.uint(FORMATS.length - 1)] : (reader.text(32) as DeckFormat);
-  if (!FORMATS.includes(format)) throw new Error("This deck uses an unsupported format.");
+  let format: DeckCodeFormat;
+  if (version >= 3) {
+    const id = reader.uint(version === 3 ? 12 : 0xffffffff);
+    format = DECK_CODE_FORMATS[id] ?? id;
+  } else {
+    const name = reader.text(32);
+    const id = DECK_CODE_FORMATS.slice(0, 13).findIndex((format) => format === name);
+    if (id < 0) throw new Error("This deck uses an unsupported format.");
+    format = DECK_CODE_FORMATS[id];
+  }
   const setCount = version === 1 ? reader.uint(MAX_CARDS) : 0;
   const sets = Array.from({ length: setCount }, () => reader.text(12));
   if (sets.some((set) => !/^[a-z0-9]{2,12}$/.test(set)) || new Set(sets).size !== sets.length)
@@ -182,36 +222,39 @@ export function decodeDeckCode(code: string): DecodedDeckCode {
   const seen = new Set<string>();
   const seenZones = new Set<number>();
   let total = 0;
-  const zoneMask = version === 3 ? reader.byte() : 0;
-  const zoneIds = DECK_CODE_ZONES.map((_, index) => index).filter(
-    (index) => zoneMask & (1 << index),
+  const zoneMask = version === 4 ? reader.uint() : version === 3 ? reader.byte() : 0;
+  const zoneIds = Array.from({ length: 32 }, (_, id) => id).filter(
+    (id) => Math.floor(zoneMask / 2 ** id) % 2,
   );
-  const zoneCount = version === 3 ? zoneIds.length : reader.uint(DECK_CODE_ZONES.length);
+  const zoneCount = version >= 3 ? zoneIds.length : reader.uint(8);
   for (let z = 0; z < zoneCount; z++) {
-    const zoneId = version === 3 ? zoneIds[z] : reader.uint(DECK_CODE_ZONES.length - 1);
+    const zoneId = version >= 3 ? zoneIds[z] : reader.uint(7);
     if (seenZones.has(zoneId)) throw new Error("This deck code repeats a zone.");
     seenZones.add(zoneId);
-    const zone = DECK_CODE_ZONES[zoneId];
+    const zone = DECK_CODE_ZONES[zoneId] ?? zoneId;
     const groupCount = reader.uint(MAX_CARDS);
+    if (version === 4 && !groupCount) throw new Error("This deck code has an empty zone.");
     for (let group = 0; group < groupCount; group++) {
-      const runHeader = version === 3 ? reader.uint(MAX_CARDS * 2 + 1) : 0;
-      const count = version === 3 && runHeader % 2 === 0 ? 1 : reader.uint(MAX_CARDS);
+      const runHeader = version >= 3 ? reader.uint(MAX_CARDS * 2 + 1) : 0;
+      const count = version >= 3 && runHeader % 2 === 0 ? 1 : reader.uint(MAX_CARDS);
       if (!count) throw new Error("This deck code has a zero card count.");
-      const runCount = version === 3 ? Math.floor(runHeader / 2) : reader.uint(MAX_CARDS);
+      const runCount = version >= 3 ? Math.floor(runHeader / 2) : reader.uint(MAX_CARDS);
+      if (version === 4 && !runCount) throw new Error("This deck code has an empty group.");
       for (let run = 0; run < runCount; run++) {
         const setCode = version === 1 ? sets[reader.uint(MAX_CARDS)] : readDeckCodeSet(reader);
         if (!setCode) throw new Error("This deck code references an unknown set.");
         const cardCount = reader.uint(MAX_CARDS);
+        if (version === 4 && !cardCount) throw new Error("This deck code has an empty set run.");
         let previous = 0;
         for (let card = 0; card < cardCount; card++) {
           const value = reader.uint();
           let collectorNumber: string;
-          if (value === (version === 3 ? 0 : 1))
-            collectorNumber = version === 3 ? readLiteralCollector(reader) : reader.text(64);
+          if (value === (version >= 3 ? 0 : 1))
+            collectorNumber = version >= 3 ? readLiteralCollector(reader) : reader.text(64);
           else {
-            if (version !== 3 && value % 2)
+            if (version < 3 && value % 2)
               throw new Error("This deck code has an invalid collector number.");
-            previous += version === 3 ? value - 1 : value / 2;
+            previous += version >= 3 ? value - 1 : value / 2;
             if (previous > 0x7fffffff)
               throw new Error("This deck code has an invalid collector number.");
             collectorNumber = String(previous);

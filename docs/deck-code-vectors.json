@@ -1,0 +1,375 @@
+{
+  "license": "MIT",
+  "description": "Canonical v4 encoder outputs and legacy decoder inputs; invalid codes must be rejected.",
+  "valid": [
+    {
+      "name": "one-card",
+      "version": 4,
+      "deck": {
+        "name": "One card",
+        "format": "standard",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAAIT25lIGNhcmQAAQECAgEC_Bw"
+    },
+    {
+      "name": "numeric-deltas",
+      "version": 4,
+      "deck": {
+        "name": "Deltas",
+        "format": "modern",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "0",
+            "count": 1
+          },
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "63",
+            "count": 1
+          },
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "64",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAAGRGVsdGFzAgEBAgIDAUACK08"
+    },
+    {
+      "name": "all-known-zones",
+      "version": 4,
+      "deck": {
+        "name": "All zones",
+        "format": "commander",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          },
+          {
+            "zone": "commanders",
+            "setCode": "mh2",
+            "collectorNumber": "2",
+            "count": 1
+          },
+          {
+            "zone": "sideboard",
+            "setCode": "mh2",
+            "collectorNumber": "3",
+            "count": 1
+          },
+          {
+            "zone": "companion",
+            "setCode": "mh2",
+            "collectorNumber": "4",
+            "count": 1
+          },
+          {
+            "zone": "attractions",
+            "setCode": "mh2",
+            "collectorNumber": "5",
+            "count": 1
+          },
+          {
+            "zone": "contraptions",
+            "setCode": "mh2",
+            "collectorNumber": "6",
+            "count": 1
+          },
+          {
+            "zone": "schemes",
+            "setCode": "mh2",
+            "collectorNumber": "7",
+            "count": 1
+          },
+          {
+            "zone": "planes",
+            "setCode": "mh2",
+            "collectorNumber": "8",
+            "count": 1
+          },
+          {
+            "zone": "maybeboard",
+            "setCode": "mh2",
+            "collectorNumber": "9",
+            "count": 1
+          },
+          {
+            "zone": "tokens",
+            "setCode": "mh2",
+            "collectorNumber": "10",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAAJQWxsIHpvbmVzB_8HAQICAQIBAgIBAwECAgEEAQICAQUBAgIBBgECAgEHAQICAQgBAgIBCQECAgEKAQICAQs59g"
+    },
+    {
+      "name": "literal-and-structured-collectors",
+      "version": 4,
+      "deck": {
+        "name": "Printing identity",
+        "format": "commander",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "plst",
+            "collectorNumber": "007",
+            "count": 1
+          },
+          {
+            "zone": "cards",
+            "setCode": "plst",
+            "collectorNumber": "107★",
+            "count": 1
+          },
+          {
+            "zone": "cards",
+            "setCode": "plst",
+            "collectorNumber": "270s",
+            "count": 1
+          },
+          {
+            "zone": "cards",
+            "setCode": "plst",
+            "collectorNumber": "KHM-178",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAARUHJpbnRpbmcgaWRlbnRpdHkHAQECAQQABTAwNwABawPimIUABjI3MHMAADGyAVB3"
+    },
+    {
+      "name": "all-literal-sets",
+      "version": 4,
+      "deck": {
+        "name": "No set registry",
+        "format": "standardbrawl",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "plst",
+            "collectorNumber": "KHM-178",
+            "count": 1
+          },
+          {
+            "zone": "maybeboard",
+            "setCode": "future99",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "options": {
+        "literalSets": true
+      },
+      "code": "mbx4.BAAPTm8gc2V0IHJlZ2lzdHJ5DoECAQIABHBsc3QBAAlLSE0tMTc4AQIACGZ1dHVyZTk5AQIR1Q"
+    },
+    {
+      "name": "casual-with-tokens",
+      "version": 4,
+      "deck": {
+        "name": "Kitchen table",
+        "format": "casual",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          },
+          {
+            "zone": "maybeboard",
+            "setCode": "mh2",
+            "collectorNumber": "2",
+            "count": 1
+          },
+          {
+            "zone": "tokens",
+            "setCode": "future99",
+            "collectorNumber": "3",
+            "count": 2
+          }
+        ]
+      },
+      "code": "mbx4.BAANS2l0Y2hlbiB0YWJsZQ2BBgECAgECAQICAQMBAwIACGZ1dHVyZTk5AQR4fQ"
+    },
+    {
+      "name": "future-format-and-highest-zone",
+      "version": 4,
+      "deck": {
+        "name": "Future",
+        "format": 65000,
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          },
+          {
+            "zone": 31,
+            "setCode": "mh2",
+            "collectorNumber": "2",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAAGRnV0dXJl6PsDgYCAgAgBAgIBAgECAgEDYwk"
+    },
+    {
+      "name": "legacy-v1-planes",
+      "version": 1,
+      "deck": {
+        "name": "Legacy planes",
+        "format": "commander",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          },
+          {
+            "zone": "planes",
+            "setCode": "opc2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx1.AQANTGVnYWN5IHBsYW5lcwljb21tYW5kZXICA21oMgRvcGMyAgABAQEAAQIHAQEBAQECaYc"
+    },
+    {
+      "name": "legacy-v2-planes",
+      "version": 2,
+      "deck": {
+        "name": "Legacy planes",
+        "format": "commander",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          },
+          {
+            "zone": "planes",
+            "setCode": "opc2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx2.AgANTGVnYWN5IHBsYW5lcwljb21tYW5kZXICAAEBAQIBAgcBAQEABG9wYzIBAkLS"
+    },
+    {
+      "name": "legacy-v3-planes",
+      "version": 3,
+      "deck": {
+        "name": "Legacy planes",
+        "format": "commander",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          },
+          {
+            "zone": "planes",
+            "setCode": "opc2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx3.AwANTGVnYWN5IHBsYW5lcweBAQICAQIBAgAEb3BjMgECHGM"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "nonminimal-zone-mask",
+      "code": "mbx4.BAABeACBAAECAgEBfZ0"
+    },
+    {
+      "name": "zone-mask-overflow",
+      "code": "mbx4.BAABeACAgICAEAECAgEBEjk"
+    },
+    {
+      "name": "empty-zone",
+      "code": "mbx4.BAABeAABAAICAQElBQ"
+    },
+    {
+      "name": "empty-group",
+      "code": "mbx4.BAABeAABAQACAQFiPA"
+    },
+    {
+      "name": "empty-run",
+      "code": "mbx4.BAABeAABAQICAAG8ZQ"
+    },
+    {
+      "name": "zero-copies",
+      "code": "mbx4.BAABeAABAQMAAgEBOi8"
+    },
+    {
+      "name": "unknown-set",
+      "code": "mbx4.BAABeAABAQKQAgEBVuE"
+    },
+    {
+      "name": "bad-utf8",
+      "code": "mbx4.BAABeAABAQICAQAD_21E"
+    },
+    {
+      "name": "empty-literal",
+      "code": "mbx4.BAABeAABAQICAQACJxQ"
+    },
+    {
+      "name": "invalid-literal-tag",
+      "code": "mbx4.BAABeAABAQICAQBDf_E"
+    },
+    {
+      "name": "numeric-suffix",
+      "code": "mbx4.BAABeAABAQICAQABAQEyRS0"
+    },
+    {
+      "name": "duplicate-printing",
+      "code": "mbx4.BAABeAABAQICAgEBfRY"
+    },
+    {
+      "name": "collector-overflow",
+      "code": "mbx4.BAABeAABAQICAoCAgIAIAty4"
+    },
+    {
+      "name": "checksum-corruption",
+      "code": "mbx4.BAAITm5lIGNhcmQAAQECAgEC_Bw"
+    },
+    {
+      "name": "truncated",
+      "code": "mbx4.BAAIT25lIGNhcmQAAQECAgEC_"
+    },
+    {
+      "name": "prefix-version-mismatch",
+      "code": "mbx3.BAAIT25lIGNhcmQAAQECAgEC_Bw"
+    },
+    {
+      "name": "trailing-byte",
+      "code": "mbx4.BAAIT25lIGNhcmQAAQECAgECADKT"
+    }
+  ]
+}

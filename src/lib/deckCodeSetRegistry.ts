@@ -1,5 +1,6 @@
-import sets from "@/lib/deckCodeSets.json";
-import type { DeckCodeReader, DeckCodeWriter } from "@/lib/deckCodeBinary";
+// SPDX-License-Identifier: MIT
+import sets from "./deckCodeSets.json";
+import type { DeckCodeReader, DeckCodeWriter } from "./deckCodeBinary";
 
 const ids = new Map(sets.map((set, index) => [set, index + 1]));
 
@@ -18,7 +19,7 @@ export function readDeckCodeSet(reader: DeckCodeReader): string {
   const set = id === 0 ? reader.text(12) : sets[id - 1];
   if (set === undefined)
     throw new Error(
-      "This deck uses a newer set registry. Update Manabrew or ask for a link with literal set codes.",
+      "This deck uses a newer set registry. Update the registry or ask for a link with literal set codes.",
     );
   if (!/^[a-z0-9]{2,12}$/.test(set)) throw new Error("This deck code has an invalid set code.");
   return set;

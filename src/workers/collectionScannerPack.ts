@@ -223,32 +223,28 @@ async function decodeRecords(blob: Blob, expectedRows: number): Promise<ScannerR
   return records;
 }
 
-function objectUrl(blob: Blob, type: string): string {
-  return URL.createObjectURL(new Blob([blob], { type }));
-}
-
-async function ocrPaths(assets: Record<string, Blob>, baseUrl: URL): Promise<ScannerOcrAssets> {
-  const wasm = objectUrl(assets.ocrWasm, "application/wasm");
-  const language = objectUrl(assets.ocrLanguage, "application/octet-stream");
+async function ocrPaths(
+  assets: Record<string, Blob>,
+  baseUrl: URL,
+  objectUrl: (parts: BlobPart[], type: string) => string,
+): Promise<ScannerOcrAssets> {
+  const wasm = objectUrl([assets.ocrWasm], "application/wasm");
+  const language = objectUrl([assets.ocrLanguage], "application/octet-stream");
   const languageUrl = new URL("ocr/lang/eng.traineddata", baseUrl).href;
   const coreSource = await assets.ocrCore.text();
-  const core = URL.createObjectURL(
-    new Blob(
-      [
-        coreSource,
-        `\n;{const createCore=globalThis.TesseractCore;globalThis.TesseractCore=options=>createCore({...options,locateFile:()=>${JSON.stringify(wasm)}});}`,
-      ],
-      { type: "text/javascript" },
-    ),
+  const core = objectUrl(
+    [
+      coreSource,
+      `\n;{const createCore=globalThis.TesseractCore;globalThis.TesseractCore=options=>createCore({...options,locateFile:()=>${JSON.stringify(wasm)}});}`,
+    ],
+    "text/javascript",
   );
-  const worker = URL.createObjectURL(
-    new Blob(
-      [
-        `const scannerFetch=globalThis.fetch.bind(globalThis);globalThis.fetch=(input,options)=>scannerFetch((typeof input==='string'?input:input instanceof URL?input.href:input.url)===${JSON.stringify(languageUrl)}?${JSON.stringify(language)}:input,options);\n`,
-        assets.ocrWorker,
-      ],
-      { type: "text/javascript" },
-    ),
+  const worker = objectUrl(
+    [
+      `const scannerFetch=globalThis.fetch.bind(globalThis);globalThis.fetch=(input,options)=>scannerFetch((typeof input==='string'?input:input instanceof URL?input.href:input.url)===${JSON.stringify(languageUrl)}?${JSON.stringify(language)}:input,options);\n`,
+      assets.ocrWorker,
+    ],
+    "text/javascript",
   );
   return {
     workerPath: worker,
@@ -257,22 +253,125 @@ async function ocrPaths(assets: Record<string, Blob>, baseUrl: URL): Promise<Sca
   };
 }
 
-async function readScannerPack(
+async function verifyAssets(
+  manifest: Manifest,
+  baseUrl: URL,
+  onProgress: (loaded: number, total: number) => void,
+  cached?: Record<string, Blob>,
+) {
+  const total = Object.values(manifest.assets).reduce((sum, asset) => sum + asset.size, 0);
+  if (total > 300 * 1024 * 1024) throw new Error("Scanner pack exceeds its maximum size");
+  let loaded = 0;
+  const report = (bytes: number) => onProgress((loaded += bytes), total);
+  report(0);
+  const assets = cached ?? {};
+  for (const [name, asset] of Object.entries(manifest.assets)) {
+    const blob = cached
+      ? cached[name]
+      : await fetchAsset(new URL(asset.path, baseUrl), asset.size, report);
+    if (
+      !(blob instanceof Blob) ||
+      blob.size !== asset.size ||
+      (await hash(await blob.arrayBuffer())) !== asset.sha256
+    )
+      throw new Error("Scanner asset checksum mismatch");
+    if (cached) report(asset.size);
+    else assets[name] = blob;
+  }
+  return assets;
+}
+
+async function activateSnapshot(
+  database: IDBDatabase,
+  manifestUrl: string,
+  key: string,
+  snapshot: Snapshot,
+) {
+  const transaction = database.transaction(["snapshots", "active"], "readwrite");
+  const done = transactionDone(transaction);
+  transaction.objectStore("snapshots").put(snapshot, key);
+  transaction.objectStore("active").put(key, manifestUrl);
+  const activeKeys = transaction.objectStore("active").getAll();
+  activeKeys.onsuccess = () => {
+    const keep = new Set(activeKeys.result as string[]);
+    const cursor = transaction.objectStore("snapshots").openCursor();
+    cursor.onsuccess = () => {
+      const entry = cursor.result;
+      if (!entry) return;
+      if (!keep.has(String(entry.key))) entry.delete();
+      entry.continue();
+    };
+  };
+  await done;
+}
+
+interface PreparedPack {
+  detector: ArrayBuffer;
+  embedder: ArrayBuffer;
+  embeddings: Uint16Array;
+  records: ScannerRecord[];
+  ortApi: string;
+  wasmPaths: { mjs: string; wasm: string };
+  ocr: ScannerOcrAssets;
+}
+
+export async function loadScannerPack<T>(
   manifestUrl: string,
   onProgress: (loaded: number, total: number) => void,
+  initialize: (pack: PreparedPack) => Promise<T>,
 ) {
   const url = new URL(manifestUrl, self.location.href);
   if (url.origin !== self.location.origin || !["https:", "http:"].includes(url.protocol))
     throw new Error("Scanner assets must use the app origin");
+
+  async function start(text: string, cached?: Record<string, Blob>) {
+    const manifest = parseManifest(text);
+    const baseUrl = new URL(manifest.basePath, url);
+    const assets = await verifyAssets(manifest, baseUrl, onProgress, cached);
+    const urls: string[] = [];
+    const objectUrl = (parts: BlobPart[], type: string) => {
+      const value = URL.createObjectURL(new Blob(parts, { type }));
+      urls.push(value);
+      return value;
+    };
+    try {
+      const embeddings = await decodeEmbeddings(assets.embeddings, manifest.rows * 128 * 2);
+      const records = await decodeRecords(assets.records, manifest.rows);
+      const ocr = await ocrPaths(assets, baseUrl, objectUrl);
+      const runtime = await initialize({
+        detector: await assets.detector.arrayBuffer(),
+        embedder: await assets.embedder.arrayBuffer(),
+        embeddings,
+        records,
+        ortApi: objectUrl([assets.ortApi], "text/javascript"),
+        wasmPaths: {
+          mjs: objectUrl([assets.ortMjs], "text/javascript"),
+          wasm: objectUrl([assets.ortWasm], "application/wasm"),
+        },
+        ocr,
+      });
+      return { runtime, ocr, assets };
+    } catch (error) {
+      for (const value of urls) URL.revokeObjectURL(value);
+      throw error;
+    }
+  }
+
   const database = await openCache().catch(() => undefined);
   try {
     const active = database
       ? ((await requestResult(
           database.transaction("active").objectStore("active").get(url.href),
-        )) as string | undefined)
+        ).catch(() => undefined)) as string | undefined)
       : undefined;
-    let text: string;
-    let snapshot: Snapshot | undefined;
+    async function readActive(): Promise<Snapshot | undefined> {
+      if (!database || !active) return;
+      return requestResult(
+        database.transaction("snapshots").objectStore("snapshots").get(active),
+      ).catch(() => undefined);
+    }
+
+    let cached: Snapshot | undefined;
     try {
       const response = await fetch(url, {
         credentials: "same-origin",
@@ -280,103 +379,27 @@ async function readScannerPack(
         redirect: "error",
       });
       if (!response.ok) throw new Error("Scanner pack is not staged");
-      text = await response.text();
+      const text = await response.text();
+      const key = `${url.href}#${await hash(new TextEncoder().encode(text).buffer)}`;
+      if (key === active) cached = await readActive();
+      const { runtime, ocr, assets } = await start(text, cached?.assets);
+      // An asset checksum does not prove that the scanner can use the pack.
+      const savedForOffline =
+        !!cached ||
+        (!!database &&
+          (await activateSnapshot(database, url.href, key, { manifest: text, assets }).then(
+            () => true,
+            () => false,
+          )));
+      return { runtime, ocr, savedForOffline };
     } catch (error) {
-      if (!database || !active) throw error;
-      snapshot = (await requestResult(
-        database.transaction("snapshots").objectStore("snapshots").get(active),
-      )) as Snapshot | undefined;
-      if (!snapshot) throw error;
-      text = snapshot.manifest;
+      if (cached) throw error;
+      const fallback = await readActive();
+      if (!fallback) throw error;
+      const { runtime, ocr } = await start(fallback.manifest, fallback.assets);
+      return { runtime, ocr, savedForOffline: true };
     }
-    const manifest = parseManifest(text);
-    const baseUrl = new URL(manifest.basePath, url);
-    const snapshotKey = `${url.href}#${await hash(new TextEncoder().encode(text).buffer)}`;
-    if (database && !snapshot)
-      snapshot = (await requestResult(
-        database.transaction("snapshots").objectStore("snapshots").get(snapshotKey),
-      )) as Snapshot | undefined;
-    const total = Object.values(manifest.assets).reduce((sum, asset) => sum + asset.size, 0);
-    if (total > 300 * 1024 * 1024) throw new Error("Scanner pack exceeds its maximum size");
-    let loaded = 0;
-    onProgress(0, total);
-    const assets: Record<string, Blob> = {};
-    const cached = snapshot !== undefined;
-    for (const [name, asset] of Object.entries(manifest.assets)) {
-      const blob = snapshot
-        ? snapshot.assets[name]
-        : await fetchAsset(new URL(asset.path, baseUrl), asset.size, (bytes) => {
-            loaded += bytes;
-            onProgress(loaded, total);
-          });
-      if (
-        !(blob instanceof Blob) ||
-        blob.size !== asset.size ||
-        (await hash(await blob.arrayBuffer())) !== asset.sha256
-      )
-        throw new Error("Scanner asset checksum mismatch");
-      assets[name] = blob;
-      if (cached) {
-        loaded += asset.size;
-        onProgress(loaded, total);
-      }
-    }
-    let savedForOffline = cached && active === snapshotKey;
-    if (database && (!cached || active !== snapshotKey)) {
-      const transaction = database.transaction(["snapshots", "active"], "readwrite");
-      const done = transactionDone(transaction);
-      transaction
-        .objectStore("snapshots")
-        .put({ manifest: text, assets } satisfies Snapshot, snapshotKey);
-      transaction.objectStore("active").put(snapshotKey, url.href);
-      savedForOffline = await done.then(
-        () => true,
-        () => false,
-      );
-      if (savedForOffline) {
-        const prune = database.transaction(["snapshots", "active"], "readwrite");
-        const pruned = transactionDone(prune);
-        const activeKeys = prune.objectStore("active").getAll();
-        activeKeys.onsuccess = () => {
-          const keep = new Set(activeKeys.result as string[]);
-          const cursor = prune.objectStore("snapshots").openCursor();
-          cursor.onsuccess = () => {
-            const entry = cursor.result;
-            if (!entry) return;
-            if (!keep.has(String(entry.key))) entry.delete();
-            entry.continue();
-          };
-        };
-        await pruned.catch(() => undefined);
-      }
-    }
-    return { assets, manifest, baseUrl, savedForOffline };
   } finally {
     database?.close();
   }
-}
-
-export async function loadScannerPack(
-  manifestUrl: string,
-  onProgress: (loaded: number, total: number) => void,
-) {
-  const { assets, manifest, baseUrl, savedForOffline } = await readScannerPack(
-    manifestUrl,
-    onProgress,
-  );
-  const embeddings = await decodeEmbeddings(assets.embeddings, manifest.rows * 128 * 2);
-  const records = await decodeRecords(assets.records, manifest.rows);
-  return {
-    detector: await assets.detector.arrayBuffer(),
-    embedder: await assets.embedder.arrayBuffer(),
-    embeddings,
-    records,
-    ortApi: objectUrl(assets.ortApi, "text/javascript"),
-    wasmPaths: {
-      mjs: objectUrl(assets.ortMjs, "text/javascript"),
-      wasm: objectUrl(assets.ortWasm, "application/wasm"),
-    },
-    ocr: await ocrPaths(assets, baseUrl),
-    savedForOffline,
-  };
 }

@@ -206,27 +206,38 @@ async function processRequest(request: ScannerRequest): Promise<void> {
     const progress = (loaded: number, total: number) => {
       realm.postMessage({ type: "progress", loaded, total });
     };
-    const pack = await loadScannerPack(request.manifestUrl, progress);
-    // Load the verified pack module so builds without the pack do not distribute ONNX Runtime.
-    const ort: typeof Ort = await import(/* @vite-ignore */ pack.ortApi);
-    ort.env.wasm.wasmPaths = pack.wasmPaths;
-    ort.env.wasm.numThreads = 1;
-    ort.env.wasm.proxy = false;
-    let detector: Ort.InferenceSession | undefined;
-    let embedder: Ort.InferenceSession | undefined;
-    try {
-      detector = await ort.InferenceSession.create(pack.detector, { executionProviders: ["wasm"] });
-      embedder = await ort.InferenceSession.create(pack.embedder, { executionProviders: ["wasm"] });
-      runtime = new ScannerRuntime(
-        ort.Tensor,
-        detector,
-        embedder,
-        new ScannerRanking(pack.embeddings, pack.records),
-      );
-      realm.postMessage({ type: "ready", ocr: pack.ocr, savedForOffline: pack.savedForOffline });
-    } finally {
-      if (!runtime) await Promise.all([detector?.release(), embedder?.release()]);
-    }
+    const {
+      runtime: nextRuntime,
+      ocr,
+      savedForOffline,
+    } = await loadScannerPack(request.manifestUrl, progress, async (pack) => {
+      // Load the verified pack module so builds without the pack do not distribute ONNX Runtime.
+      const ort: typeof Ort = await import(/* @vite-ignore */ pack.ortApi);
+      ort.env.wasm.wasmPaths = pack.wasmPaths;
+      ort.env.wasm.numThreads = 1;
+      ort.env.wasm.proxy = false;
+      let detector: Ort.InferenceSession | undefined;
+      let embedder: Ort.InferenceSession | undefined;
+      try {
+        detector = await ort.InferenceSession.create(pack.detector, {
+          executionProviders: ["wasm"],
+        });
+        embedder = await ort.InferenceSession.create(pack.embedder, {
+          executionProviders: ["wasm"],
+        });
+        return new ScannerRuntime(
+          ort.Tensor,
+          detector,
+          embedder,
+          new ScannerRanking(pack.embeddings, pack.records),
+        );
+      } catch (error) {
+        await Promise.allSettled([detector?.release(), embedder?.release()]);
+        throw error;
+      }
+    });
+    runtime = nextRuntime;
+    realm.postMessage({ type: "ready", ocr, savedForOffline });
   } else {
     await runtime!.frame(request);
   }

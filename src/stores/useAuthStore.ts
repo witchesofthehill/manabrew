@@ -27,11 +27,16 @@ function dropAccessToken() {
 async function mintAccessToken(refreshToken: string): Promise<string | null> {
   try {
     const minted = await requestAccessToken(refreshToken);
+    if (useAuthStore.getState().refreshToken !== refreshToken) return null;
     holdAccessToken(minted.access_token, minted.expires_in);
     return minted.access_token;
   } catch (err) {
-    if (err instanceof AuthRequestError && err.status === 400) {
-      await useAuthStore.getState().signOut();
+    if (
+      err instanceof AuthRequestError &&
+      err.status === 400 &&
+      useAuthStore.getState().refreshToken === refreshToken
+    ) {
+      useAuthStore.getState().expireSession();
     }
     return null;
   }
@@ -44,9 +49,12 @@ export async function getAccessToken(): Promise<string | null> {
   if (accessToken && Date.now() < accessTokenExpiresAt - ACCESS_TOKEN_EXPIRY_MARGIN_MS) {
     return accessToken;
   }
-  pendingAccessToken ??= mintAccessToken(refreshToken).finally(() => {
-    pendingAccessToken = null;
-  });
+  if (!pendingAccessToken) {
+    const pending = mintAccessToken(refreshToken).finally(() => {
+      if (pendingAccessToken === pending) pendingAccessToken = null;
+    });
+    pendingAccessToken = pending;
+  }
   return pendingAccessToken;
 }
 
@@ -55,10 +63,12 @@ interface AuthState {
   account: AuthAccount | null;
   identities: AuthIdentity[];
   status: AuthStatus;
+  expiredAccountId: string | null;
   signIn: (session: AuthSessionResponse) => void;
   setAccount: (account: AuthAccount) => void;
   hydrate: () => Promise<void>;
   refresh: () => Promise<void>;
+  expireSession: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -70,6 +80,7 @@ export const useAuthStore = create<AuthState>()(
         account: null,
         identities: [],
         status: "unknown",
+        expiredAccountId: null,
         signIn: (session) => {
           refreshRequestId += 1;
           dropAccessToken();
@@ -79,6 +90,7 @@ export const useAuthStore = create<AuthState>()(
             account: session.account,
             identities: [],
             status: "signedIn",
+            expiredAccountId: null,
           });
           void get().refresh();
         },
@@ -111,16 +123,32 @@ export const useAuthStore = create<AuthState>()(
               err instanceof AuthRequestError &&
               err.status === 401
             ) {
-              dropAccessToken();
-              set({ refreshToken: null, account: null, identities: [], status: "signedOut" });
+              get().expireSession();
             }
           }
+        },
+        expireSession: () => {
+          refreshRequestId += 1;
+          dropAccessToken();
+          set({
+            expiredAccountId: get().account?.id ?? null,
+            refreshToken: null,
+            account: null,
+            identities: [],
+            status: "signedOut",
+          });
         },
         signOut: async () => {
           const refreshToken = get().refreshToken;
           refreshRequestId += 1;
           dropAccessToken();
-          set({ refreshToken: null, account: null, identities: [], status: "signedOut" });
+          set({
+            refreshToken: null,
+            account: null,
+            identities: [],
+            status: "signedOut",
+            expiredAccountId: null,
+          });
           if (refreshToken) {
             await signOutSession(refreshToken).catch(() => {});
           }

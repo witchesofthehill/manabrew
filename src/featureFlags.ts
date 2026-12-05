@@ -24,6 +24,9 @@ export const featureFlags = {
   cardFoil: true,
 } as const;
 
+export const COLLECTION_SCANNER_PACK_AVAILABLE =
+  import.meta.env.VITE_COLLECTION_SCANNER_PACK === "approved";
+
 export type FeatureFlag = keyof typeof featureFlags;
 
 export function isFeatureEnabled(flag: FeatureFlag): boolean {

@@ -1,5 +1,5 @@
 import path from "path";
-import { readFileSync } from "fs";
+import { cpSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -105,6 +105,50 @@ function cardGlintAssets(): Plugin {
   };
 }
 
+function publicAssets(): Plugin {
+  let publicDir: string;
+  let packApproved = false;
+  return {
+    name: "public-assets",
+    apply: "build",
+    configResolved(config) {
+      publicDir = config.publicDir;
+      packApproved = config.env.VITE_COLLECTION_SCANNER_PACK === "approved";
+    },
+    buildStart() {
+      if (!packApproved) return;
+      execFileSync(
+        process.execPath,
+        [path.resolve(__dirname, "scripts/stage-collection-scanner.mjs")],
+        {
+          stdio: "inherit",
+          env: { ...process.env, VITE_COLLECTION_SCANNER_PACK: "approved" },
+        },
+      );
+    },
+    writeBundle({ dir }) {
+      if (!dir || !publicDir) return;
+      if (!packApproved)
+        rmSync(path.join(dir, "collection-scanner"), { recursive: true, force: true });
+      const packDir = path.join(publicDir, "collection-scanner");
+      const activePack = new Set<string>();
+      if (packApproved) {
+        const { version } = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8"));
+        activePack.add(path.join(packDir, "manifest.json"));
+        activePack.add(path.join(packDir, version));
+      }
+      cpSync(publicDir, dir, {
+        recursive: true,
+        dereference: true,
+        force: false,
+        filter: (source) =>
+          (source !== packDir || packApproved) &&
+          (path.dirname(source) !== packDir || activePack.has(source)),
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -120,6 +164,7 @@ export default defineConfig({
     crossOriginIsolation(),
     cardGlintAssets(),
     privateSourceMaps(),
+    publicAssets(),
   ],
   resolve: {
     alias: {
@@ -206,6 +251,7 @@ export default defineConfig({
   },
   assetsInclude: ["**/*.wasm"],
   build: {
+    copyPublicDir: false,
     target: "esnext",
     sourcemap: "hidden",
     rollupOptions: {

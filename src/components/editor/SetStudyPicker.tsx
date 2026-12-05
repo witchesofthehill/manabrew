@@ -11,14 +11,17 @@ import {
 } from "@/components/ui/dialog";
 import { SetPicker } from "@/components/limited/SetPicker";
 import { DRAFTABLE_SET_TYPES } from "@/components/limited/setFilters";
+import { cn } from "@/lib/utils";
 import { useScryfallStore } from "@/stores/useScryfallStore";
 
 export function SetStudyPicker({
   value,
   onChange,
+  className,
 }: {
   value: string;
   onChange: (code: string) => void;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const sets = useScryfallStore((state) => state.sets);
@@ -31,7 +34,7 @@ export function SetStudyPicker({
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          className="touch:min-w-11 touch:min-h-11 w-full justify-between sm:w-72"
+          className={cn("touch:min-w-11 touch:min-h-11 w-full justify-between sm:w-72", className)}
         >
           <span className="truncate">
             {selected?.name ?? (value ? value.toUpperCase() : "Choose a set…")}

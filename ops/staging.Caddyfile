@@ -45,6 +45,11 @@
         file_server
     }
 
+    handle /collection-scanner/* {
+        header Cache-Control "private, no-cache"
+        file_server
+    }
+
     # Runtime relay config (rewritten from RELAY_* env on start) — never cache it.
     @config path /config.js
     handle @config {

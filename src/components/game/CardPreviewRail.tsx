@@ -28,6 +28,7 @@ const DEFAULT_WIDTH = Math.max(DEFAULT_MIN_WIDTH + 80, 360);
 
 export interface CardPreviewRailProps {
   preview: CardPreviewController;
+  stacked?: boolean;
   collapsed?: boolean;
   defaultCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
@@ -46,6 +47,7 @@ export interface CardPreviewRailProps {
 
 export function CardPreviewRail({
   preview,
+  stacked = false,
   collapsed,
   defaultCollapsed = false,
   onCollapsedChange,
@@ -83,7 +85,7 @@ export function CardPreviewRail({
     cursor: string;
     userSelect: string;
   } | null>(null);
-  const isCollapsed = collapsed ?? internalCollapsed;
+  const isCollapsed = !stacked && (collapsed ?? internalCollapsed);
 
   useEffect(
     () => () => {
@@ -153,8 +155,12 @@ export function CardPreviewRail({
     <aside
       ref={expandedRef}
       inert={expandedInert}
-      className={cn("relative flex h-full shrink-0 border-l bg-muted/20", className)}
-      style={{ width: railWidth }}
+      className={cn(
+        "relative flex shrink-0 bg-muted/20",
+        stacked ? "w-full border-b" : "h-full border-l",
+        className,
+      )}
+      style={stacked ? undefined : { width: railWidth }}
       aria-label={title}
     >
       <div
@@ -163,7 +169,7 @@ export function CardPreviewRail({
         aria-label={`Resize ${title.toLowerCase()}`}
         className={cn(
           "group/handle absolute left-0 top-0 z-20 h-full w-1.5 cursor-col-resize transition-colors hover:bg-selection/30 active:bg-selection/40",
-          content && "hidden",
+          (stacked || content) && "hidden",
         )}
         onPointerDown={(event) => {
           event.preventDefault();
@@ -203,7 +209,10 @@ export function CardPreviewRail({
           </span>
           <button
             type="button"
-            className="flex min-h-8 min-w-8 touch:min-h-11 touch:min-w-11 items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-muted"
+            className={cn(
+              "flex min-h-8 min-w-8 touch:min-h-11 touch:min-w-11 items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-muted/50",
+              stacked && "hidden",
+            )}
             onClick={() => setCollapsed(true)}
             title={`Hide ${title.toLowerCase()}`}
             aria-label={`Hide ${title.toLowerCase()}`}
@@ -218,15 +227,18 @@ export function CardPreviewRail({
             <div
               ref={setSlotRef}
               className="relative flex shrink-0 items-start justify-center overflow-hidden [&:has([data-card-preview])_[data-preview-skeleton]]:opacity-0"
-              style={{ height: cardHeight + 8 }}
+              style={{ height: stacked ? `min(${cardHeight + 8}px, 40dvh)` : cardHeight + 8 }}
             >
               <div
                 data-preview-skeleton
                 className="pointer-events-none absolute inset-0 flex flex-col items-center justify-start gap-2 pt-2 opacity-100 transition-opacity"
               >
                 <div
-                  className="flex items-center justify-center rounded-xl border-2 border-dashed border-border/60 bg-background/30"
-                  style={{ width: cardWidth, height: cardHeight }}
+                  className={cn(
+                    "flex items-center justify-center rounded-xl border-2 border-dashed border-border/60 bg-background/30",
+                    stacked && "aspect-[5/7] min-h-0 max-w-full",
+                  )}
+                  style={{ width: stacked ? undefined : cardWidth, height: cardHeight }}
                 >
                   <ImageIcon className="h-10 w-10 text-muted-foreground/40" />
                 </div>

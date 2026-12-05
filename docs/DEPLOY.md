@@ -381,9 +381,9 @@ Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` ov
 
 ## Collection scanner assets
 
-Every Vite build stages the checksum-pinned recognition pack and includes its active version in `dist/collection-scanner/`. This covers `yarn vite:build`, `yarn build:web`, direct `yarn vite build`, and the desktop, iOS, and Android Tauri build hooks. A clean build needs network access to the pinned upstream assets. Later builds verify and reuse the staged pack when its recipe and lockfile match. Docker stages it in a cached layer and serves the copy already in `dist`, without a separate runtime copy.
+Follow the [recognition pack build instructions](#collection-scanner-recognition-pack) to stage and package an approved pack. For private development, see the [scanner setup](COLLECTORVISION_SCAN_PLAN.md#local-development).
 
-Development startup does not download the pack. Run `yarn stage:collection-scanner` before using camera or photo recognition locally. No scanner feature flag or container environment toggle is required. The pack includes upstream license notices. Keep catalog `.bin` responses as stored bytes, without `Content-Encoding: gzip`, so the scanner can verify checksums before decompression.
+Serve catalog `.bin` files as stored bytes without `Content-Encoding: gzip` so the scanner can verify checksums before decompression.
 
 Packaged Windows uses the embedded `http://tauri.localhost` origin. macOS, Linux, iOS, and Android normally use `http://localhost:9527` for the frontend, worker, and scanner pack. Android release network policy allows cleartext only for exact `localhost`; debug builds keep their development-server policy. Apple camera usage descriptions and Android's camera permission are already declared. The macOS bundle also declares camera access for hardened signing. A fallback to a non-HTTP custom scheme does not support scanner recognition. Check camera permission prompts and photo recognition on each target device before release.
 

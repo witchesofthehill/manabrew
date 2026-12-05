@@ -19,6 +19,7 @@ import {
   localSets,
 } from "@/lib/localCardRecords";
 import { bestCachedName, cachedNameMatches } from "@/lib/localCardSearch";
+import { hasUnsupportedTreatment, isRealisticOnlySet } from "@/lib/cardLayout";
 import { scryfallAssetUrl, scryfallAssetsMirrored } from "@/lib/scryfallAssets";
 import {
   enqueueCardLookup,
@@ -344,7 +345,30 @@ export async function fetchCardCollection(
       }
     });
   }
+  const scanOnly = unique.flatMap((c) => {
+    const card = c.setCode ? undefined : result.get(scryfallCardKey(c.name));
+    return card?.oracle_id && !rendersNatively(card)
+      ? [{ key: scryfallCardKey(c.name), card }]
+      : [];
+  });
+  if (scanOnly.length > 0) {
+    const prints = await fetchPrintsByOracleIds(
+      scanOnly.map(({ card }) => card.oracle_id),
+      undefined,
+      signal,
+    ).catch(() => new Map<string, ScryfallCard[]>());
+    for (const { key, card } of scanOnly) {
+      const renderable = prints
+        .get(card.oracle_id)
+        ?.find((p) => p.lang === card.lang && !p.digital && !p.oversized && rendersNatively(p));
+      if (renderable) result.set(key, renderable);
+    }
+  }
   return result;
+}
+
+function rendersNatively(card: ScryfallCard): boolean {
+  return !isRealisticOnlySet(card.set) && !hasUnsupportedTreatment(card);
 }
 export function getScryfallManaCost(card: ScryfallCard): string | undefined {
   const sc = card as unknown as {

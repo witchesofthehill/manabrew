@@ -17,7 +17,7 @@ import {
   type CardRenderDecision,
 } from "@/lib/cardRenderDecision";
 import { resolveCardPrinting } from "@/lib/cardPrinting";
-import { isTwoFaceLayout } from "@/lib/cardLayout";
+import { hasUnsupportedTreatment, isTwoFaceLayout } from "@/lib/cardLayout";
 import { prototypeRules } from "@/lib/cardPrototype";
 
 export interface CardGlintFace {
@@ -149,15 +149,7 @@ export function cardGlintBaseline(
     });
   };
   if (SUPPORTED_LAYOUTS[layout] !== true) original("unknown-layout");
-  const unsupportedTreatment =
-    snapshot.full_art ||
-    snapshot.textless ||
-    snapshot.border_color === "borderless" ||
-    snapshot.frame_effects?.some((effect) =>
-      ["showcase", "extendedart", "inverted", "etched", "shatteredglass", "textless"].includes(
-        effect,
-      ),
-    );
+  const unsupportedTreatment = hasUnsupportedTreatment(snapshot);
   const scanBacked = layout === "art_series" || layout === "front_card";
   const selectedPreset =
     prepared.cosmetics?.printing?.faces?.[prepared.faceIndex]?.preset ??

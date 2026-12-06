@@ -359,19 +359,32 @@ export async function loadScannerPack<T>(
 
   const database = await openCache().catch(() => undefined);
   try {
-    const active = database
-      ? ((await requestResult(
-          database.transaction("active").objectStore("active").get(url.href),
-        ).catch(() => undefined)) as string | undefined)
-      : undefined;
-    async function readActive(): Promise<Snapshot | undefined> {
-      if (!database || !active) return;
-      return requestResult(
-        database.transaction("snapshots").objectStore("snapshots").get(active),
-      ).catch(() => undefined);
+    async function readActive(expectedKey?: string) {
+      if (!database) return;
+      return new Promise<{ key: string; snapshot: Snapshot } | undefined>((resolve) => {
+        const transaction = database.transaction(["active", "snapshots"]);
+        const active = transaction.objectStore("active").get(url.href) as IDBRequest<
+          string | undefined
+        >;
+        transaction.onabort = () => resolve(undefined);
+        active.onsuccess = () => {
+          const key = active.result;
+          if (!key || (expectedKey !== undefined && key !== expectedKey)) {
+            resolve(undefined);
+            return;
+          }
+          const request = transaction.objectStore("snapshots").get(key) as IDBRequest<
+            Snapshot | undefined
+          >;
+          request.onsuccess = () => {
+            const snapshot = request.result;
+            resolve(snapshot ? { key, snapshot } : undefined);
+          };
+        };
+      }).catch(() => undefined);
     }
 
-    let cached: Snapshot | undefined;
+    let triedCachedKey: string | undefined;
     try {
       const response = await fetch(url, {
         credentials: "same-origin",
@@ -381,8 +394,9 @@ export async function loadScannerPack<T>(
       if (!response.ok) throw new Error("Scanner pack is not staged");
       const text = await response.text();
       const key = `${url.href}#${await hash(new TextEncoder().encode(text).buffer)}`;
-      if (key === active) cached = await readActive();
-      const { runtime, ocr, assets } = await start(text, cached?.assets);
+      const cached = await readActive(key);
+      triedCachedKey = cached?.key;
+      const { runtime, ocr, assets } = await start(text, cached?.snapshot.assets);
       // An asset checksum does not prove that the scanner can use the pack.
       const savedForOffline =
         !!cached ||
@@ -393,10 +407,10 @@ export async function loadScannerPack<T>(
           )));
       return { runtime, ocr, savedForOffline };
     } catch (error) {
-      if (cached) throw error;
       const fallback = await readActive();
-      if (!fallback) throw error;
-      const { runtime, ocr } = await start(fallback.manifest, fallback.assets);
+      if (!fallback || fallback.key === triedCachedKey) throw error;
+      const { manifest, assets } = fallback.snapshot;
+      const { runtime, ocr } = await start(manifest, assets);
       return { runtime, ocr, savedForOffline: true };
     }
   } finally {

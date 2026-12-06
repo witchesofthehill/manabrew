@@ -11,6 +11,7 @@ export interface KeybindingDef {
   label: string;
   category: string;
   defaultCombo: KeyCombo;
+  defaultCode?: string;
   allowInEditable?: boolean;
 }
 
@@ -52,7 +53,7 @@ export const KEYBINDINGS = defineKeybindings([
   },
   {
     id: "go-back",
-    label: `Go back`,
+    label: `Go back in My Decks`,
     category: "Navigation",
     defaultCombo: { key: "arrowleft", alt: true },
   },
@@ -65,13 +66,13 @@ export const KEYBINDINGS = defineKeybindings([
   {
     id: "deck-editor-toggle-search",
     label: `Toggle Browse cards`,
-    category: "Deck editor",
+    category: "Card search",
     defaultCombo: { key: "s", alt: true },
   },
   {
     id: "deck-editor-toggle-preview",
     label: `Toggle preview panel`,
-    category: "Deck editor",
+    category: "Card search",
     defaultCombo: { key: "p", alt: true },
   },
   {
@@ -110,12 +111,14 @@ export const KEYBINDINGS = defineKeybindings([
     label: `Collapse all deck sections`,
     category: "Deck editor",
     defaultCombo: { key: "-", alt: true, shift: true },
+    defaultCode: "Minus",
   },
   {
     id: "deck-editor-expand-sections",
     label: `Expand all deck sections`,
     category: "Deck editor",
     defaultCombo: { key: "=", alt: true, shift: true },
+    defaultCode: "Equal",
   },
   {
     id: "deck-editor-next-section",

@@ -81,6 +81,26 @@ header {
 - The web path is not offline-capable today
 - Scryfall metadata/images are fetched by the browser directly from Scryfall or the asset bucket. Never put a proxy in front of image data; see `src/AGENTS.md`.
 
+## Collection scanner recognition pack
+
+Web and native builds bundle the Scryfall-derived recognition pack by default. On supported devices, open **My Collection → Scan cards** and select **Start camera** or **Use photo**. Use **Add cards** for ordinary collection search.
+
+No catalog redistribution clearance is recorded. Before distributing a recognition-enabled build, record approval for its intended audience, the pinned catalog and model revisions, the applicable terms, and the required notices and source offer. The code license alone does not grant rights to Scryfall-derived data or images. Internal access is not a substitute for that review.
+
+If you do not have clearance for your audience, exclude the pack and hide **Scan cards** at build time:
+
+```sh
+VITE_COLLECTION_SCANNER_PACK=disabled yarn vite:build
+VITE_COLLECTION_SCANNER_PACK=disabled yarn build
+docker build -f Dockerfile.web --build-arg VITE_COLLECTION_SCANNER_PACK=disabled .
+```
+
+The pack includes ONNX Runtime 1.22.0's MIT license and third-party notices from the official pinned source. Preserve the entire active pack's `notices/` directory. Its presence does not clear catalog or model redistribution.
+
+### Local collection scanner setup
+
+Vite stages the recognition pack before starting the dev server. Run `yarn web` and open the app over HTTPS or on localhost. Set `VITE_COLLECTION_SCANNER_PACK=disabled` before starting Vite if you do not need the scanner.
+
 ## Prerequisites
 
 - Docker + Docker Compose (with BuildKit support)
@@ -353,11 +373,19 @@ yarn ios:build --no-sign
 # → src-tauri/gen/apple/build/arm64/Manabrew.ipa
 ```
 
-Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime — only `cardset.rkyv` ships. On Android that archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
+Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime. Their native game-data resource is `cardset.rkyv`; the frontend includes the scanner pack by default. On Android the cardset archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
 
 ### Android APK
 
 `publish.yml`'s `android-apk` job builds an arm64 APK (`node scripts/mobile-dev.mjs android build --apk --target aarch64`) on `ubuntu-latest` and the `release` job attaches it to the GitHub Release alongside the desktop installers. The release APK is **unsigned** — installing it requires signing with a keystore (wire an `ANDROID_KEYSTORE` secret + a signing step to ship an installable build).
+
+## Collection scanner assets
+
+Follow the [recognition pack build instructions](#collection-scanner-recognition-pack) to stage and package an approved pack.
+
+Serve catalog `.bin` files as stored bytes without `Content-Encoding: gzip` so the scanner can verify checksums before decompression.
+
+Packaged Windows uses the embedded `http://tauri.localhost` origin. macOS, Linux, iOS, and Android normally use `http://localhost:9527` for the frontend, worker, and scanner pack. Android release network policy allows cleartext only for exact `localhost`; debug builds keep their development-server policy. Apple camera usage descriptions and Android's camera permission are already declared. The macOS bundle also declares camera access for hardened signing. A fallback to a non-HTTP custom scheme does not support scanner recognition. Check camera permission prompts and photo recognition on each target device before release.
 
 ## Frontend error reporting
 

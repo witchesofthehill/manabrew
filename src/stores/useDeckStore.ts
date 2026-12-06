@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { persist, devtools, createJSONStorage } from "zustand/middleware";
+import type { StateCreator } from "zustand";
+import type { PersistOptions } from "zustand/middleware";
 import { toast } from "sonner";
 import type { CardCosmetics, DeckCard, DeckCardIdentity, DeckFormat } from "@/protocol/deck";
 import type { PlaymatSettings } from "@/protocol/game";
@@ -357,6 +359,15 @@ function dropInlinePlaymat<T extends object>(deck: T): T {
   };
   return rest as T;
 }
+const DECK_STORAGE_VERSION = 8;
+
+function persistedDeckState({ editorSessionId: _editorSessionId, ...state }: DeckState) {
+  return {
+    ...state,
+    savedDecks: state.savedDecks.filter((saved) => !saved.accountDeckId),
+  };
+}
+
 // False until hydration succeeds, so a failed migration can't persist over the
 // stored decks — writes are dropped and the on-disk data survives untouched.
 let deckPersistReady = false;
@@ -490,9 +501,22 @@ const initialDeck: EditorDeck = {
   schemes: [],
   planes: [],
 };
+let publishSavedDecks: (savedDecks: SavedDeck[]) => void;
+
+function persistDeckStore(
+  initializer: StateCreator<DeckState, [["zustand/persist", unknown]]>,
+  options: PersistOptions<DeckState, unknown>,
+): StateCreator<DeckState, [], [["zustand/persist", unknown]]> {
+  const persisted = persist(initializer, options);
+  return (set, get, api) => {
+    publishSavedDecks = (savedDecks) => set({ savedDecks });
+    return persisted(set, get, api);
+  };
+}
+
 export const useDeckStore = create<DeckState>()(
   devtools(
-    persist(
+    persistDeckStore(
       (set, get) => ({
         currentDeck: initialDeck,
         currentDeckId: null,
@@ -730,9 +754,24 @@ export const useDeckStore = create<DeckState>()(
         },
         addSavedDeck: (deck) => {
           const id = crypto.randomUUID();
-          set((s) => ({
-            savedDecks: [...s.savedDecks, { id, deck: normalizeDeck(deck), savedAt: Date.now() }],
-          }));
+          if (!deckPersistReady) throw new Error("Couldn't save the deck on this device.");
+          const state = get();
+          const savedDecks = [
+            ...state.savedDecks,
+            { id, deck: normalizeDeck(deck), savedAt: Date.now() },
+          ];
+          try {
+            localStorage.setItem(
+              STORAGE_KEYS.DECK,
+              JSON.stringify({
+                state: persistedDeckState({ ...state, savedDecks }),
+                version: DECK_STORAGE_VERSION,
+              }),
+            );
+          } catch (cause) {
+            throw new Error("Couldn't save the deck on this device.", { cause });
+          }
+          publishSavedDecks(savedDecks);
           return id;
         },
         mergeIntoCurrentDeck: (sections) =>
@@ -1362,13 +1401,10 @@ export const useDeckStore = create<DeckState>()(
       {
         name: STORAGE_KEYS.DECK,
         storage: deckStorage,
-        partialize: ({ editorSessionId: _editorSessionId, ...state }) => ({
-          ...state,
-          savedDecks: state.savedDecks.filter((saved) => !saved.accountDeckId),
-        }),
+        partialize: persistedDeckState,
         // Bump on any persisted-deck shape change so `migrate` runs over existing
         // users' decks — a shape change without a bump never migrates.
-        version: 8,
+        version: DECK_STORAGE_VERSION,
         migrate: (persistedState: unknown) => {
           if (!persistedState || typeof persistedState !== "object")
             return persistedState as DeckState;

@@ -24,6 +24,8 @@
 	<array>
 		<string>_manabrew._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Manabrew uses the camera to scan Magic cards for your collection. Photos stay on your device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Manabrew looks for a relay or a table hosted on your network, so you can play with nobody typing an address.</string>
 	<key>UIApplicationSceneManifest</key>

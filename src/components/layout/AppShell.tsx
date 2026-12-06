@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { isFeatureEnabled } from "@/featureFlags";
+import { isCollectionRecognitionAvailable, isFeatureEnabled } from "@/featureFlags";
 import { useServerStore } from "@/stores/useServerStore";
 import { useChatStore } from "@/stores/useChatStore";
 import { useRoomInvites } from "@/hooks/useRoomInvites";
@@ -12,6 +12,7 @@ import { useGameSessionResume } from "@/hooks/useGameSessionResume";
 import { useLimitedSessionRecovery } from "@/hooks/useLimitedSessionRecovery";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
+import { ScryfallSearchHelpContext } from "@/components/editor/scryfallSearchHelpContext";
 import { RoomInviteOverlay } from "@/components/lobby/RoomInviteOverlay";
 import { IronsmithUnsupportedDeckModal } from "@/components/IronsmithUnsupportedDeckModal";
 import { GuestNameConflictModal } from "@/components/GuestNameConflictModal";
@@ -21,6 +22,7 @@ import { TermsNotice } from "@/components/TermsNotice";
 import { StatusBanner } from "./StatusBanner";
 import { TopBar } from "./TopBar";
 import { TopBarOverrideContext, type TopBarOverride } from "./TopBarOverride";
+import { getTopBarNav, isNavDestinationActive } from "./navDestinations";
 import { useStatusBanner } from "@/hooks/useStatusBanner";
 import { useDesktopUpdater } from "@/hooks/useDesktopUpdater";
 import { useEngineHostCloseGuard } from "@/hooks/useEngineHostCloseGuard";
@@ -32,20 +34,12 @@ import { flushPublishedDeckPlayReports } from "@/lib/deckPlayEvidence";
 import { flushEngineStatsReports } from "@/lib/engineStatsReport";
 import { flushOfflinePlayRecords } from "@/lib/offlinePlayRecord";
 
-// Drives previous/next page shortcuts.
-const NAV_ROUTES = [
-  ROUTES.PLAY,
-  ROUTES.LOBBY,
-  ROUTES.SEARCH,
-  ROUTES.DECK_EDITOR,
-  ROUTES.MY_COLLECTION,
-  ROUTES.COMPANION,
-];
-
 export function AppShell() {
   const accountsEnabled = isFeatureEnabled("accounts");
+  const signedIn = useAuthStore((state) => state.status === "signedIn");
   const deckHubEnabled = isFeatureEnabled("deckHub");
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [helpDialog, setHelpDialog] = useState<"shortcuts" | "scryfall" | null>(null);
+  const openScryfallHelp = useCallback(() => setHelpDialog("scryfall"), []);
   const [topBarOverride, setTopBarOverride] = useState<TopBarOverride | null>(null);
   const setupListeners = useServerStore((s) => s.setupListeners);
   const location = useLocation();
@@ -65,6 +59,10 @@ export function AppShell() {
     pathname.startsWith(ROUTES.GAUNTLET);
   const isImmersiveRoute = isGameRoute || isCompanionRoute || isLimitedTableRoute;
   const isPlayHome = pathname === ROUTES.PLAY;
+  const scannerOpen =
+    pathname === ROUTES.MY_COLLECTION &&
+    new URLSearchParams(location.search).get("tab") === "scan" &&
+    isCollectionRecognitionAvailable();
   const usesSubtleBackdrop =
     pathname.startsWith(ROUTES.SEARCH) ||
     pathname.startsWith(ROUTES.DECK_EDITOR) ||
@@ -123,11 +121,16 @@ export function AppShell() {
   useSoundPreferencesRuntime();
 
   function goToAdjacentPage(delta: number) {
-    if (hideNavChrome || activeTopBarOverride?.navigationDisabled) return;
-    const current = NAV_ROUTES.findIndex((r) => location.pathname.startsWith(r));
-    const base = current === -1 ? 0 : current;
-    const next = (base + delta + NAV_ROUTES.length) % NAV_ROUTES.length;
-    navigate(NAV_ROUTES[next]);
+    if (hideNavChrome || activeTopBarOverride?.navigationDisabled) return false;
+    const destinations = getTopBarNav(signedIn);
+    const current = destinations.findIndex(({ to }) => isNavDestinationActive(to, pathname));
+    const next =
+      current === -1
+        ? delta > 0
+          ? 0
+          : destinations.length - 1
+        : (current + delta + destinations.length) % destinations.length;
+    navigate(destinations[next].to);
   }
 
   useKeybindings({
@@ -139,14 +142,22 @@ export function AppShell() {
       if (hideNavChrome || activeTopBarOverride?.navigationDisabled) return false;
       navigate(ROUTES.SETTINGS);
     },
-    "show-shortcuts": () => setShortcutsOpen((v) => !v),
+    "show-shortcuts": () => {
+      if (scannerOpen) return false;
+      setHelpDialog((current) => (current ? null : "shortcuts"));
+    },
   });
 
   return (
     <TopBarOverrideContext.Provider value={setTopBarOverride}>
       <div className="h-[100dvh] overflow-hidden flex flex-col">
         <StatusBanner />
-        <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        {helpDialog && !scannerOpen && (
+          <KeyboardShortcutsDialog
+            scryfall={helpDialog === "scryfall"}
+            onClose={() => setHelpDialog(null)}
+          />
+        )}
         <IronsmithUnsupportedDeckModal />
         {accountsEnabled && <GuestNameConflictModal />}
         <RoomInviteOverlay />
@@ -166,7 +177,9 @@ export function AppShell() {
             />
           )}
           {/* Play cancels in-flight launches on unmount, so keep the outlet stable here. */}
-          <Outlet />
+          <ScryfallSearchHelpContext.Provider value={openScryfallHelp}>
+            <Outlet />
+          </ScryfallSearchHelpContext.Provider>
         </main>
         {!isImmersiveRoute && <TermsNotice />}
       </div>

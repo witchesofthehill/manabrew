@@ -44,6 +44,8 @@ export function useKeybindings(
   useEffect(() => {
     function dispatch(e: KeyboardEvent, previewsOnly?: boolean): boolean {
       if (e.defaultPrevented || e.isComposing || hasActiveVirtualTextInput()) return false;
+      if (e.target instanceof HTMLElement && e.target.closest("[data-keybinding-capture]"))
+        return false;
       if (preservesNativeInteraction(e)) return false;
       const editableTarget = isEditableTarget(e.target);
       const pressed = comboFromEvent(e);
@@ -61,11 +63,15 @@ export function useKeybindings(
           continue;
         if (editableTarget && !def.allowInEditable) continue;
         const combo = resolveCombo(def.id, overrides);
-        if (combo && combosMatch(pressed, combo)) {
-          if (def.id === "preview-dismiss" && e.repeat) return true;
-          if (handler() === false) continue;
-          return true;
-        }
+        if (!combo) continue;
+        const actual =
+          !overrides[def.id] && def.defaultCode === e.code
+            ? { ...pressed, key: combo.key }
+            : pressed;
+        if (!combosMatch(actual, combo)) continue;
+        if (e.repeat && (def.id === "preview-dismiss" || def.id === "show-shortcuts")) return true;
+        if (handler() === false) continue;
+        return true;
       }
       return false;
     }

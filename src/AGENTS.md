@@ -74,6 +74,10 @@ Deep subsystem docs split out of this file:
 - `normalizeGameView` and `applyPrompt` merge inbound cards over `GAME_CARD_DEFAULTS` because Rust omits empty collections (`grantedKeywords`, `attachmentIds`, `mergedCardIds`).
 - Transitions and sounds derive from `gameView` diffs (`lib/gameViewTransitions.ts`) via `useFlashQueue` and `applySnapshot`, routed through `lib/soundRuntime.ts` (`playSound`). Only card-play flashes and battlefield landings trigger from animations; all other gameplay sounds fire in `applySnapshot`. Disable Pixi Sound pause-on-blur so notifications work unfocused.
 
+## Collection scanner
+
+For the recognition pack, local camera requirements, and distribution opt-out, see [collection scanner deployment](../docs/DEPLOY.md#collection-scanner-recognition-pack).
+
 ## Deck editor
 
 The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. The three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.

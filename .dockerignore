@@ -18,6 +18,8 @@ forge-harness/native/gen-config-wasm/
 # Node / Tauri dev artifacts
 node_modules/
 dist/
+public/collection-scanner/
+public/config.js
 
 # IDE & OS
 .DS_Store

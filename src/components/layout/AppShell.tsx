@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { isFeatureEnabled } from "@/featureFlags";
+import { isCollectionRecognitionAvailable, isFeatureEnabled } from "@/featureFlags";
 import { useServerStore } from "@/stores/useServerStore";
 import { useChatStore } from "@/stores/useChatStore";
 import { useRoomInvites } from "@/hooks/useRoomInvites";
@@ -60,7 +60,9 @@ export function AppShell() {
   const isImmersiveRoute = isGameRoute || isCompanionRoute || isLimitedTableRoute;
   const isPlayHome = pathname === ROUTES.PLAY;
   const scannerOpen =
-    pathname === ROUTES.MY_COLLECTION && new URLSearchParams(location.search).get("tab") === "scan";
+    pathname === ROUTES.MY_COLLECTION &&
+    new URLSearchParams(location.search).get("tab") === "scan" &&
+    isCollectionRecognitionAvailable();
   const usesSubtleBackdrop =
     pathname.startsWith(ROUTES.SEARCH) ||
     pathname.startsWith(ROUTES.DECK_EDITOR) ||

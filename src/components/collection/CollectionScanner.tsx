@@ -40,12 +40,10 @@ const PRINTING_CHECK_TIMEOUT_MS = 15_000;
 export default function CollectionScanner({
   accountId,
   onClose,
-  recognitionAvailable,
   onReviewSync,
 }: {
   accountId: string;
   onClose: () => void;
-  recognitionAvailable: boolean;
   onReviewSync: () => void;
 }) {
   const navigate = useNavigate();
@@ -72,8 +70,7 @@ export default function CollectionScanner({
   const showSignIn = useSignInDialog((state) => state.show);
   const signingIn = useSignInDialog((state) => state.open);
   const draftKey = `manabrew-collection-scan:${accountId}`;
-  const manual = !recognitionAvailable;
-  const cameraAllowed = recognitionAvailable && !!navigator.mediaDevices?.getUserMedia;
+  const cameraAllowed = !!navigator.mediaDevices?.getUserMedia;
   const desktop = useIsDesktop();
   const [restoredEntries] = useState<ScannerEntry[]>(() => {
     try {
@@ -83,13 +80,11 @@ export default function CollectionScanner({
     }
   });
   const [entries, setEntries] = useState(restoredEntries);
-  const [reviewing, setReviewing] = useState(manual || restoredEntries.length > 0);
+  const [reviewing, setReviewing] = useState(restoredEntries.length > 0);
   const [panelPreference, setPanelPreference] = useState<boolean | null>(null);
-  const dockPanel = !manual && desktop && reviewing;
+  const dockPanel = desktop && reviewing;
   const panelOpen = panelPreference ?? dockPanel;
-  const [selected, setSelected] = useState<number | "manual" | null>(
-    manual && restoredEntries.length === 0 ? "manual" : null,
-  );
+  const [selected, setSelected] = useState<number | "manual" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [setLock, setSetLock] = useState("");
@@ -361,7 +356,7 @@ export default function CollectionScanner({
         }
       }
       const id = useDeckStore.getState().addSavedDeck({
-        name: manual ? "Collection draft" : "Scanned cards",
+        name: "Scanned cards",
         format: "standard",
         draft: true,
         cards,
@@ -384,7 +379,6 @@ export default function CollectionScanner({
       copies={copies}
       entry={entry}
       saving={saving}
-      manual={manual}
       onInspect={setSelected}
       onChoose={(card) => {
         if (outputInFlight.current || !ownsBatch() || !entry) return;
@@ -442,7 +436,7 @@ export default function CollectionScanner({
           </DialogClose>
           {reviewing && (
             <h1 ref={stageTitle} tabIndex={-1} className="text-xl font-semibold">
-              {manual ? "Add cards manually" : "Review scans"}
+              Review scans
             </h1>
           )}
         </div>
@@ -473,14 +467,10 @@ export default function CollectionScanner({
         )}
       </header>
       {reviewing ? (
-        <section
-          aria-label={manual ? "Add cards manually" : "Review scans"}
-          className="@container flex min-h-0 min-w-0 flex-1"
-        >
+        <section aria-label="Review scans" className="@container flex min-h-0 min-w-0 flex-1">
           <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain md:pr-4">
             <CollectionScannerReview
               copies={copies}
-              manual={manual}
               pendingCount={pendingCount}
               checkingCount={checkingCount}
               saving={saving}
@@ -491,20 +481,12 @@ export default function CollectionScanner({
               collectionIssue={collectionIssue}
               onRecoverCollection={recoverCollection}
               error={error}
-              onResume={
-                manual && selected === "manual"
-                  ? undefined
-                  : () => {
-                      setError("");
-                      if (manual) {
-                        setSelected("manual");
-                      } else {
-                        setSelected(null);
-                        setReviewing(false);
-                        closeButton.current?.focus();
-                      }
-                    }
-              }
+              onResume={() => {
+                setError("");
+                setSelected(null);
+                setReviewing(false);
+                closeButton.current?.focus();
+              }}
               onCreateDeck={createDeck}
               onSave={() => void addToCollection()}
             >

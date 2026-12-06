@@ -73,9 +73,11 @@ export function samePrintingCode(a: PrintingCode, b: PrintingCode): boolean {
   );
 }
 
-export function parsePrintingCode(query: string): PrintingCode | null {
+export function printingSearchQuery(query: string): string {
   const match = /^([a-z0-9]{2,8})\s+#?([\p{L}\d*★-]*\d[\p{L}\d*★-]*)$/iu.exec(query.trim());
-  return match ? { set: match[1].toLowerCase(), collectorNumber: match[2].toLowerCase() } : null;
+  return match
+    ? `s:${match[1].toLowerCase()} cn:"${match[2].toLowerCase().replace(/^0+(?=\d)/, "")}"`
+    : query;
 }
 
 export function readPrintingFooter(text: string): PrintingCode | null {

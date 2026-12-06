@@ -107,32 +107,28 @@ function cardGlintAssets(): Plugin {
 
 function publicAssets(): Plugin {
   let publicDir: string;
-  let packApproved = false;
+  let scannerEnabled: boolean;
   return {
     name: "public-assets",
-    apply: "build",
+    apply: (_config, { isPreview }) => !isPreview,
     configResolved(config) {
       publicDir = config.publicDir;
-      packApproved = config.env.VITE_COLLECTION_SCANNER_PACK === "approved";
-    },
-    buildStart() {
-      if (!packApproved) return;
-      execFileSync(
-        process.execPath,
-        [path.resolve(__dirname, "scripts/stage-collection-scanner.mjs")],
-        {
-          stdio: "inherit",
-          env: { ...process.env, VITE_COLLECTION_SCANNER_PACK: "approved" },
-        },
-      );
+      scannerEnabled = config.env.VITE_COLLECTION_SCANNER_PACK !== "disabled";
+      if (scannerEnabled) {
+        execFileSync(
+          process.execPath,
+          [path.resolve(__dirname, "scripts/stage-collection-scanner.mjs")],
+          { stdio: "inherit" },
+        );
+      }
     },
     writeBundle({ dir }) {
       if (!dir || !publicDir) return;
-      if (!packApproved)
+      if (!scannerEnabled)
         rmSync(path.join(dir, "collection-scanner"), { recursive: true, force: true });
       const packDir = path.join(publicDir, "collection-scanner");
       const activePack = new Set<string>();
-      if (packApproved) {
+      if (scannerEnabled) {
         const { version } = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8"));
         activePack.add(path.join(packDir, "manifest.json"));
         activePack.add(path.join(packDir, version));
@@ -142,7 +138,7 @@ function publicAssets(): Plugin {
         dereference: true,
         force: false,
         filter: (source) =>
-          (source !== packDir || packApproved) &&
+          (source !== packDir || scannerEnabled) &&
           (path.dirname(source) !== packDir || activePack.has(source)),
       });
     },

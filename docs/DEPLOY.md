@@ -83,36 +83,23 @@ header {
 
 ## Collection scanner recognition pack
 
-Default web and native artifacts exclude the pinned Scryfall-derived recognition pack. In **My Collection → Add manually**, you can find cards, review printings, save a batch to your collection, or create a deck draft. A pack already staged under `public/collection-scanner/` is not copied into a default Vite build. The default Docker build does not stage it either.
+Web and native builds bundle the Scryfall-derived recognition pack by default. On supported devices, open **My Collection → Scan cards** and select **Start camera** or **Use photo**. Use **Add cards** for ordinary collection search.
 
 No catalog redistribution clearance is recorded. Before distributing a recognition-enabled build, record approval for its intended audience, the pinned catalog and model revisions, the applicable terms, and the required notices and source offer. The code license alone does not grant rights to Scryfall-derived data or images. Internal access is not a substitute for that review.
 
-For an approved build, set one build-time opt-in:
+If you do not have clearance for your audience, exclude the pack and hide **Scan cards** at build time:
 
 ```sh
-VITE_COLLECTION_SCANNER_PACK=approved yarn vite:build
-# Or on the native build command:
-VITE_COLLECTION_SCANNER_PACK=approved yarn build
-# Or on the web image build:
-docker build -f Dockerfile.web --build-arg VITE_COLLECTION_SCANNER_PACK=approved .
+VITE_COLLECTION_SCANNER_PACK=disabled yarn vite:build
+VITE_COLLECTION_SCANNER_PACK=disabled yarn build
+docker build -f Dockerfile.web --build-arg VITE_COLLECTION_SCANNER_PACK=disabled .
 ```
 
-Only the exact value `approved` enables staging, packaging, and camera/photo recognition. Leave it unset for public-by-default builds. Do not add it to shared release defaults or runtime `config.js`. To return to a manual-only release, unset it and rebuild the artifact.
-
-The opted-in pack includes ONNX Runtime 1.22.0's MIT license and third-party notices from the official pinned source. Preserve the entire active pack's `notices/` directory. Its presence does not clear catalog or model redistribution.
+The pack includes ONNX Runtime 1.22.0's MIT license and third-party notices from the official pinned source. Preserve the entire active pack's `notices/` directory. Its presence does not clear catalog or model redistribution.
 
 ### Local collection scanner setup
 
-Manual scanner search needs no staging. For private recognition development, stage the pack before starting Vite:
-
-```sh
-VITE_COLLECTION_SCANNER_PACK=approved yarn stage:collection-scanner
-VITE_COLLECTION_SCANNER_PACK=approved yarn web
-```
-
-Sign in and open **My Collection → Scan cards**. Select **Start camera** or **Use photo**. Do not distribute the staged files or the build without clearance for the intended audience.
-
-Re-stage any pack whose manifest still lists `.gz` catalog paths. If Vite is already running in Docker, restart only the `web` service after staging. The bind-mount watcher can miss the new pack directory and return app HTML for asset URLs.
+Vite stages the recognition pack before starting the dev server. Run `yarn web` and open the app over HTTPS or on localhost. Set `VITE_COLLECTION_SCANNER_PACK=disabled` before starting Vite if you do not need the scanner.
 
 ## Prerequisites
 
@@ -386,7 +373,7 @@ yarn ios:build --no-sign
 # → src-tauri/gen/apple/build/arm64/Manabrew.ipa
 ```
 
-Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime. Their native game-data resource is `cardset.rkyv`; approved builds include the scanner pack with the frontend. On Android the cardset archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
+Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` override `beforeBuildCommand`) and do **not** bundle the desktop-only 64 MB Forge runtime. Their native game-data resource is `cardset.rkyv`; the frontend includes the scanner pack by default. On Android the cardset archive is embedded in the binary (`card_db.rs`), because the APK `asset://` path can't be mmap'd. See `src-tauri/AGENTS.md`.
 
 ### Android APK
 

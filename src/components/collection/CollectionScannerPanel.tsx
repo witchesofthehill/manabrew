@@ -17,7 +17,6 @@ export function CollectionScannerPanel({
   copies,
   entry,
   saving,
-  manual,
   onInspect,
   onChoose,
   onEdit,
@@ -32,7 +31,6 @@ export function CollectionScannerPanel({
   copies: number;
   entry: ScannerEntry | "manual" | undefined;
   saving: boolean;
-  manual: boolean;
   onInspect: (id: number) => void;
   onBack: () => void;
   onClose: () => void;
@@ -80,22 +78,23 @@ export function CollectionScannerPanel({
     />
   );
   const content = (
-    <div ref={body} tabIndex={-1} className="@container min-w-0 outline-none">
+    <div
+      ref={body}
+      tabIndex={-1}
+      className={cn("@container min-w-0 outline-none", entry && mode !== "inline" && "h-full")}
+    >
       {entry ? (
         <CollectionScannerInspect
           key={entry === "manual" ? entry : entry.id}
           entry={entry}
-          manual={manual}
+          inline={mode === "inline"}
           onChoose={onChoose}
           onEdit={onEdit}
           onRemove={onRemove}
           onBack={onBack}
         />
       ) : entries.length ? (
-        <ul
-          aria-label={manual ? "Cards to add, newest first" : "Scanned cards, newest first"}
-          className="divide-y"
-        >
+        <ul aria-label="Scanned cards, newest first" className="divide-y">
           {entries
             .slice()
             .reverse()
@@ -152,9 +151,7 @@ export function CollectionScannerPanel({
             <Layers className="mb-1 size-8 text-muted-foreground" strokeWidth={1.5} aria-hidden />
             <p className="text-ui-label font-semibold">No cards yet</p>
             <p className="text-ui-body text-muted-foreground">
-              {manual
-                ? "Find a card to add it to this batch."
-                : "Scan a card to review its printing, finish, condition, and quantity before saving."}
+              Scan a card to review its printing, finish, condition, and quantity before saving.
             </p>
           </div>
         </div>
@@ -168,7 +165,7 @@ export function CollectionScannerPanel({
         {preview && <div className="sticky top-0 z-10 bg-background">{preview}</div>}
         {!entry && (
           <h2 className="flex items-center gap-2 py-2 text-ui-body font-semibold">
-            {manual ? "Cards to add" : "Scanned cards"} {count}
+            Scanned cards {count}
           </h2>
         )}
         {content}
@@ -193,7 +190,11 @@ export function CollectionScannerPanel({
         </div>
       </CardBrowsePanel.Toolbar>
       {preview}
-      <CardBrowsePanel.Body>{content}</CardBrowsePanel.Body>
+      {entry ? (
+        <div className="min-h-0 flex-1">{content}</div>
+      ) : (
+        <CardBrowsePanel.Body>{content}</CardBrowsePanel.Body>
+      )}
     </CardBrowsePanel>
   );
 

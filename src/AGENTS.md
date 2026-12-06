@@ -76,7 +76,7 @@ Deep subsystem docs split out of this file:
 
 ## Collection scanner
 
-Manual card entry is available in web and installed builds. For camera and photo recognition in development, follow the [local collection scanner setup](../docs/DEPLOY.md#local-collection-scanner-setup).
+For the recognition pack, local camera requirements, and distribution opt-out, see [collection scanner deployment](../docs/DEPLOY.md#collection-scanner-recognition-pack).
 
 ## Deck editor
 

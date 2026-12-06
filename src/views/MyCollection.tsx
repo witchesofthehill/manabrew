@@ -104,8 +104,8 @@ export default function MyCollection() {
   }
   if (!accountId) return null;
 
-  const showScanner = searchParams.get("tab") === "scan";
   const recognitionAvailable = isCollectionRecognitionAvailable();
+  const showScanner = recognitionAvailable && searchParams.get("tab") === "scan";
   function setReviewSyncOpen(open: boolean) {
     setReviewSyncAccountId(open ? accountId : null);
   }
@@ -156,9 +156,7 @@ export default function MyCollection() {
             (event.currentTarget as HTMLElement).focus();
           }}
         >
-          <DialogTitle className="sr-only">
-            {recognitionAvailable ? "Scan cards" : "Add cards manually"}
-          </DialogTitle>
+          <DialogTitle className="sr-only">Scan cards</DialogTitle>
           <Suspense
             fallback={
               <div className="flex flex-wrap items-center gap-3">
@@ -166,7 +164,7 @@ export default function MyCollection() {
                   <Button variant="outline">Back to My Collection</Button>
                 </DialogClose>
                 <p role="status" className="text-ui-body">
-                  {recognitionAvailable ? "Opening scanner…" : "Opening card lookup…"}
+                  Opening scanner…
                 </p>
               </div>
             }
@@ -175,7 +173,6 @@ export default function MyCollection() {
               <CollectionScanner
                 key={accountId}
                 accountId={accountId}
-                recognitionAvailable={recognitionAvailable}
                 onClose={closeScanner}
                 onReviewSync={() => setReviewSyncOpen(true)}
               />
@@ -423,7 +420,7 @@ function CollectionInventory({
   const addAction = (
     <Button
       ref={browseTrigger}
-      variant={browseOpen ? "selected" : "ghost"}
+      variant={browseOpen ? "selected" : recognitionAvailable ? "ghost" : "primary"}
       size={showLanding ? "lg" : "sm"}
       className={cn(!showLanding && "min-h-9 shrink-0 @max-sm/collection:px-2")}
       title={browseOpen ? "Close search" : "Add cards"}
@@ -441,25 +438,16 @@ function CollectionInventory({
       </span>
     </Button>
   );
-  const scanLabel = recognitionAvailable ? "Scan cards" : "Add manually";
-  const EntryIcon = recognitionAvailable ? ScanLine : Search;
-  const scanAction = (
+  const scanAction = recognitionAvailable && (
     <DialogTrigger asChild>
       <Button
         variant="primary"
         size={showLanding ? "lg" : "sm"}
-        className={cn(
-          !showLanding && "min-h-9",
-          !showLanding && recognitionAvailable && "@max-[28rem]/collection:px-2",
-        )}
-        title={scanLabel}
+        className={cn(!showLanding && "min-h-9 @max-[28rem]/collection:px-2")}
+        title="Scan cards"
       >
-        <EntryIcon aria-hidden="true" />
-        <span
-          className={cn(!showLanding && recognitionAvailable && "@max-[28rem]/collection:sr-only")}
-        >
-          {scanLabel}
-        </span>
+        <ScanLine aria-hidden="true" />
+        <span className={cn(!showLanding && "@max-[28rem]/collection:sr-only")}>Scan cards</span>
       </Button>
     </DialogTrigger>
   );

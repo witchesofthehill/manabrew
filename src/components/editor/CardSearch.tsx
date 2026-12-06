@@ -728,9 +728,9 @@ function FilterSeparator({ label }: { label: string }) {
     </div>
   );
 }
-type CollectionResult = {
+type PrintingResult = {
   edition: string;
-  owned: number;
+  owned?: number;
   printing: string;
   label: string;
   add: ReactNode;
@@ -746,7 +746,7 @@ function DraggableCardGrid({
   onAdd,
   replacing = false,
   standalone,
-  collectionResult,
+  printingResult,
   onHover,
   onLeave,
 }: {
@@ -756,11 +756,11 @@ function DraggableCardGrid({
   onAdd?: () => void;
   replacing?: boolean;
   standalone?: boolean;
-  collectionResult?: CollectionResult;
+  printingResult?: PrintingResult;
   onHover?: (card: DeckCard, e?: React.MouseEvent) => void;
   onLeave?: () => void;
 }) {
-  const dragDisabled = !!standalone || !!collectionResult || replacing;
+  const dragDisabled = !!standalone || !!printingResult || replacing;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `search-${card.identity.id}`,
     data: { card },
@@ -793,10 +793,10 @@ function DraggableCardGrid({
         isDragging && "opacity-30",
       )}
     >
-      {collectionResult ? (
+      {printingResult ? (
         <button
           type="button"
-          aria-label={collectionResult.label}
+          aria-label={printingResult.label}
           aria-haspopup="dialog"
           onClick={onMoreInfo}
           onFocus={() => onHover?.(card)}
@@ -811,12 +811,12 @@ function DraggableCardGrid({
       <div
         className={cn(
           "pointer-events-none absolute inset-0 flex flex-col gap-1.5 rounded-lg",
-          collectionResult
+          printingResult
             ? "items-end justify-end p-1.5 transition-colors group-hover:bg-overlay/60 group-focus-within:bg-overlay/60"
             : "items-center justify-center bg-overlay/60 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:opacity-100 touch:pointer-events-auto touch:opacity-100",
         )}
       >
-        {collectionResult?.add}
+        {printingResult?.add}
         {onAdd && (
           <Button
             variant="primary"
@@ -831,7 +831,7 @@ function DraggableCardGrid({
             {replacing ? "Replace" : "Add"}
           </Button>
         )}
-        {!collectionResult && (
+        {!printingResult && (
           <Button
             size="sm"
             variant="secondary"
@@ -856,7 +856,7 @@ function DraggableCardRow({
   onAdd,
   replacing = false,
   standalone,
-  collectionResult,
+  printingResult,
   onHover,
   onLeave,
 }: {
@@ -866,11 +866,11 @@ function DraggableCardRow({
   onAdd?: () => void;
   replacing?: boolean;
   standalone?: boolean;
-  collectionResult?: CollectionResult;
+  printingResult?: PrintingResult;
   onHover?: (card: DeckCard, e?: React.MouseEvent) => void;
   onLeave?: () => void;
 }) {
-  const dragDisabled = !!standalone || !!collectionResult || replacing;
+  const dragDisabled = !!standalone || !!printingResult || replacing;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `search-${card.identity.id}`,
     data: { card },
@@ -885,7 +885,7 @@ function DraggableCardRow({
       <div className="min-w-0 flex-1">
         <div className="truncate text-ui-label font-medium leading-tight">{displayName}</div>
         <div className="truncate text-ui-meta leading-tight text-muted-foreground">
-          {collectionResult?.printing ?? typeStr}
+          {printingResult?.printing ?? typeStr}
         </div>
       </div>
       {card.manaCost && <ManaSymbols cost={card.manaCost} size="sm" className="shrink-0" />}
@@ -903,12 +903,12 @@ function DraggableCardRow({
       className={cn(
         SEARCH_RESULT_ROW,
         "group",
-        !collectionResult && "flex-wrap",
+        !printingResult && "flex-wrap",
         !dragDisabled && "cursor-grab active:cursor-grabbing",
         isDragging && "opacity-30",
       )}
     >
-      {collectionResult ? (
+      {printingResult ? (
         <Button
           variant="ghost"
           className="h-auto min-h-8 min-w-0 flex-1 cursor-pointer justify-start p-0 text-left hover:bg-transparent"
@@ -921,7 +921,7 @@ function DraggableCardRow({
       ) : (
         cardLabel
       )}
-      {collectionResult?.add}
+      {printingResult?.add}
 
       {onAdd && (
         <Button
@@ -937,7 +937,7 @@ function DraggableCardRow({
           {replacing ? "Replace" : "Add"}
         </Button>
       )}
-      {!collectionResult && (
+      {!printingResult && (
         <Button
           size="sm"
           variant="ghost"
@@ -968,6 +968,11 @@ interface CardSearchProps {
   collection?: NonNullable<ComponentProps<typeof CardDetailModal>["collection"]> & {
     ownedCount: (name: string) => number;
   };
+  printingSelection?: NonNullable<ComponentProps<typeof CardDetailModal>["printingSelection"]> & {
+    initialQuery: string;
+    normalizeQuery: (query: string) => string;
+  };
+  children?: ReactNode;
 }
 export function CardSearch({
   standalone,
@@ -979,6 +984,8 @@ export function CardSearch({
   replacement,
   onCancelReplacement,
   collection,
+  printingSelection,
+  children,
 }: CardSearchProps) {
   const addToMain = useDeckStore((s) => s.addToMain);
   const replacementFormat = useDeckStore((s) => (replacement ? s.currentDeck.format : undefined));
@@ -1010,8 +1017,9 @@ export function CardSearch({
     preview.handleMouseLeave();
     onClose?.();
   }
-  const [text, setText] = useState("");
-  const [debouncedText, setDebouncedText] = useState("");
+  const initialQuery = printingSelection?.initialQuery ?? "";
+  const [text, setText] = useState(initialQuery);
+  const [debouncedText, setDebouncedText] = useState(initialQuery);
   const [replacementSearch, setReplacementSearch] = useState<{
     focusSignal: number | undefined;
     draft: string;
@@ -1072,10 +1080,11 @@ export function CardSearch({
     ? hasActiveFilters && replacementQuery
       ? `(${replacementQuery})`
       : replacementQuery
-    : debouncedText;
+    : (printingSelection?.normalizeQuery(debouncedText) ?? debouncedText);
   const baseQuery = buildScryfallQuery(searchText, activeColors, activeTypes, activeCmc, advanced);
+  const paperOnly = !!collection || !!printingSelection;
   const effectiveQuery =
-    collection && baseQuery ? `(${baseQuery}) game:paper -is:digital` : baseQuery;
+    paperOnly && baseQuery ? `(${baseQuery}) game:paper -is:digital` : baseQuery;
   const landing = standalone && !text.trim() && !effectiveQuery;
   const fitsPreviewRail = useMediaQuery("(min-width: 64rem) and (any-hover: hover)");
   const showPreviewRail = !!standalone && !landing && fitsPreviewRail;
@@ -1100,12 +1109,12 @@ export function CardSearch({
   });
   const internalPreview = useCardPreview(
     standalone ? [effectiveQuery, advanced.sort, advanced.sortDir, viewMode, previewActive] : [],
-    { subscribe: !standalone && !previewController },
+    { subscribe: !standalone && !previewController && !printingSelection },
   );
   const preview = previewController ?? internalPreview;
   const pinnedCollectionPreview = !!collection && fitsPreviewRail;
   const previewResult =
-    !standalone || previewActive
+    !printingSelection && (!standalone || previewActive)
       ? (card: DeckCard, event?: React.MouseEvent) =>
           preview.handleMouseEnter(deckCardToPreviewDto(card), event, {
             useDelay: !!event && !collection,
@@ -1117,7 +1126,7 @@ export function CardSearch({
     effectiveQuery,
     advanced.sort || (replacement ? "edhrec" : undefined),
     advanced.sortDir !== "auto" ? advanced.sortDir : undefined,
-    collection ? { offlineNameQuery: baseQuery, preservePrinting: true } : undefined,
+    paperOnly ? { offlineNameQuery: baseQuery, preservePrinting: true } : undefined,
   );
   const enteringSearch = standalone && !!text.trim() && !effectiveQuery;
   const hasClearableFilters = basicCount + advCount > Number(Boolean(advanced.set.trim()));
@@ -1180,7 +1189,6 @@ export function CardSearch({
       advanced: { ...INITIAL_ADVANCED, set: filters.advanced.set, sort },
     }));
   }
-  const paperOnly = !!collection;
   const rawCards = useMemo(() => {
     const cards = data?.pages.flatMap((page) => page.data) ?? [];
     if (paperOnly) return cards.filter(paperPrinting);
@@ -1201,13 +1209,14 @@ export function CardSearch({
       }),
     [locale, paperOnly, preserveSearchLanguage, rawCards],
   );
-  function collectionResultAt(index: number): CollectionResult | undefined {
-    if (!collection) return;
+  function printingResultAt(index: number): PrintingResult | undefined {
+    if (!collection && !printingSelection) return;
     const printing = rawCards[index];
     const { card, displayName } = searchResults[index];
     const edition = `${printing.set.toUpperCase()} #${printing.collector_number} · ${printing.nonfoil ? "Non-foil" : "Foil"}`;
-    const owned = collection.ownedCount(printing.name);
-    const summary = `${edition} · ${owned} owned`;
+    const owned = collection?.ownedCount(printing.name);
+    const summary = owned === undefined ? edition : `${edition} · ${owned} owned`;
+    const action = printingSelection?.label ?? "Add one copy";
     return {
       edition,
       owned,
@@ -1218,12 +1227,18 @@ export function CardSearch({
           variant={viewMode === "grid" ? "primary" : "ghost"}
           size="icon-sm"
           className="pointer-events-auto shrink-0 aria-disabled:opacity-50 touch:min-h-11 touch:min-w-11"
-          title="Add one copy"
-          aria-label={`Add one copy of ${displayName}, ${edition}`}
-          aria-disabled={collection.disabled}
-          onFocus={card ? () => previewResult?.(card) : preview.dismiss}
+          title={action}
+          aria-label={
+            printingSelection
+              ? `${action}: ${displayName}, ${edition}`
+              : `Add one copy of ${displayName}, ${edition}`
+          }
+          aria-disabled={collection?.disabled}
+          onFocus={collection ? (card ? () => previewResult?.(card) : preview.dismiss) : undefined}
           onClick={() => {
-            if (!collection.disabled) void collection.onAdd(printing, 1, !printing.nonfoil);
+            if (printingSelection) printingSelection.onSelect(printing);
+            else if (collection && !collection.disabled)
+              void collection.onAdd(printing, 1, !printing.nonfoil);
           }}
         >
           <Plus aria-hidden="true" />
@@ -1431,7 +1446,13 @@ export function CardSearch({
               >
                 <ScryfallQueryEditor
                   ref={searchInputRef}
-                  label={standalone ? "Search cards" : "Search for cards to add"}
+                  label={
+                    printingSelection
+                      ? "Browse paper cards"
+                      : standalone
+                        ? "Search cards"
+                        : "Search for cards to add"
+                  }
                   placeholderText="Search cards…"
                   value={text}
                   onChange={setText}
@@ -1786,7 +1807,7 @@ export function CardSearch({
                   </FilterBtn>
                 ))}
               </div>
-              {!collection && (
+              {!paperOnly && (
                 <div className="flex flex-wrap items-center gap-1">
                   <span className="text-ui-label text-muted-foreground/60 uppercase shrink-0">
                     Game
@@ -1866,11 +1887,12 @@ export function CardSearch({
 
       <div className="flex min-h-0 flex-1">
         <CardBrowsePanel.Body key={replacement?.identity.id ?? "search"} standalone={standalone}>
+          {children}
           {data && (
             <p className="mb-3 text-ui-meta text-muted-foreground">
               {ownedMatchesOnly
                 ? `${rawCards.length} owned matches loaded`
-                : collection
+                : paperOnly
                   ? `${rawCards.length} paper cards loaded`
                   : `${rawCards.length} of ${data.pages[0].total_cards} cards`}
             </p>
@@ -1889,7 +1911,9 @@ export function CardSearch({
             <p className="text-center text-ui-body text-muted-foreground py-12">
               {replacement
                 ? "Enter a card name or Scryfall query to find a replacement."
-                : "Enter a card name or select filters to search."}
+                : printingSelection
+                  ? "Enter a card name or a set code and collector number, such as TDC #8."
+                  : "Enter a card name or select filters to search."}
             </p>
           )}
           {status === "success" &&
@@ -1918,7 +1942,7 @@ export function CardSearch({
                   ? ownedMatchesOnly
                     ? "No owned replacements in the results loaded so far."
                     : "No matching replacements found."
-                  : collection
+                  : paperOnly
                     ? "No paper cards match this search."
                     : "No cards match these filters. Try another color or reset your filters."}
               </p>
@@ -1936,21 +1960,21 @@ export function CardSearch({
           >
             {searchResults.map(({ card, displayName }, i) => {
               const raw = rawCards[i];
-              const collectionResult = collectionResultAt(i);
+              const printingResult = printingResultAt(i);
               const result = card ? (
                 <SearchResult
                   card={card}
                   displayName={displayName}
                   onMoreInfo={() => setDetailCard(raw)}
-                  onAdd={standalone || collection ? undefined : () => applySearchResult(card)}
+                  onAdd={standalone || paperOnly ? undefined : () => applySearchResult(card)}
                   replacing={!!replacement}
                   standalone={standalone}
-                  collectionResult={collectionResult}
+                  printingResult={printingResult}
                   onHover={previewResult}
-                  onLeave={standalone ? undefined : preview.handleMouseLeave}
+                  onLeave={standalone || printingSelection ? undefined : preview.handleMouseLeave}
                 />
               ) : (
-                collectionResult && (
+                printingResult && (
                   <div
                     className={
                       viewMode === "grid"
@@ -1970,13 +1994,13 @@ export function CardSearch({
                     >
                       <span className="break-words text-ui-label font-medium">{displayName}</span>
                       <span className="text-ui-meta text-muted-foreground">
-                        {collectionResult.printing}
+                        {printingResult.printing}
                       </span>
                     </Button>
                     {viewMode === "grid" ? (
-                      <div className="self-end">{collectionResult.add}</div>
+                      <div className="self-end">{printingResult.add}</div>
                     ) : (
-                      collectionResult.add
+                      printingResult.add
                     )}
                   </div>
                 )
@@ -1988,15 +2012,17 @@ export function CardSearch({
                   style={standalone ? { width: CARD_WIDTH_MAP[cardSize] } : undefined}
                 >
                   {result}
-                  {card && collectionResult && (
+                  {card && printingResult && (
                     <div className="mt-1.5 min-w-0 text-ui-meta leading-tight text-muted-foreground">
                       <p className="truncate font-medium text-foreground" title={displayName}>
                         {displayName}
                       </p>
-                      <p className="truncate" title={collectionResult.edition}>
-                        {collectionResult.edition}
+                      <p className="truncate" title={printingResult.edition}>
+                        {printingResult.edition}
                       </p>
-                      <p className="tabular-nums">{collectionResult.owned} owned</p>
+                      {printingResult.owned !== undefined && (
+                        <p className="tabular-nums">{printingResult.owned} owned</p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2028,6 +2054,15 @@ export function CardSearch({
         <CardDetailModal
           card={detailCard}
           collection={collection}
+          printingSelection={
+            printingSelection && {
+              label: printingSelection.label,
+              onSelect: (printing) => {
+                setDetailCard(null);
+                printingSelection.onSelect(printing);
+              },
+            }
+          }
           onClose={() => setDetailCard(null)}
           navigation={
             standalone && detailIndex >= 0
@@ -2045,7 +2080,7 @@ export function CardSearch({
           }
         />
       )}
-      {!standalone && !previewController && (
+      {!standalone && !previewController && !printingSelection && (
         <HoverCardPreview preview={preview} pinned imageSize="normal" />
       )}
     </CardBrowsePanel>

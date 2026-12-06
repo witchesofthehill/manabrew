@@ -128,7 +128,9 @@ export function ScryfallQueryEditor({
           activateOnCompletion: ({ label, apply }) => !apply && label.endsWith(":"),
           tooltipClass: () => "shadow-md",
         }),
-        tooltips({ parent: host.ownerDocument.body }),
+        tooltips({
+          parent: host.closest<HTMLElement>("[data-modal-panel]") ?? host.ownerDocument.body,
+        }),
         completionKeys,
         EditorView.lineWrapping,
         history(),

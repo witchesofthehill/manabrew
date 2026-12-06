@@ -5,7 +5,6 @@ import { CollectionSyncNotice } from "./CollectionSyncNotice";
 export function CollectionScannerReview({
   children,
   copies,
-  manual,
   pendingCount,
   checkingCount,
   saving,
@@ -22,7 +21,6 @@ export function CollectionScannerReview({
 }: {
   children?: ReactNode;
   copies: number;
-  manual: boolean;
   pendingCount: number;
   checkingCount: number;
   saving: boolean;
@@ -33,7 +31,7 @@ export function CollectionScannerReview({
   collectionIssue: "load" | "storage" | "unconfirmed" | null;
   onRecoverCollection: () => void;
   error: string;
-  onResume?: () => void;
+  onResume: () => void;
   onCreateDeck: () => void;
   onSave: () => void;
 }) {
@@ -89,25 +87,15 @@ export function CollectionScannerReview({
         busy={!sessionExpired && loadingCollection}
       />
       <div className="flex flex-wrap items-center gap-2">
-        {onResume && (
-          <Button
-            variant="ghost"
-            disabled={saving || (sessionExpired && !manual)}
-            onClick={onResume}
-          >
-            {manual ? "Find card" : "Scan more"}
-          </Button>
-        )}
-        {(!manual || copies > 0) && (
-          <>
-            <Button variant="outline" disabled={!canSave} onClick={onCreateDeck}>
-              Create deck draft
-            </Button>
-            <Button variant="primary" disabled={!canSave || !collectionReady} onClick={onSave}>
-              {saving ? "Saving…" : `Add ${copies} to collection`}
-            </Button>
-          </>
-        )}
+        <Button variant="ghost" disabled={saving || sessionExpired} onClick={onResume}>
+          Scan more
+        </Button>
+        <Button variant="outline" disabled={!canSave} onClick={onCreateDeck}>
+          Create deck draft
+        </Button>
+        <Button variant="primary" disabled={!canSave || !collectionReady} onClick={onSave}>
+          {saving ? "Saving…" : `Add ${copies} to collection`}
+        </Button>
       </div>
     </div>
   );

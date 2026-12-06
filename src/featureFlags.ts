@@ -26,7 +26,7 @@ export const featureFlags = {
 
 export function isCollectionRecognitionAvailable(): boolean {
   return (
-    import.meta.env.VITE_COLLECTION_SCANNER_PACK === "approved" &&
+    import.meta.env.VITE_COLLECTION_SCANNER_PACK !== "disabled" &&
     window.isSecureContext &&
     (location.protocol === "https:" || location.protocol === "http:") &&
     typeof OffscreenCanvas !== "undefined" &&

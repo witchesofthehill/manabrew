@@ -16,14 +16,14 @@ type ScanEdit = Partial<Pick<ScannedPrinting, "quantity" | "foil" | "condition">
 
 export function CollectionScannerInspect({
   entry,
-  manual,
+  inline,
   onChoose,
   onEdit,
   onRemove,
   onBack,
 }: {
   entry: ScannerEntry | "manual";
-  manual: boolean;
+  inline: boolean;
   onChoose: (card: ScryfallCard) => void;
   onEdit: (id: number, edit: ScanEdit) => void;
   onRemove: (id: number) => void;
@@ -37,6 +37,7 @@ export function CollectionScannerInspect({
   const review = entry !== "manual" && "review" in entry ? entry.review : undefined;
   const checking = entry !== "manual" && "review" in entry && entry.checking;
   const lookingUp = !row || changing;
+  const browsing = lookingUp && !checking;
   useEffect(() => title.current?.focus(), [lookingUp, checking]);
   const printing = row?.card;
   const foil = row?.foil;
@@ -53,25 +54,29 @@ export function CollectionScannerInspect({
       className="justify-self-start text-destructive"
       onClick={() => onRemove(entry.id)}
     >
-      {manual ? "Remove card" : "Remove scan"}
+      Remove scan
     </Button>
   );
 
   return (
-    <div className="grid min-w-0 gap-4">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="justify-self-start"
-        onClick={changing ? () => setChanging(false) : onBack}
-      >
-        <ArrowLeft aria-hidden="true" />{" "}
-        {changing ? "Back to card" : manual ? "Back to batch" : "Back to scans"}
-      </Button>
-      <div className="grid gap-1">
+    <div
+      className={cn(
+        "min-w-0",
+        browsing ? "flex min-h-0 flex-col gap-2" : "grid content-start gap-4",
+        inline ? browsing && "h-[min(36rem,80dvh)]" : "h-full p-3",
+        !inline && !browsing && "overflow-y-auto overscroll-contain",
+      )}
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" size="sm" onClick={changing ? () => setChanging(false) : onBack}>
+          <ArrowLeft aria-hidden="true" /> {changing ? "Back to card" : "Back to scans"}
+        </Button>
+        {browsing && removeScan}
+      </div>
+      <div className="grid shrink-0 gap-1">
         <h3 ref={title} tabIndex={-1} className="text-xl font-semibold leading-tight wrap-anywhere">
           {entry === "manual"
-            ? "Find a card"
+            ? "Browse cards"
             : lookingUp
               ? row
                 ? "Change printing"
@@ -80,7 +85,11 @@ export function CollectionScannerInspect({
                   : "Check printing"
               : row.card.name}
         </h3>
-        {changing && row && <p className="text-ui-body text-muted-foreground">{row.card.name}</p>}
+        {changing && row && (
+          <p className="text-ui-body text-muted-foreground">
+            {row.card.name} · {row.card.set.toUpperCase()} #{row.card.collector_number}
+          </p>
+        )}
         {review && !checking && (
           <p className="text-ui-body text-muted-foreground">
             Match the set and collector number on your card before saving it.
@@ -206,7 +215,7 @@ export function CollectionScannerInspect({
           </fieldset>
         </div>
       )}
-      {removeScan}
+      {!browsing && removeScan}
     </div>
   );
 }

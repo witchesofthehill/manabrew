@@ -97,9 +97,22 @@ VITE_COLLECTION_SCANNER_PACK=approved yarn build
 docker build -f Dockerfile.web --build-arg VITE_COLLECTION_SCANNER_PACK=approved .
 ```
 
-Only the exact value `approved` enables staging, packaging, and camera/photo recognition. Leave it unset for public-by-default builds. Do not add it to shared release defaults or runtime `config.js`. To return to a manual-only release, unset it and rebuild the artifact. See the [scanner plan](COLLECTORVISION_SCAN_PLAN.md#local-development) for explicit private development staging.
+Only the exact value `approved` enables staging, packaging, and camera/photo recognition. Leave it unset for public-by-default builds. Do not add it to shared release defaults or runtime `config.js`. To return to a manual-only release, unset it and rebuild the artifact.
 
 The opted-in pack includes ONNX Runtime 1.22.0's MIT license and third-party notices from the official pinned source. Preserve the entire active pack's `notices/` directory. Its presence does not clear catalog or model redistribution.
+
+### Local collection scanner setup
+
+Manual scanner search needs no staging. For private recognition development, stage the pack before starting Vite:
+
+```sh
+VITE_COLLECTION_SCANNER_PACK=approved yarn stage:collection-scanner
+VITE_COLLECTION_SCANNER_PACK=approved yarn web
+```
+
+Sign in and open **My Collection → Scan cards**. Select **Start camera** or **Use photo**. Do not distribute the staged files or the build without clearance for the intended audience.
+
+Re-stage any pack whose manifest still lists `.gz` catalog paths. If Vite is already running in Docker, restart only the `web` service after staging. The bind-mount watcher can miss the new pack directory and return app HTML for asset URLs.
 
 ## Prerequisites
 
@@ -381,7 +394,7 @@ Mobile builds skip the GraalVM/Maven harness (`tauri.{ios,android}.conf.json` ov
 
 ## Collection scanner assets
 
-Follow the [recognition pack build instructions](#collection-scanner-recognition-pack) to stage and package an approved pack. For private development, see the [scanner setup](COLLECTORVISION_SCAN_PLAN.md#local-development).
+Follow the [recognition pack build instructions](#collection-scanner-recognition-pack) to stage and package an approved pack.
 
 Serve catalog `.bin` files as stored bytes without `Content-Encoding: gzip` so the scanner can verify checksums before decompression.
 

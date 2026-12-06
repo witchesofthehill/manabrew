@@ -112,7 +112,7 @@ async function main() {
   if (process.argv.length !== 2) throw new Error("Usage: yarn stage:collection-scanner");
   if (process.env.VITE_COLLECTION_SCANNER_PACK !== "approved")
     throw new Error(
-      "Recognition pack staging requires VITE_COLLECTION_SCANNER_PACK=approved and redistribution clearance for the intended audience; see docs/COLLECTORVISION_SCAN_PLAN.md",
+      "Recognition pack staging requires VITE_COLLECTION_SCANNER_PACK=approved and redistribution clearance for the intended audience; see docs/DEPLOY.md#collection-scanner-recognition-pack",
     );
   const recipe = createHash("sha256")
     .update(await readFile(fileURLToPath(import.meta.url)))

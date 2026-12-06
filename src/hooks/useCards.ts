@@ -8,7 +8,15 @@ interface CardSearchData {
   pages: ScryfallListResponse[];
 }
 
-export function useCardSearch(query: string, order?: string, dir?: string) {
+export function useCardSearch(
+  query: string,
+  order?: string,
+  dir?: string,
+  {
+    offlineNameQuery,
+    preservePrinting,
+  }: { offlineNameQuery?: string; preservePrinting?: boolean } = {},
+) {
   const locale = useScryfallStore((state) => state.locale);
   const search = useMemo(() => ({ query, order, dir, locale }), [query, order, dir, locale]);
   const [startedSearch, setStartedSearch] = useState(search);
@@ -34,7 +42,7 @@ export function useCardSearch(query: string, order?: string, dir?: string) {
     setIsFetchingNextPage(true);
     useScryfallStore
       .getState()
-      .searchCards(search.query, 1, search.order, search.dir)
+      .searchCards(search.query, 1, search.order, search.dir, offlineNameQuery, preservePrinting)
       .then((page) => {
         if (requestId !== requestIdRef.current) return;
         setPages([page]);
@@ -49,7 +57,7 @@ export function useCardSearch(query: string, order?: string, dir?: string) {
         if (requestId !== requestIdRef.current) return;
         setIsFetchingNextPage(false);
       });
-  }, [search]);
+  }, [search, offlineNameQuery, preservePrinting]);
 
   const hasNextPage = pages.at(-1)?.has_more ?? false;
 
@@ -59,7 +67,9 @@ export function useCardSearch(query: string, order?: string, dir?: string) {
     const nextPage = pages.length + 1;
     setIsFetchingNextPage(true);
     try {
-      const page = await useScryfallStore.getState().searchCards(query, nextPage, order, dir);
+      const page = await useScryfallStore
+        .getState()
+        .searchCards(query, nextPage, order, dir, offlineNameQuery, preservePrinting);
       if (requestId !== requestIdRef.current) return;
       setPages((current) => [...current, page]);
       setStatus("success");
@@ -70,7 +80,7 @@ export function useCardSearch(query: string, order?: string, dir?: string) {
     } finally {
       if (requestId === requestIdRef.current) setIsFetchingNextPage(false);
     }
-  }, [dir, isFetchingNextPage, order, pages.length, query]);
+  }, [dir, isFetchingNextPage, offlineNameQuery, order, pages.length, preservePrinting, query]);
 
   const data = useMemo<CardSearchData | undefined>(
     () => (pages.length > 0 ? { pages } : undefined),

@@ -1998,7 +1998,7 @@ export function DeckBuilder({
               hidden={editingText}
               tabIndex={-1}
               aria-label="Deck and analysis"
-              className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t xl:[scrollbar-gutter:stable]"
+              className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto xl:[scrollbar-gutter:stable]"
               onScroll={(event) => setShowBackToTop(event.currentTarget.scrollTop > 120)}
             >
               <div>

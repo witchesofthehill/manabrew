@@ -1,7 +1,7 @@
 {
   "name": "manabrew",
   "private": true,
-  "version": "3.101.0",
+  "version": "3.102.0",
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "engines": {
@@ -24,6 +24,7 @@
     "build": "tauri build --config src-tauri/tauri.dev.conf.json",
     "web": "yarn gen:types && node scripts/ensure-wasm.mjs && vite",
     "ensure:wasm": "node scripts/ensure-wasm.mjs",
+    "stage:collection-scanner": "node scripts/stage-collection-scanner.mjs",
     "ensure:harness": "node scripts/harness.mjs ensure",
     "gen:types": "cargo xtask gen-types && prettier --write src/protocol src/api/hubTypes.ts src/api/authTypes.ts",
     "gen:protocol-docs": "yarn gen:types && node scripts/gen-protocol-doc-types.mjs",
@@ -136,6 +137,7 @@
     "ironsmith-wasm": "^1.0.4",
     "lucide-react": "^0.574.0",
     "next-themes": "^0.4.6",
+    "onnxruntime-web": "1.22.0",
     "pixi-filters": "^6.1.5",
     "pixi.js": "^8.18.1",
     "react": "^19.2.0",
@@ -147,6 +149,8 @@
     "react-router-dom": "^7.15.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.1",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0",
     "zod": "^4.3.6",
     "zustand": "^5.0.11"
   },
@@ -189,6 +193,7 @@
   },
   "resolutions": {
     "js-yaml": "^4.2.0",
-    "@babel/core": "^7.29.6"
+    "@babel/core": "^7.29.6",
+    "tesseract.js-core": "6.0.0"
   }
 }

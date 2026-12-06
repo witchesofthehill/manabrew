@@ -1,5 +1,5 @@
 import { getHubApiUrl } from "@/config/webRuntimeConfig";
-import { platformFetch } from "@/lib/platformFetch";
+import { platformFetch, withRequestTimeout } from "@/lib/platformFetch";
 import type {
   AuthAccount,
   AuthProviders,
@@ -90,9 +90,11 @@ export function requestAccessToken(
   refreshToken: string,
   resource?: string,
 ): Promise<AccessTokenResponse> {
-  return authJson<AccessTokenResponse>(
-    "/api/auth/token",
-    jsonInit("POST", { grant_type: "refresh_token", refresh_token: refreshToken, resource }),
+  return withRequestTimeout(15_000, (signal) =>
+    authJson<AccessTokenResponse>("/api/auth/token", {
+      ...jsonInit("POST", { grant_type: "refresh_token", refresh_token: refreshToken, resource }),
+      signal,
+    }),
   );
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.102.0](https://github.com/witchesofthehill/manabrew/compare/v3.101.0...v3.102.0) (2026-12-06)
+
+### Features
+
+* **collection:** add card scanning ([#1316](https://github.com/witchesofthehill/manabrew/issues/1316)) ([2872aa6](https://github.com/witchesofthehill/manabrew/commit/2872aa687a69835829614658c9a890ae47fa19ed))
+
 ## [3.101.0](https://github.com/witchesofthehill/manabrew/compare/v3.100.0...v3.101.0) (2026-12-01)
 
 ### Features

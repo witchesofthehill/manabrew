@@ -1,5 +1,5 @@
 {
-  "version": 368,
+  "version": 369,
   "packages": {
     "forge-card-script": "0.1.3",
     "forge-card-script-lsp": "0.1.3",
@@ -9,12 +9,12 @@
     "forge-limited": "0.5.2",
     "loadgen": "0.5.9",
     "manabot": "0.22.0",
-    "manabrew": "3.101.0",
+    "manabrew": "3.102.0",
     "manabrew-agent-interface": "0.21.1",
     "manabrew-art-cache": "0.3.0",
     "manabrew-engine": "0.14.0",
     "manabrew-engine-macros": "0.2.0",
-    "manabrew-hub": "0.23.8",
+    "manabrew-hub": "0.24.0",
     "manabrew-lan-discovery": "0.2.1",
     "manabrew-protocol": "7.2.0",
     "manabrew-relay-protocol": "7.1.2",

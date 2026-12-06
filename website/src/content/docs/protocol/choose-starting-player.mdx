@@ -1,0 +1,39 @@
+---
+title: chooseStartingPlayer
+description: Choose the starting player before opening hands are drawn.
+---
+
+The engine sends this prompt to the player entitled to choose who takes the
+first turn. A public roll can establish who makes that choice. Every seat can
+see the roll, and only the chooser receives the starting-player prompt.
+
+The input contains the legal `playerIds`. Reply with one of those IDs.
+
+```json
+{
+  "promptId": 2,
+  "decidingPlayerId": "player-0",
+  "input": {
+    "type": "chooseStartingPlayer",
+    "playerIds": ["player-0", "player-1"]
+  }
+}
+```
+
+```json
+{
+  "kind": "response",
+  "promptId": 2,
+  "action": {
+    "type": "chooseStartingPlayer",
+    "output": {
+      "type": "chooseStartingPlayerDecision",
+      "playerId": "player-0"
+    }
+  }
+}
+```
+
+While the choice is pending, `gameView.decidingPlayerId` identifies the
+chooser. Once the chooser responds, the game draws opening hands and proceeds
+to mulligans in rules order.

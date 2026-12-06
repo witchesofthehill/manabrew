@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.101.0](https://github.com/witchesofthehill/manabrew/compare/v3.100.0...v3.101.0) (2026-12-01)
+
+### Features
+
+* **protocol:** add a starting-player prompt ([#1319](https://github.com/witchesofthehill/manabrew/issues/1319)) ([1a0fe69](https://github.com/witchesofthehill/manabrew/commit/1a0fe69e78a82cdd75ad6642e72965cd9f774edd))
+
 ## [3.100.0](https://github.com/witchesofthehill/manabrew/compare/v3.99.0...v3.100.0) (2026-12-01)
 
 ### Features

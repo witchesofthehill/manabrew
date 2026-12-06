@@ -67,6 +67,7 @@ import { type RollTrajectory } from "./dice/DiceAnimation";
 export const MODAL_TYPES = new Set([
   "chooseBoolean",
   "chooseFromSelection",
+  "chooseStartingPlayer",
   "revealCards",
   "scry",
   "chooseColor",

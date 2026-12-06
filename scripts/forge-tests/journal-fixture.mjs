@@ -54,6 +54,9 @@ export function scriptedAnswer({ prompt }) {
     case "diceRolled":
       output = { type: "diceRolledAcknowledged" };
       break;
+    case "chooseStartingPlayer":
+      output = { type: "chooseStartingPlayerDecision", playerId: prompt.decidingPlayerId };
+      break;
     case "mulligan":
       output = { type: "mulliganDecision", keep: true };
       break;

@@ -124,6 +124,26 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       case "chooseFromSelection":
         this.renderSelection(input.presentation, input.options, input.minTotal, input.maxTotal);
         break;
+      case "chooseStartingPlayer": {
+        const players = this.spec!.gameView.players;
+        const options = input.playerIds.map((playerId) => ({
+          label: players.find((player) => player.id === playerId)?.name ?? playerId,
+          weight: 1,
+          canRepeat: false,
+        }));
+        this.renderSelection(
+          { title: "Choose who plays first", targets: [] },
+          options,
+          1,
+          1,
+          ([index]) =>
+            this.spec!.respond({
+              type: "chooseStartingPlayerDecision",
+              playerId: input.playerIds[index],
+            }),
+        );
+        break;
+      }
       case "revealCards":
         this.renderCards(input.presentation, input.cards, 0, 0, true);
         break;
@@ -756,6 +776,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     options: SelectionOption[],
     minTotal: number,
     maxTotal: number,
+    submit?: (chosenIndices: number[]) => void,
   ): void {
     const showFilter = options.length > 5;
     const indexedOptions = options.map((option, index) => ({ option, index }));
@@ -1023,7 +1044,8 @@ export abstract class PromptModalLayer extends PromptLayerBase {
           .flatMap(([selectedIndex, selectedCount]) =>
             Array.from({ length: selectedCount }, () => Number(selectedIndex)),
           );
-        this.spec!.respond({ type: "selectionDecision", chosenIndices });
+        if (submit) submit(chosenIndices);
+        else this.spec!.respond({ type: "selectionDecision", chosenIndices });
       },
       {
         disabled: !canConfirm,

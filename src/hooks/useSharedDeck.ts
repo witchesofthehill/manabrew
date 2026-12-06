@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { decodeDeckCode } from "@/lib/deckCode";
-import { assertManabrewDeckCode, MANABREW_DECK_CODE_ZONES } from "@/lib/deckCodeAdapter";
+import { deckCodeToManabrew, MANABREW_DECK_CODE_ZONES } from "@/lib/deckCodeAdapter";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { useScryfallStore } from "@/stores/useScryfallStore";
 import type { Deck, DeckCard } from "@/protocol/deck";
@@ -13,8 +13,7 @@ export function useSharedDeck(code: string | null) {
     let active = true;
     async function resolve() {
       try {
-        const decoded = decodeDeckCode(code!);
-        assertManabrewDeckCode(decoded);
+        const decoded = deckCodeToManabrew(decodeDeckCode(code!), Number(code![3]));
         const resolved = new Map<string, DeckCard>();
         const unique = [
           ...new Map(

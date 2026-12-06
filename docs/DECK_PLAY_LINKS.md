@@ -87,7 +87,7 @@ to allocate independently. Additions need a shared assignment.
 
 `deckCodeBinary.ts` contains the integer, UTF-8, checksum and base64url operations.
 `deckCodeAdapter.ts` converts Manabrew decks through `deckToDeckCode(deck)` and
-checks app capabilities through `assertManabrewDeckCode(decoded)`.
+checks app capabilities through `deckCodeToManabrew(decoded, version)`.
 `deckShareLink(deck, roomId?)` builds the link. App routing and card lookup are
 separate from the encoding. `encodeDeckCode(deck, { literalSets: true })` writes
 a self-contained v4 code without numeric set references, including inside collector
@@ -258,13 +258,19 @@ format, never the default for an unrecognized one.
 | 21        | `canadianhighlander` |
 | 22        | `pennydreadful`      |
 | 23        | `oldschool`          |
+| 24        | `limited`            |
 
-IDs 13–23 add Casual and the ten formats named in the partner review. This is
-not yet a complete mapping of ArcaneMetriX's 26 formats. Confirm its full list and
-exact Brawl naming before agreeing the shared standard. ID 9 retains the existing
-Manabrew `brawl` label; ID 14 is the distinct `standardbrawl` label. The codec does
-not equate or convert them. Do not silently map either to Historic or another format.
-Manabrew currently imports formats 0–12; the codec itself supports all listed formats.
+The registry covers all [25 ArcaneMetriX formats](https://github.com/witchesofthehill/manabrew/pull/1321#issuecomment-7420602350).
+ID 9 (`brawl`) means Historic Brawl; ID 14 (`standardbrawl`) means the separate
+60-card Standard Brawl format. ID 24 (`limited`) is the generic Limited label,
+distinct from Draft and Sealed. Existing IDs and the v4 wire layout stay unchanged.
+
+Manabrew's internal `brawl` format uses 60-card Standard Brawl rules. The app
+adapter exports it as `standardbrawl` and maps that label back on import. V4
+Historic Brawl, generic Limited and other unsupported formats produce an explicit
+error; they are not converted into another format. Legacy v1–v3 Brawl links retain
+their original Manabrew interpretation. The codec itself preserves every listed
+format regardless of the app's gameplay capabilities.
 
 The checksum is CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xffff,
 no reflection, no final XOR. It covers the whole payload before the checksum.
@@ -311,6 +317,8 @@ Across all 68 preset definitions, with `historicBrawl` normalized to `brawl` and
 commanders/signature spells separated as in the app, total encoded lengths are
 26,254 (v1), 17,788 (v2), and **15,555 (both v3 and v4)** characters. V4 saves
 12.6% over v2. Every preset round-tripped through v1, v2, v3, v4 and all-literal v4.
+These codec-only measurements retain the presets’ original `brawl` label; app
+export maps its internal Standard Brawl label to `standardbrawl`, at the same size.
 The registry was seeded from these same presets, so these figures describe
 this corpus, not independent evidence of typical partner-deck savings.
 
@@ -331,14 +339,13 @@ V4 vectors must decode to that data and re-encode identically using their suppli
 options (or defaults). Legacy vectors only require decoding; new output uses v4.
 Invalid vectors must be rejected; error-message wording is not part of the standard.
 
-The vectors cover the varint boundary at planes, maybeboard/tokens, Casual,
+The vectors cover Limited, both Brawl labels, the varint boundary at planes, maybeboard/tokens, Casual,
 structured/literal collectors, future format IDs, zone 31, and the old raw-byte
 v3 bitmap. They also cover invalid checksums, truncation, nonminimal/overflowing
 bitmaps, empty structures, malformed UTF-8 and duplicate printings.
 
-The copied standalone codec passes all 10 valid and 17 invalid vectors outside
-the app. An independent Python decoder matches all 68 presets and the seven v4
-vectors, including the all-literal option and future IDs.
+The reference codec passes all 13 valid and 17 invalid vectors. These vectors
+can run independently of the app using the standalone codec files.
 
 ## Referral attribution
 
@@ -350,7 +357,7 @@ The collector imports the same schema; deploy its update before the new client.
 
 ## Acceptance before release
 
-- Agree the public wire format, full partner format list and Brawl meanings. Measure mixed-set decks.
+- Agree the public wire format with partners. Measure mixed-set decks.
 - Open a copied link as a fresh guest, choose singleplayer, and confirm the deck.
 - Open a link with a table UUID, join, and confirm deck selection through the relay.
 - Verify an existing selection is not replaced until requested.

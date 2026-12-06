@@ -24,16 +24,20 @@ type ManabrewDeckCode = Omit<DecodedDeckCode, "format" | "entries"> & {
   entries: (Omit<DeckCodeEntry, "zone"> & { zone: (typeof MANABREW_DECK_CODE_ZONES)[number] })[];
 };
 
-export function assertManabrewDeckCode(deck: DecodedDeckCode): asserts deck is ManabrewDeckCode {
-  if (!SUPPORTED_FORMATS.some((format) => format === deck.format))
+export function deckCodeToManabrew(deck: DecodedDeckCode, version = 4): ManabrewDeckCode {
+  if (version >= 4 && deck.format === "brawl")
+    throw new Error("This deck uses Historic Brawl, which Manabrew cannot import yet.");
+  const mappedFormat = deck.format === "standardbrawl" ? "brawl" : deck.format;
+  const format = SUPPORTED_FORMATS.find((format) => format === mappedFormat);
+  if (!format)
     throw new Error(`This deck uses format ${deck.format}, which Manabrew cannot import yet.`);
-  const unsupported = deck.entries.find(
-    (entry) => !MANABREW_DECK_CODE_ZONES.some((zone) => zone === entry.zone),
-  );
-  if (unsupported)
-    throw new Error(
-      `This deck includes zone ${unsupported.zone}, which Manabrew cannot import yet.`,
-    );
+  const entries = deck.entries.map((entry) => {
+    const zone = MANABREW_DECK_CODE_ZONES.find((zone) => zone === entry.zone);
+    if (!zone)
+      throw new Error(`This deck includes zone ${entry.zone}, which Manabrew cannot import yet.`);
+    return { ...entry, zone };
+  });
+  return { ...deck, format, entries };
 }
 
 export function deckToDeckCode(deck: Deck): DecodedDeckCode {
@@ -49,5 +53,9 @@ export function deckToDeckCode(deck: Deck): DecodedDeckCode {
       entries.push({ zone, setCode, collectorNumber: cardNumber, count: 1 });
     }
   }
-  return { name: deck.name, format: deck.format, entries };
+  return {
+    name: deck.name,
+    format: deck.format === "brawl" ? "standardbrawl" : deck.format,
+    entries,
+  };
 }

@@ -300,6 +300,57 @@
         ]
       },
       "code": "mbx3.AwANTGVnYWN5IHBsYW5lcweBAQICAQIBAgAEb3BjMgECHGM"
+    },
+    {
+      "name": "format-limited",
+      "version": 4,
+      "deck": {
+        "name": "limited",
+        "format": "limited",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAAHbGltaXRlZBgBAQICAQLzmQ"
+    },
+    {
+      "name": "format-brawl",
+      "version": 4,
+      "deck": {
+        "name": "brawl",
+        "format": "brawl",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAAFYnJhd2wJAQECAgECzf8"
+    },
+    {
+      "name": "format-standardbrawl",
+      "version": 4,
+      "deck": {
+        "name": "standardbrawl",
+        "format": "standardbrawl",
+        "entries": [
+          {
+            "zone": "cards",
+            "setCode": "mh2",
+            "collectorNumber": "1",
+            "count": 1
+          }
+        ]
+      },
+      "code": "mbx4.BAANc3RhbmRhcmRicmF3bA4BAQICAQIB0Q"
     }
   ],
   "invalid": [

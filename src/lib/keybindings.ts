@@ -12,7 +12,7 @@ export interface KeybindingDef {
   category: string;
   defaultCombo: KeyCombo;
   defaultCode?: string;
-  allowInEditable?: boolean | string;
+  allowInEditable?: boolean;
 }
 
 const virtualTextInputOwners = new Set<object>();
@@ -37,8 +37,6 @@ function defineKeybindings<const T extends readonly KeybindingDef[]>(
 ): readonly (T[number] & KeybindingDef)[] {
   return definitions;
 }
-
-export const SCRYFALL_QUERY_EDITOR = "[data-scryfall-query-editor]";
 
 export const KEYBINDINGS = defineKeybindings([
   {
@@ -199,7 +197,6 @@ export const KEYBINDINGS = defineKeybindings([
     label: `Show keyboard shortcuts`,
     category: "Help",
     defaultCombo: { key: "?", shift: true },
-    allowInEditable: SCRYFALL_QUERY_EDITOR,
   },
   {
     id: "card-search-focus",

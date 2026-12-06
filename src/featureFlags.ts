@@ -24,8 +24,17 @@ export const featureFlags = {
   cardFoil: true,
 } as const;
 
-export const COLLECTION_SCANNER_PACK_AVAILABLE =
-  import.meta.env.VITE_COLLECTION_SCANNER_PACK === "approved";
+export function isCollectionRecognitionAvailable(): boolean {
+  return (
+    import.meta.env.VITE_COLLECTION_SCANNER_PACK === "approved" &&
+    window.isSecureContext &&
+    (location.protocol === "https:" || location.protocol === "http:") &&
+    typeof OffscreenCanvas !== "undefined" &&
+    typeof createImageBitmap === "function" &&
+    typeof DecompressionStream !== "undefined" &&
+    typeof TextDecoderStream !== "undefined"
+  );
+}
 
 export type FeatureFlag = keyof typeof featureFlags;
 

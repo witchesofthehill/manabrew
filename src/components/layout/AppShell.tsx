@@ -13,7 +13,6 @@ import { useLimitedSessionRecovery } from "@/hooks/useLimitedSessionRecovery";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { ScryfallSearchHelpContext } from "@/components/editor/scryfallSearchHelpContext";
-import { SCRYFALL_QUERY_EDITOR } from "@/lib/keybindings";
 import { RoomInviteOverlay } from "@/components/lobby/RoomInviteOverlay";
 import { IronsmithUnsupportedDeckModal } from "@/components/IronsmithUnsupportedDeckModal";
 import { GuestNameConflictModal } from "@/components/GuestNameConflictModal";
@@ -60,6 +59,8 @@ export function AppShell() {
     pathname.startsWith(ROUTES.GAUNTLET);
   const isImmersiveRoute = isGameRoute || isCompanionRoute || isLimitedTableRoute;
   const isPlayHome = pathname === ROUTES.PLAY;
+  const scannerOpen =
+    pathname === ROUTES.MY_COLLECTION && new URLSearchParams(location.search).get("tab") === "scan";
   const usesSubtleBackdrop =
     pathname.startsWith(ROUTES.SEARCH) ||
     pathname.startsWith(ROUTES.DECK_EDITOR) ||
@@ -140,8 +141,8 @@ export function AppShell() {
       navigate(ROUTES.SETTINGS);
     },
     "show-shortcuts": () => {
-      const inQuery = document.activeElement?.closest(SCRYFALL_QUERY_EDITOR);
-      setHelpDialog((current) => (current ? null : inQuery ? "scryfall" : "shortcuts"));
+      if (scannerOpen) return false;
+      setHelpDialog((current) => (current ? null : "shortcuts"));
     },
   });
 
@@ -149,7 +150,7 @@ export function AppShell() {
     <TopBarOverrideContext.Provider value={setTopBarOverride}>
       <div className="h-[100dvh] overflow-hidden flex flex-col">
         <StatusBanner />
-        {helpDialog && (
+        {helpDialog && !scannerOpen && (
           <KeyboardShortcutsDialog
             scryfall={helpDialog === "scryfall"}
             onClose={() => setHelpDialog(null)}

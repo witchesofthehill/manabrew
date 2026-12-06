@@ -169,10 +169,7 @@ export function ScryfallQueryEditor({
   }, [value]);
 
   return (
-    <div
-      className="flex min-w-0 items-start gap-1 [--query-min-height:max(2.25rem,var(--ui-control-height))]"
-      data-scryfall-query-editor=""
-    >
+    <div className="flex min-w-0 items-start gap-1 [--query-min-height:max(2.25rem,var(--ui-control-height))]">
       <div
         ref={hostRef}
         className={cn(

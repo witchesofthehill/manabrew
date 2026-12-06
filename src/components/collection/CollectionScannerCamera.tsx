@@ -7,7 +7,6 @@ interface ScannerCameraProps {
   video: Ref<HTMLVideoElement>;
   camera: "off" | "starting" | "live";
   cameraAllowed: boolean;
-  photoAllowed: boolean;
   captureDisabled: boolean;
   photoDisabled: boolean;
   progress: { loaded: number; total: number } | null;
@@ -29,7 +28,6 @@ export function CollectionScannerCamera({
   video,
   camera,
   cameraAllowed,
-  photoAllowed,
   captureDisabled,
   photoDisabled,
   progress,
@@ -68,11 +66,9 @@ export function CollectionScannerCamera({
           ? "Waiting for camera permission…"
           : live
             ? liveStatus
-            : !photoAllowed
-              ? "Camera and photo scanning are not supported here. Find the card by name."
-              : !cameraAllowed
-                ? "Use a photo or find a card by name."
-                : null;
+            : !cameraAllowed
+              ? "Use a photo or find a card by name."
+              : null;
 
   return (
     <>
@@ -140,22 +136,20 @@ export function CollectionScannerCamera({
               Cancel scan
             </Button>
           )}
-          {photoAllowed && (
-            <Button
-              variant={cameraAllowed ? "outline" : "primary"}
-              size="sm"
-              className={cn(cameraAllowed && "max-sm:w-9 max-sm:px-0")}
-              aria-label="Use photo"
-              title="Use photo"
-              disabled={captureDisabled || photoDisabled}
-              onClick={() => photos.current?.click()}
-            >
-              <ImageUp aria-hidden="true" />
-              <span className={cn(cameraAllowed && "hidden sm:inline")}>Use photo</span>
-            </Button>
-          )}
           <Button
-            variant={photoAllowed ? "outline" : "primary"}
+            variant={cameraAllowed ? "outline" : "primary"}
+            size="sm"
+            className={cn(cameraAllowed && "max-sm:w-9 max-sm:px-0")}
+            aria-label="Use photo"
+            title="Use photo"
+            disabled={captureDisabled || photoDisabled}
+            onClick={() => photos.current?.click()}
+          >
+            <ImageUp aria-hidden="true" />
+            <span className={cn(cameraAllowed && "hidden sm:inline")}>Use photo</span>
+          </Button>
+          <Button
+            variant="outline"
             size="sm"
             className="max-sm:w-9 max-sm:px-0"
             aria-label="Find card"

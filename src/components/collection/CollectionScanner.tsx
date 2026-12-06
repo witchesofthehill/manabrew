@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { COLLECTION_SCANNER_PACK_AVAILABLE } from "@/featureFlags";
 import { useIsDesktop } from "@/hooks/useBreakpoints";
 import { collectionCardKey } from "@/lib/collection";
 import { ROUTES } from "@/lib/constants";
@@ -41,9 +40,13 @@ const PRINTING_CHECK_TIMEOUT_MS = 15_000;
 export default function CollectionScanner({
   accountId,
   onClose,
+  recognitionAvailable,
+  onReviewSync,
 }: {
   accountId: string;
   onClose: () => void;
+  recognitionAvailable: boolean;
+  onReviewSync: () => void;
 }) {
   const navigate = useNavigate();
   const sessionExpired = useAuthStore((state) => state.expiredAccountId === accountId);
@@ -69,15 +72,8 @@ export default function CollectionScanner({
   const showSignIn = useSignInDialog((state) => state.show);
   const signingIn = useSignInDialog((state) => state.open);
   const draftKey = `manabrew-collection-scan:${accountId}`;
-  const photoAllowed =
-    COLLECTION_SCANNER_PACK_AVAILABLE &&
-    window.isSecureContext &&
-    (location.protocol === "https:" || location.protocol === "http:") &&
-    typeof OffscreenCanvas !== "undefined" &&
-    typeof createImageBitmap === "function" &&
-    typeof DecompressionStream !== "undefined" &&
-    typeof TextDecoderStream !== "undefined";
-  const cameraAllowed = photoAllowed && !!navigator.mediaDevices?.getUserMedia;
+  const manual = !recognitionAvailable;
+  const cameraAllowed = recognitionAvailable && !!navigator.mediaDevices?.getUserMedia;
   const desktop = useIsDesktop();
   const [restoredEntries] = useState<ScannerEntry[]>(() => {
     try {
@@ -87,11 +83,13 @@ export default function CollectionScanner({
     }
   });
   const [entries, setEntries] = useState(restoredEntries);
-  const [reviewing, setReviewing] = useState(restoredEntries.length > 0);
+  const [reviewing, setReviewing] = useState(manual || restoredEntries.length > 0);
   const [panelPreference, setPanelPreference] = useState<boolean | null>(null);
-  const dockPanel = desktop && reviewing;
+  const dockPanel = !manual && desktop && reviewing;
   const panelOpen = panelPreference ?? dockPanel;
-  const [selected, setSelected] = useState<number | "manual" | null>(null);
+  const [selected, setSelected] = useState<number | "manual" | null>(
+    manual && restoredEntries.length === 0 ? "manual" : null,
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [setLock, setSetLock] = useState("");
@@ -122,12 +120,16 @@ export default function CollectionScanner({
     };
   }, [checking]);
   const accountIsCurrent = () => useAuthStore.getState().account?.id === accountId;
+  const ownsBatch = () => {
+    const { account, expiredAccountId } = useAuthStore.getState();
+    return (account?.id ?? expiredAccountId) === accountId;
+  };
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       entries.length > 0 &&
       !committed.current &&
       !(draftSavedForSignIn.current && signingIn) &&
-      (accountIsCurrent() || useAuthStore.getState().expiredAccountId === accountId) &&
+      ownsBatch() &&
       (currentLocation.pathname !== nextLocation.pathname ||
         currentLocation.search !== nextLocation.search),
   );
@@ -304,6 +306,10 @@ export default function CollectionScanner({
   }, [clearSavedDraft, entries, saveRecoveryDraft, sessionExpired]);
 
   function recoverCollection() {
+    if (!sessionExpired && collectionIssue === "unconfirmed") {
+      onReviewSync();
+      return;
+    }
     if (!sessionExpired) {
       void useCollectionStore.getState().initialize(accountId);
       return;
@@ -339,12 +345,12 @@ export default function CollectionScanner({
     if (!accountIsCurrent() && expiredAccountId !== accountId) return;
     committed.current = true;
     clearSavedDraft();
-    if (!pendingSync) toast.success("Scanned cards added to My Collection.");
+    if (!pendingSync) toast.success("Cards added to My Collection.");
     onClose();
   }
 
   function createDeck() {
-    if (!canOutput || outputInFlight.current || (!accountIsCurrent() && !sessionExpired)) return;
+    if (!canOutput || outputInFlight.current || !ownsBatch()) return;
     outputInFlight.current = true;
     try {
       const cards: DeckCard[] = [];
@@ -355,7 +361,7 @@ export default function CollectionScanner({
         }
       }
       const id = useDeckStore.getState().addSavedDeck({
-        name: "Scanned cards",
+        name: manual ? "Collection draft" : "Scanned cards",
         format: "standard",
         draft: true,
         cards,
@@ -373,14 +379,15 @@ export default function CollectionScanner({
   const panel = (
     <CollectionScannerPanel
       mode={dockPanel ? "dock" : reviewing ? "inline" : "drawer"}
-      open={reviewing ? panelOpen || !desktop : drawerOpen}
+      open={reviewing ? !dockPanel || panelOpen : drawerOpen}
       entries={entries}
       copies={copies}
       entry={entry}
       saving={saving}
+      manual={manual}
       onInspect={setSelected}
       onChoose={(card) => {
-        if (outputInFlight.current || !accountIsCurrent() || !entry) return;
+        if (outputInFlight.current || !ownsBatch() || !entry) return;
         addPrinting(card, entry);
         if (entry === "manual") setSelected(null);
       }}
@@ -435,7 +442,7 @@ export default function CollectionScanner({
           </DialogClose>
           {reviewing && (
             <h1 ref={stageTitle} tabIndex={-1} className="text-xl font-semibold">
-              Review scans
+              {manual ? "Add cards manually" : "Review scans"}
             </h1>
           )}
         </div>
@@ -466,10 +473,14 @@ export default function CollectionScanner({
         )}
       </header>
       {reviewing ? (
-        <section aria-label="Review scans" className="@container flex min-h-0 min-w-0 flex-1">
+        <section
+          aria-label={manual ? "Add cards manually" : "Review scans"}
+          className="@container flex min-h-0 min-w-0 flex-1"
+        >
           <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain md:pr-4">
             <CollectionScannerReview
               copies={copies}
+              manual={manual}
               pendingCount={pendingCount}
               checkingCount={checkingCount}
               saving={saving}
@@ -480,16 +491,24 @@ export default function CollectionScanner({
               collectionIssue={collectionIssue}
               onRecoverCollection={recoverCollection}
               error={error}
-              onResume={() => {
-                setError("");
-                setSelected(null);
-                setReviewing(false);
-                closeButton.current?.focus();
-              }}
+              onResume={
+                manual && selected === "manual"
+                  ? undefined
+                  : () => {
+                      setError("");
+                      if (manual) {
+                        setSelected("manual");
+                      } else {
+                        setSelected(null);
+                        setReviewing(false);
+                        closeButton.current?.focus();
+                      }
+                    }
+              }
               onCreateDeck={createDeck}
               onSave={() => void addToCollection()}
             >
-              {!desktop && panel}
+              {!dockPanel && panel}
             </CollectionScannerReview>
           </div>
           {dockPanel && panel}
@@ -499,7 +518,6 @@ export default function CollectionScanner({
           video={capture.video}
           camera={capture.camera}
           cameraAllowed={cameraAllowed}
-          photoAllowed={photoAllowed}
           captureDisabled={captureDisabled || setPickerOpen}
           photoDisabled={checkingCount >= MAX_CHECKING_PRINTINGS}
           progress={capture.progress}
@@ -533,18 +551,16 @@ export default function CollectionScanner({
             )
           }
           settings={
-            photoAllowed && (
-              <CollectionScannerSettings
-                setLock={setLock}
-                pickerOpen={setPickerOpen}
-                disabled={captureDisabled}
-                onSetLock={(set) => {
-                  presentation.interrupt();
-                  setSetLock(set);
-                }}
-                onPickerOpen={setSetPickerOpen}
-              />
-            )
+            <CollectionScannerSettings
+              setLock={setLock}
+              pickerOpen={setPickerOpen}
+              disabled={captureDisabled}
+              onSetLock={(set) => {
+                presentation.interrupt();
+                setSetLock(set);
+              }}
+              onPickerOpen={setSetPickerOpen}
+            />
           }
           onStart={() => {
             setScanNotice(null);
@@ -571,7 +587,7 @@ export default function CollectionScanner({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Leave the scan session?</DialogTitle>
+            <DialogTitle>Leave this batch?</DialogTitle>
             <DialogDescription>
               {saving
                 ? "Your collection is still saving."

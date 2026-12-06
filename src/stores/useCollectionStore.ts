@@ -29,6 +29,7 @@ class CollectionSyncUnconfirmedError extends Error {}
 
 type SyncFailure = "transient" | "rate-limit" | "rejected" | "storage" | "unconfirmed";
 type Quantities = Record<string, number>;
+type CollectionChanges = Record<string, { add: number } | { set: number }>;
 
 function syncFailure(error: unknown): SyncFailure {
   if (error instanceof CollectionSyncUnconfirmedError) return "unconfirmed";
@@ -90,8 +91,10 @@ function toPayload(quantities: Record<string, number>, version: number) {
 interface PendingAccountCollection {
   quantities: Record<string, number>;
   syncedQuantities?: Record<string, number>;
+  changes?: CollectionChanges;
   attemptedVersion?: number;
   attemptedQuantities?: Quantities;
+  attemptedChanges?: CollectionChanges;
   rejected?: true;
 }
 
@@ -147,16 +150,24 @@ function clearPendingAccountCollection(
   }
 }
 
-function applyCollectionDelta(
-  base: Record<string, number>,
-  desired: Record<string, number>,
-  remote: Record<string, number>,
-): Record<string, number> {
+function collectionChanges(draft: PendingAccountCollection): CollectionChanges {
+  if (draft.changes) return draft.changes;
+  const changes: CollectionChanges = {};
+  const base = draft.syncedQuantities ?? {};
+  for (const key of new Set([...Object.keys(base), ...Object.keys(draft.quantities)])) {
+    if ((base[key] ?? 0) !== (draft.quantities[key] ?? 0)) {
+      changes[key] = { set: draft.quantities[key] ?? 0 };
+    }
+  }
+  return changes;
+}
+
+function applyCollectionDelta(changes: CollectionChanges, remote: Quantities): Quantities {
   const merged = { ...remote };
-  for (const cardKey of new Set([...Object.keys(base), ...Object.keys(desired)])) {
-    if ((base[cardKey] ?? 0) === (desired[cardKey] ?? 0)) continue;
-    if ((desired[cardKey] ?? 0) > 0) merged[cardKey] = desired[cardKey];
-    else delete merged[cardKey];
+  for (const [key, change] of Object.entries(changes)) {
+    const quantity = "add" in change ? (remote[key] ?? 0) + change.add : change.set;
+    if (quantity > 0) merged[key] = quantity;
+    else delete merged[key];
   }
   return merged;
 }
@@ -189,36 +200,60 @@ function requireCurrentAccount(accountId: string, generation: number) {
   }
 }
 
-function rebaseDraft(draft: PendingAccountCollection, remote: Quantities): Quantities {
-  return draft.syncedQuantities
-    ? applyCollectionDelta(draft.syncedQuantities, draft.quantities, remote)
-    : mergeDeviceCollection(draft.quantities, remote);
+function rebaseDraft(
+  draft: PendingAccountCollection,
+  remote: Quantities,
+  version: number,
+): Quantities {
+  if (!draft.changes && !draft.syncedQuantities) {
+    return mergeDeviceCollection(draft.quantities, remote);
+  }
+  const changes = collectionChanges(draft);
+  return applyCollectionDelta(
+    draft.attemptedVersion !== undefined && draft.attemptedVersion !== version
+      ? Object.fromEntries(
+          Object.keys(changes).map((key) => [key, { set: draft.quantities[key] ?? 0 }]),
+        )
+      : changes,
+    remote,
+  );
 }
 
 async function uploadDraft(accountId: string, generation: number, draft: PendingAccountCollection) {
   requireCurrentAccount(accountId, generation);
   let { quantities, syncedQuantities, version } = useCollectionStore.getState();
-  for (let attempt = 0; !equalQuantities(quantities, syncedQuantities); attempt++) {
+  for (let attempt = 0; ; attempt++) {
     const uncertain = draft.attemptedVersion !== undefined;
+    // Matching counts cannot identify an additive write without a request identity.
     if (
       uncertain &&
       draft.attemptedVersion !== version &&
-      !equalQuantities(
-        rebaseDraft(
-          {
-            quantities: draft.attemptedQuantities ?? draft.quantities,
-            syncedQuantities: draft.syncedQuantities,
-          },
+      (Object.values(draft.attemptedChanges ?? collectionChanges(draft)).some(
+        (change) => "add" in change,
+      ) ||
+        !equalQuantities(
+          rebaseDraft(
+            {
+              quantities: draft.attemptedQuantities ?? draft.quantities,
+              syncedQuantities: draft.syncedQuantities,
+            },
+            syncedQuantities,
+            version,
+          ),
           syncedQuantities,
-        ),
-        syncedQuantities,
-      )
+        ))
     ) {
       throw new CollectionSyncUnconfirmedError();
     }
+    if (
+      equalQuantities(quantities, syncedQuantities) &&
+      (!uncertain || draft.attemptedVersion !== version)
+    )
+      break;
     const sending = {
       quantities,
       syncedQuantities,
+      changes: draft.changes,
       attemptedVersion: version,
     };
     writePendingAccountCollection(accountId, sending);
@@ -228,7 +263,7 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
       version = saved.version ?? version + 1;
       break;
     } catch (error) {
-      const previous = uncertain ? draft : { quantities, syncedQuantities };
+      const previous = uncertain ? draft : { quantities, syncedQuantities, changes: draft.changes };
       if (error instanceof HubRequestNotDispatchedError) {
         writePendingAccountCollection(accountId, previous, sending);
         throw error;
@@ -258,7 +293,7 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
           throw readError;
         }
         requireCurrentAccount(accountId, generation);
-        quantities = rebaseDraft(draft, remote.quantities);
+        quantities = rebaseDraft(draft, remote.quantities, remote.version);
         syncedQuantities = remote.quantities;
         version = remote.version;
         setAccountSnapshot(version, syncedQuantities, quantities);
@@ -279,7 +314,7 @@ async function uploadDraft(accountId: string, generation: number, draft: Pending
 }
 
 function editCollection(
-  update: (current: Quantities) => Quantities,
+  update: (current: Quantities) => { quantities: Quantities; changes: CollectionChanges },
   expectedAccountId = useAuthStore.getState().account?.id ?? null,
 ): Promise<void> {
   const generation = collectionGeneration;
@@ -288,7 +323,7 @@ function editCollection(
     if (!expectedAccountId) {
       if (useAuthStore.getState().account || state.accountId)
         throw new Error("Collection account changed");
-      const quantities = update(state.quantities);
+      const { quantities } = update(state.quantities);
       localStorage.setItem(LOCAL_COLLECTION_KEY, JSON.stringify(quantities));
       useCollectionStore.setState({ quantities });
       return;
@@ -302,16 +337,40 @@ function editCollection(
     ) {
       throw new Error("Load your collection before editing it");
     }
-    const quantities = update(state.quantities);
-    if (equalQuantities(quantities, state.quantities)) return;
+    const { quantities, changes: edits } = update(state.quantities);
+    if (
+      Object.keys(edits).length === 0 ||
+      (equalQuantities(quantities, state.quantities) && !state.pendingSync)
+    )
+      return;
     const previous = state.pendingSync ? readPendingAccountCollection(expectedAccountId) : null;
+    const changes = {
+      ...collectionChanges(
+        previous ?? {
+          quantities: state.quantities,
+          syncedQuantities: state.syncedQuantities,
+        },
+      ),
+    };
+    for (const [key, edit] of Object.entries(edits)) {
+      const previousChange = changes[key];
+      changes[key] =
+        "set" in edit || (previousChange && "set" in previousChange)
+          ? { set: quantities[key] ?? 0 }
+          : { add: (previousChange?.add ?? 0) + edit.add };
+    }
     const draft = {
       quantities,
       syncedQuantities: state.syncedQuantities,
+      changes,
       attemptedVersion: previous?.attemptedVersion,
       attemptedQuantities:
         previous?.attemptedVersion !== undefined
           ? (previous.attemptedQuantities ?? previous.quantities)
+          : undefined,
+      attemptedChanges:
+        previous?.attemptedVersion !== undefined
+          ? (previous.attemptedChanges ?? collectionChanges(previous))
           : undefined,
     };
     writePendingAccountCollection(expectedAccountId, draft);
@@ -449,7 +508,9 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
           }
         }
       }
-      const quantities = draft ? rebaseDraft(draft, remote.quantities) : remote.quantities;
+      const quantities = draft
+        ? rebaseDraft(draft, remote.quantities, remote.version)
+        : remote.quantities;
       setAccountSnapshot(remote.version, remote.quantities, quantities);
       set({ pendingSync: !!draft });
       if (!draft) {
@@ -499,17 +560,22 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
       const quantities = { ...current };
       if (quantity > 0) quantities[key] = Math.floor(quantity);
       else delete quantities[key];
-      return quantities;
+      return { quantities, changes: { [key]: { set: quantities[key] ?? 0 } } };
     }, expectedAccountId),
   mergeQuantities: (imported, expectedAccountId) =>
     editCollection((current) => {
       const quantities = { ...current };
+      const changes: CollectionChanges = {};
       for (const [cardKey, quantity] of Object.entries(imported)) {
         const key = cardKey.toLowerCase();
         const amount = Math.max(0, Math.floor(quantity));
-        if (amount > 0) quantities[key] = (quantities[key] ?? 0) + amount;
+        if (amount > 0) {
+          quantities[key] = (quantities[key] ?? 0) + amount;
+          const previous = changes[key];
+          changes[key] = { add: (previous && "add" in previous ? previous.add : 0) + amount };
+        }
       }
-      return quantities;
+      return { quantities, changes };
     }, expectedAccountId),
   replaceQuantities: (
     replacement,

@@ -16,12 +16,14 @@ type ScanEdit = Partial<Pick<ScannedPrinting, "quantity" | "foil" | "condition">
 
 export function CollectionScannerInspect({
   entry,
+  manual,
   onChoose,
   onEdit,
   onRemove,
   onBack,
 }: {
   entry: ScannerEntry | "manual";
+  manual: boolean;
   onChoose: (card: ScryfallCard) => void;
   onEdit: (id: number, edit: ScanEdit) => void;
   onRemove: (id: number) => void;
@@ -51,7 +53,7 @@ export function CollectionScannerInspect({
       className="justify-self-start text-destructive"
       onClick={() => onRemove(entry.id)}
     >
-      Remove scan
+      {manual ? "Remove card" : "Remove scan"}
     </Button>
   );
 
@@ -63,7 +65,8 @@ export function CollectionScannerInspect({
         className="justify-self-start"
         onClick={changing ? () => setChanging(false) : onBack}
       >
-        <ArrowLeft aria-hidden="true" /> {changing ? "Back to card" : "Back to scans"}
+        <ArrowLeft aria-hidden="true" />{" "}
+        {changing ? "Back to card" : manual ? "Back to batch" : "Back to scans"}
       </Button>
       <div className="grid gap-1">
         <h3 ref={title} tabIndex={-1} className="text-xl font-semibold leading-tight wrap-anywhere">

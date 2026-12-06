@@ -61,13 +61,7 @@ export function useKeybindings(
           (!scope?.current || !modal.contains(scope.current))
         )
           continue;
-        const editable = def.allowInEditable;
-        if (
-          editableTarget &&
-          editable !== true &&
-          !(editable && e.target instanceof HTMLElement && e.target.closest(editable))
-        )
-          continue;
+        if (editableTarget && !def.allowInEditable) continue;
         const combo = resolveCombo(def.id, overrides);
         if (!combo) continue;
         const actual =

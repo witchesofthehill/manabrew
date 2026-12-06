@@ -17,6 +17,7 @@ export function CollectionScannerPanel({
   copies,
   entry,
   saving,
+  manual,
   onInspect,
   onChoose,
   onEdit,
@@ -31,6 +32,7 @@ export function CollectionScannerPanel({
   copies: number;
   entry: ScannerEntry | "manual" | undefined;
   saving: boolean;
+  manual: boolean;
   onInspect: (id: number) => void;
   onBack: () => void;
   onClose: () => void;
@@ -83,13 +85,17 @@ export function CollectionScannerPanel({
         <CollectionScannerInspect
           key={entry === "manual" ? entry : entry.id}
           entry={entry}
+          manual={manual}
           onChoose={onChoose}
           onEdit={onEdit}
           onRemove={onRemove}
           onBack={onBack}
         />
       ) : entries.length ? (
-        <ul aria-label="Scanned cards, newest first" className="divide-y">
+        <ul
+          aria-label={manual ? "Cards to add, newest first" : "Scanned cards, newest first"}
+          className="divide-y"
+        >
           {entries
             .slice()
             .reverse()
@@ -146,7 +152,9 @@ export function CollectionScannerPanel({
             <Layers className="mb-1 size-8 text-muted-foreground" strokeWidth={1.5} aria-hidden />
             <p className="text-ui-label font-semibold">No cards yet</p>
             <p className="text-ui-body text-muted-foreground">
-              Scan a card to review its printing, finish, condition, and quantity before saving.
+              {manual
+                ? "Find a card to add it to this batch."
+                : "Scan a card to review its printing, finish, condition, and quantity before saving."}
             </p>
           </div>
         </div>
@@ -160,7 +168,7 @@ export function CollectionScannerPanel({
         {preview && <div className="sticky top-0 z-10 bg-background">{preview}</div>}
         {!entry && (
           <h2 className="flex items-center gap-2 py-2 text-ui-body font-semibold">
-            Scanned cards {count}
+            {manual ? "Cards to add" : "Scanned cards"} {count}
           </h2>
         )}
         {content}

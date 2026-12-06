@@ -65,16 +65,10 @@ export function ScryfallSyntaxCheatSheet() {
               : "No matching syntax. Try a filter name like color or an alias like mv:.")}
         </p>
         {!searching && (
-          <div className="space-y-2 text-ui-label text-muted-foreground">
-            <p>
-              Press <kbd className="font-mono text-foreground">Ctrl+Space</kbd> in the query editor
-              to see suggestions. Use the arrow keys to select one and Enter to insert it.
-            </p>
-            <p>
-              If the help shortcut intercepts a question mark in your query, paste the character or
-              change Show keyboard shortcuts in Preferences.
-            </p>
-          </div>
+          <p className="text-ui-label text-muted-foreground">
+            Press <kbd className="font-mono text-foreground">Ctrl+Space</kbd> in the query editor to
+            see suggestions. Use the arrow keys to select one and Enter to insert it.
+          </p>
         )}
         <Button
           variant="link"

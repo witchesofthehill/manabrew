@@ -1,11 +1,12 @@
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { getCardBySetAndNumber, searchCards } from "@/api/scryfall";
+import { getCardBySetAndNumber } from "@/api/scryfall";
+import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { paperPrinting } from "@/lib/collection";
 import type { ScannerCandidate } from "@/lib/collectionScanner.types";
-import { chooseImageUrisForCard } from "@/stores/useScryfallStore";
+import { chooseImageUrisForCard, useScryfallStore } from "@/stores/useScryfallStore";
 import type { ScryfallCard } from "@/types/scryfall";
 import { CollectionScannerCard } from "./CollectionScannerCard";
 import { CollectionScannerPrintingResults } from "./CollectionScannerPrintingResults";
@@ -27,8 +28,11 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
       : "",
   );
   const [results, setResults] = useState<ScryfallCard[] | null>(null);
+  const [sort, setSort] = useState("name");
+  const [search, setSearch] = useState({ text: "", page: 0, hasMore: false });
   const [printingName, setPrintingName] = useState(current?.name ?? "");
-  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "loading-more" | "error">("idle");
+  const [error, setError] = useState("");
   const [previews, setPreviews] = useState(new Map<string, ScryfallCard>());
   const request = useRef(0);
   useEffect(
@@ -54,23 +58,38 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
     };
   }, [review]);
 
-  async function findPrintings() {
-    const text = query.trim();
-    if (!text || status === "loading") return;
+  async function findPrintings(text = query.trim(), order = sort, page = 1) {
+    if (!text || (page > 1 && (status === "loading" || status === "loading-more"))) return;
     const id = ++request.current;
-    setStatus("loading");
-    setPrintingName("");
-    setResults(null);
+    setStatus(page === 1 ? "loading" : "loading-more");
+    setError("");
+    if (page === 1) {
+      setPrintingName("");
+      setResults(null);
+      setSearch({ text, page: 0, hasMore: false });
+    }
+    const code = parsePrintingCode(text);
     try {
-      const code = parsePrintingCode(text);
-      const cards = code
-        ? [await getCardBySetAndNumber(code.set, code.collectorNumber)]
-        : (await searchCards(text, 1, "name")).data;
+      const response = code
+        ? { data: [await getCardBySetAndNumber(code.set, code.collectorNumber)], has_more: false }
+        : await useScryfallStore
+            .getState()
+            .searchCards(`(${text}) game:paper -is:digital`, page, order, undefined, text, true);
       if (request.current !== id) return;
-      setResults(cards.filter(paperPrinting).slice(0, 12));
+      const cards = response.data.filter(paperPrinting);
+      setResults((previous) => (page === 1 ? cards : [...(previous ?? []), ...cards]));
+      setSearch({ text, page, hasMore: response.has_more });
       setStatus("idle");
-    } catch {
-      if (request.current === id) setStatus("error");
+    } catch (error) {
+      if (request.current !== id) return;
+      const message =
+        page > 1
+          ? "Couldn't load more printings. Current results are kept. Try Load more again."
+          : code
+            ? "Couldn't look up that printing. Check the set and number or search by card name."
+            : "Couldn't search for paper printings. Check your search and try again.";
+      setError(error instanceof Error ? `${message} ${error.message}` : message);
+      setStatus("error");
     }
   }
 
@@ -82,11 +101,21 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
     }
     const id = ++request.current;
     setStatus("loading");
+    setError("");
     try {
       const card = await fetchScanCandidate(candidate);
-      if (request.current === id) onChoose(card);
-    } catch {
-      if (request.current === id) setStatus("error");
+      if (request.current === id) {
+        setStatus("idle");
+        onChoose(card);
+      }
+    } catch (error) {
+      if (request.current === id) {
+        setError(
+          "Couldn't load the suggested printing. Try it again or search by card name." +
+            (error instanceof Error ? ` ${error.message}` : ""),
+        );
+        setStatus("error");
+      }
     }
   }
 
@@ -154,6 +183,19 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
             placeholder="e.g. TDC 8"
           />
         </label>
+        <AppSelect
+          prefix="Sort"
+          value={sort}
+          onValueChange={(value) => {
+            setSort(value);
+            if (search.text && !parsePrintingCode(search.text))
+              void findPrintings(search.text, value);
+          }}
+        >
+          <AppSelectOption value="name">Name</AppSelectOption>
+          <AppSelectOption value="released">Release date</AppSelectOption>
+          <AppSelectOption value="set">Set and number</AppSelectOption>
+        </AppSelect>
         <Button
           type="submit"
           variant="outline"
@@ -165,14 +207,14 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
           Search
         </Button>
       </form>
-      {status === "loading" && (
+      {(status === "loading" || status === "loading-more") && (
         <p role="status" className="text-ui-meta">
-          Looking up printings…
+          {status === "loading-more" ? "Loading more printings…" : "Looking up printings…"}
         </p>
       )}
       {status === "error" && (
         <p role="alert" className="text-ui-meta text-destructive">
-          Couldn't look up that printing. Check the set and number or search by card name.
+          {error}
         </p>
       )}
       {results?.length === 0 && (
@@ -185,6 +227,9 @@ export function CollectionScannerLookup({ review, current, onChoose }: LookupPro
         printingName={printingName}
         current={current}
         loading={status === "loading"}
+        loadingMore={status === "loading-more"}
+        hasMore={search.hasMore}
+        onLoadMore={() => void findPrintings(search.text, sort, search.page + 1)}
         onChoose={onChoose}
         onChangePrintingName={setPrintingName}
       />

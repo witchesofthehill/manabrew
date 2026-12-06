@@ -5,6 +5,7 @@ import { CollectionSyncNotice } from "./CollectionSyncNotice";
 export function CollectionScannerReview({
   children,
   copies,
+  manual,
   pendingCount,
   checkingCount,
   saving,
@@ -21,6 +22,7 @@ export function CollectionScannerReview({
 }: {
   children?: ReactNode;
   copies: number;
+  manual: boolean;
   pendingCount: number;
   checkingCount: number;
   saving: boolean;
@@ -31,7 +33,7 @@ export function CollectionScannerReview({
   collectionIssue: "load" | "storage" | "unconfirmed" | null;
   onRecoverCollection: () => void;
   error: string;
-  onResume: () => void;
+  onResume?: () => void;
   onCreateDeck: () => void;
   onSave: () => void;
 }) {
@@ -58,7 +60,7 @@ export function CollectionScannerReview({
               : collectionIssue === "storage"
                 ? "Couldn’t prepare your device collection"
                 : collectionIssue === "unconfirmed"
-                  ? "Review sync in My Collection before adding this batch"
+                  ? "Review sync before adding this batch"
                   : !collectionReady
                     ? "Loading your collection…"
                     : error || undefined
@@ -67,28 +69,45 @@ export function CollectionScannerReview({
           error && !collectionReady
             ? error
             : sessionExpired
-              ? "Your scanned cards are still here. Sign in to the same account to continue."
+              ? "This batch is still here. Sign in to the same account to save it."
               : collectionIssue
                 ? "Your review is still here. You can still create a deck draft."
                 : undefined
         }
         action={
-          sessionExpired || collectionIssue === "load" || collectionIssue === "storage"
-            ? { label: sessionExpired ? "Sign in again" : "Try again", run: onRecoverCollection }
+          sessionExpired || collectionIssue
+            ? {
+                label: sessionExpired
+                  ? "Sign in again"
+                  : collectionIssue === "unconfirmed"
+                    ? "Review sync"
+                    : "Try again",
+                run: onRecoverCollection,
+              }
             : undefined
         }
         busy={!sessionExpired && loadingCollection}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" disabled={saving || sessionExpired} onClick={onResume}>
-          Scan more
-        </Button>
-        <Button variant="outline" disabled={!canSave} onClick={onCreateDeck}>
-          Create deck draft
-        </Button>
-        <Button variant="primary" disabled={!canSave || !collectionReady} onClick={onSave}>
-          {saving ? "Saving…" : `Add ${copies} to collection`}
-        </Button>
+        {onResume && (
+          <Button
+            variant="ghost"
+            disabled={saving || (sessionExpired && !manual)}
+            onClick={onResume}
+          >
+            {manual ? "Find card" : "Scan more"}
+          </Button>
+        )}
+        {(!manual || copies > 0) && (
+          <>
+            <Button variant="outline" disabled={!canSave} onClick={onCreateDeck}>
+              Create deck draft
+            </Button>
+            <Button variant="primary" disabled={!canSave || !collectionReady} onClick={onSave}>
+              {saving ? "Saving…" : `Add ${copies} to collection`}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

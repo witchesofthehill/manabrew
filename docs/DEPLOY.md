@@ -83,7 +83,7 @@ header {
 
 ## Collection scanner recognition pack
 
-Default web and native artifacts exclude the pinned Scryfall-derived recognition pack. They still offer manual scanner search, printing review, collection save, and deck drafts. A pack already staged under `public/collection-scanner/` is not copied into a default Vite build. The default Docker build does not stage it either.
+Default web and native artifacts exclude the pinned Scryfall-derived recognition pack. In **My Collection → Add manually**, you can find cards, review printings, save a batch to your collection, or create a deck draft. A pack already staged under `public/collection-scanner/` is not copied into a default Vite build. The default Docker build does not stage it either.
 
 No catalog redistribution clearance is recorded. Before distributing a recognition-enabled build, record approval for its intended audience, the pinned catalog and model revisions, the applicable terms, and the required notices and source offer. The code license alone does not grant rights to Scryfall-derived data or images. Internal access is not a substitute for that review.
 

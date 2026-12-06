@@ -163,6 +163,7 @@ describe("collection account saves", () => {
         "acct-1": {
           quantities: { "lightning bolt": 4 },
           syncedQuantities: {},
+          changes: { "lightning bolt": { set: 4 } },
           attemptedVersion: 0,
         },
       },
@@ -234,6 +235,7 @@ describe("collection account saves", () => {
         "acct-1": {
           quantities: { "lightning bolt": 3, "sol ring": 1 },
           syncedQuantities: { "lightning bolt": 1, "sol ring": 1 },
+          changes: { "lightning bolt": { set: 3 } },
           attemptedVersion: 3,
         },
       },
@@ -271,7 +273,7 @@ describe("collection account saves", () => {
     expect(localStorage.getItem("manabrew-pending-account-collection")).toBeNull();
   });
 
-  it("does not replay a write that arrived before its connection dropped", async () => {
+  it("keeps a lost additive response unconfirmed after the account advances", async () => {
     saveAccountCollection.mockRejectedValueOnce(new Error("connection lost"));
     await expect(
       useCollectionStore.getState().mergeQuantities({ counterspell: 2 }),
@@ -288,11 +290,11 @@ describe("collection account saves", () => {
 
     expect(useCollectionStore.getState()).toMatchObject({
       quantities: { counterspell: 2, "sol ring": 1 },
-      pendingSync: false,
-      syncError: null,
+      pendingSync: true,
+      syncError: "unconfirmed",
     });
     expect(saveAccountCollection).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem("manabrew-pending-account-collection")).toBeNull();
+    expect(localStorage.getItem("manabrew-pending-account-collection")).not.toBeNull();
   });
 
   it("does not apply an unstarted edit to a different account", async () => {

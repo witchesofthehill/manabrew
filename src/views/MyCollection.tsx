@@ -61,6 +61,7 @@ import { CollectionImportDialog } from "@/components/collection/CollectionImport
 import { CardPreviewDetails } from "@/components/game/CardPreviewDetails";
 import { CardPreviewRail } from "@/components/game/CardPreviewRail";
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
+import { isCollectionRecognitionAvailable } from "@/featureFlags";
 import { useCardCollection } from "@/hooks/useCardCollection";
 import { useCardPreview } from "@/hooks/useCardPreview";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
@@ -96,6 +97,7 @@ export default function MyCollection() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const [reviewSyncAccountId, setReviewSyncAccountId] = useState<string | null>(null);
   if (authStatus === "unknown") return null;
   if (authStatus !== "signedIn" && !expiredAccountId) {
     return <Navigate to={ROUTES.SETTINGS} replace />;
@@ -103,6 +105,10 @@ export default function MyCollection() {
   if (!accountId) return null;
 
   const showScanner = searchParams.get("tab") === "scan";
+  const recognitionAvailable = isCollectionRecognitionAvailable();
+  function setReviewSyncOpen(open: boolean) {
+    setReviewSyncAccountId(open ? accountId : null);
+  }
   function closeScanner() {
     if (location.state?.collectionScanner) {
       void navigate(-1);
@@ -135,6 +141,9 @@ export default function MyCollection() {
         key={accountId}
         accountId={accountId}
         sessionExpired={!signedInAccountId}
+        recognitionAvailable={recognitionAvailable}
+        reviewSyncOpen={reviewSyncAccountId === accountId}
+        setReviewSyncOpen={setReviewSyncOpen}
       />
       <DialogPortal>
         <DialogOverlay />
@@ -147,7 +156,9 @@ export default function MyCollection() {
             (event.currentTarget as HTMLElement).focus();
           }}
         >
-          <DialogTitle className="sr-only">Scan cards</DialogTitle>
+          <DialogTitle className="sr-only">
+            {recognitionAvailable ? "Scan cards" : "Add cards manually"}
+          </DialogTitle>
           <Suspense
             fallback={
               <div className="flex flex-wrap items-center gap-3">
@@ -155,13 +166,19 @@ export default function MyCollection() {
                   <Button variant="outline">Back to My Collection</Button>
                 </DialogClose>
                 <p role="status" className="text-ui-body">
-                  Opening scanner…
+                  {recognitionAvailable ? "Opening scanner…" : "Opening card lookup…"}
                 </p>
               </div>
             }
           >
             {showScanner && (
-              <CollectionScanner key={accountId} accountId={accountId} onClose={closeScanner} />
+              <CollectionScanner
+                key={accountId}
+                accountId={accountId}
+                recognitionAvailable={recognitionAvailable}
+                onClose={closeScanner}
+                onReviewSync={() => setReviewSyncOpen(true)}
+              />
             )}
           </Suspense>
         </DialogPrimitive.Content>
@@ -175,9 +192,15 @@ const EMPTY_COLLECTION: Record<string, number> = {};
 function CollectionInventory({
   accountId,
   sessionExpired,
+  recognitionAvailable,
+  reviewSyncOpen,
+  setReviewSyncOpen,
 }: {
   accountId: string;
   sessionExpired: boolean;
+  recognitionAvailable: boolean;
+  reviewSyncOpen: boolean;
+  setReviewSyncOpen: (open: boolean) => void;
 }) {
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
@@ -223,7 +246,7 @@ function CollectionInventory({
   const [editing, setEditing] = useState<{ cardKey: string; quantity: number }>();
   const [savingEntry, setSavingEntry] = useState(false);
   const [deleteVersion, setDeleteVersion] = useState<number | null>(null);
-  const [reviewSyncOpen, setReviewSyncOpen] = useState(false);
+  const syncReviewReturnFocus = useRef<{ trigger: HTMLElement; dialog: HTMLElement | null }>(null);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [view, setView] = useState<"list" | "grid">("grid");
   const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
@@ -418,16 +441,25 @@ function CollectionInventory({
       </span>
     </Button>
   );
+  const scanLabel = recognitionAvailable ? "Scan cards" : "Add manually";
+  const EntryIcon = recognitionAvailable ? ScanLine : Search;
   const scanAction = (
     <DialogTrigger asChild>
       <Button
         variant="primary"
         size={showLanding ? "lg" : "sm"}
-        className={cn(!showLanding && "min-h-9 @max-[28rem]/collection:px-2")}
-        title="Scan cards"
+        className={cn(
+          !showLanding && "min-h-9",
+          !showLanding && recognitionAvailable && "@max-[28rem]/collection:px-2",
+        )}
+        title={scanLabel}
       >
-        <ScanLine aria-hidden="true" />
-        <span className={cn(!showLanding && "@max-[28rem]/collection:sr-only")}>Scan cards</span>
+        <EntryIcon aria-hidden="true" />
+        <span
+          className={cn(!showLanding && recognitionAvailable && "@max-[28rem]/collection:sr-only")}
+        >
+          {scanLabel}
+        </span>
       </Button>
     </DialogTrigger>
   );
@@ -522,14 +554,13 @@ function CollectionInventory({
         : "You’re still signed in. Try loading your cards again.",
       action: reload,
     };
-  } else if (writeFailed) {
+  } else if (writeFailed && syncError !== "unconfirmed") {
     notice = {
       title: "Couldn’t save that change",
       description: pending
         ? "This edit wasn’t saved. Your earlier changes are still waiting to sync."
         : "Your collection wasn’t updated. Try the edit again.",
-      action:
-        pending && syncError !== "rejected" && syncError !== "unconfirmed" ? syncNow : undefined,
+      action: pending && syncError !== "rejected" ? syncNow : undefined,
     };
   } else if (syncError === "rejected" || syncError === "unconfirmed") {
     notice = {
@@ -540,13 +571,7 @@ function CollectionInventory({
           : "Your changes are on this device. The server rejected them. Review your entries or export a copy.",
       action:
         syncError === "unconfirmed"
-          ? {
-              label: "Review sync",
-              run: () => {
-                setDiscardFailed(false);
-                setReviewSyncOpen(true);
-              },
-            }
+          ? { label: "Review sync", run: () => setReviewSyncOpen(true) }
           : { label: "Export CSV", run: exportCollection },
     };
   } else if (syncError) {
@@ -992,14 +1017,36 @@ function CollectionInventory({
       />
       <Dialog
         open={reviewSyncOpen && !sessionExpired && syncError === "unconfirmed"}
-        onOpenChange={setReviewSyncOpen}
+        onOpenChange={(open) => {
+          if (!open) setDiscardFailed(false);
+          setReviewSyncOpen(open);
+        }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent
+          className="max-w-md"
+          onOpenAutoFocus={() => {
+            const trigger = document.activeElement;
+            syncReviewReturnFocus.current =
+              trigger instanceof HTMLElement
+                ? { trigger, dialog: trigger.closest<HTMLElement>('[role="dialog"]') }
+                : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const previous = syncReviewReturnFocus.current;
+            syncReviewReturnFocus.current = null;
+            const target = previous?.trigger.isConnected
+              ? previous.trigger
+              : (previous?.dialog ?? queryInputRef.current ?? browseTrigger.current);
+            target?.focus({ preventScroll: true });
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Keep the account copy?</DialogTitle>
             <DialogDescription>
-              Your account collection won’t change. This removes the unconfirmed changes from this
-              device. Export a copy first if you want to review them later.
+              This removes the unconfirmed collection changes from this device. It does not change
+              your account collection or any cards in an open batch. Export a copy to review the
+              changes later.
             </DialogDescription>
           </DialogHeader>
           {discardFailed && (
@@ -1008,7 +1055,13 @@ function CollectionInventory({
             </p>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setReviewSyncOpen(false)}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDiscardFailed(false);
+                setReviewSyncOpen(false);
+              }}
+            >
               Cancel
             </Button>
             <Button variant="outline" onClick={exportCollection}>
@@ -1022,7 +1075,10 @@ function CollectionInventory({
                   .getState()
                   .discardUnconfirmedChanges(accountId)
                   .then(
-                    () => setReviewSyncOpen(false),
+                    () => {
+                      setDiscardFailed(false);
+                      setReviewSyncOpen(false);
+                    },
                     () => setDiscardFailed(true),
                   );
               }}

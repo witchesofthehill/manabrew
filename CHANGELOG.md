@@ -1,5 +1,360 @@
 # Changelog
 
+## [3.102.0](https://github.com/witchesofthehill/manabrew/compare/v3.101.0...v3.102.0) (2026-12-06)
+
+### Features
+
+* **collection:** add card scanning ([#1316](https://github.com/witchesofthehill/manabrew/issues/1316)) ([2872aa6](https://github.com/witchesofthehill/manabrew/commit/2872aa687a69835829614658c9a890ae47fa19ed))
+
+## [3.101.0](https://github.com/witchesofthehill/manabrew/compare/v3.100.0...v3.101.0) (2026-12-01)
+
+### Features
+
+* **protocol:** add a starting-player prompt ([#1319](https://github.com/witchesofthehill/manabrew/issues/1319)) ([1a0fe69](https://github.com/witchesofthehill/manabrew/commit/1a0fe69e78a82cdd75ad6642e72965cd9f774edd))
+
+## [3.100.0](https://github.com/witchesofthehill/manabrew/compare/v3.99.0...v3.100.0) (2026-12-01)
+
+### Features
+
+* **ui:** redesign the deck editor workbench ([#1307](https://github.com/witchesofthehill/manabrew/issues/1307)) ([5166c53](https://github.com/witchesofthehill/manabrew/commit/5166c53cbe3756527b81f38d0703654bd5007755))
+
+## Unreleased
+
+### Features
+
+- **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
+- **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
+- **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.
+- **Deck editor:** Decks with no cover art show a small image icon in the square beside the name. Cover art fills that square without moving the name or filter bar.
+- **Deck editor:** Edit as text replaces the card area with a text editor. The Preview panel shows the highlighted suggestion or the card on the current line. Review and apply changes as one undoable edit. Empty sections, signature spells, and requested printings are preserved.
+- **Deck editor:** Press Cmd/Ctrl+F in Edit as text to open Find and replace. Set and collector number suggestions show the exact printing in the Preview panel.
+- **Deck editor:** Importing, adding from a list, and editing as text show syntax colors and clickable diagnostics for unrecognized lines. The editor underlines card names that Scryfall cannot match exactly.
+- **Deck editor:** Type a quantity and at least three characters of a card name for suggestions. Choosing a name leaves the quantity, set, collector number, foil marker, and notes unchanged. In the import dialogs, the highlighted suggestion shows a card image beside the list.
+- **Deck editor:** Import a deck uses the shared format dropdown with format badges and keeps Auto-detect as the default.
+- **Deck editor:** Set symbols appear beside set codes in the deck text, set autocomplete, and Change deck printings. Copied deck text stays plain.
+- **Deck editor:** The command zone shares the main deck's background and follows its List, Grid, or Stacks view.
+- **Deck editor:** Scroll from the deck list through Maybeboard and Tokens to Deck analysis on one page. Mana appears above Overview. Bracket and Combos collapse independently. Collection is last.
+- **Deck editor:** Hover, click, focus, or tap a combo row to see its cards, high-contrast outcome tags, requirements, and numbered steps. Add a missing card below its image. Preview responds faster to mouse movement and keeps its width between combos.
+- **Deck editor:** Right-click a card and choose **Replace this card** to open Browse cards. Editing the suggested query refreshes results automatically, and Filters can narrow them further. Pick a result to swap one copy in its current section as an undoable edit.
+- **Life tracker:** Life totals are read-only; Player menu → Set life opens a keypad without the system keyboard. Table tools use one row, and compact seats keep counters, mana, and commander damage in Player tools.
+- **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.
+- **Life tracker:** Choose a deck opens the multiplayer lobby's deck picker. Jump between My Decks, Community, and Presets without moving the search field or confirming the selected deck. Import partners, both Oathbreaker and signature spell pairs, and the deck's separate Companion card.
+- **Life tracker:** In Free position, open Game → Layout → Arrange seats to drag a seat or move, pinch, and twist it with two fingers. Seat controls can position or reset any player without dragging. Tap Done to return to life tracking.
+
+### Fixes
+
+- **Deck editor:** Cmd+V and Ctrl+V paste at the cursor in deck text dialogs without adding cards to the deck behind the dialog.
+- **Deck editor:** Grid and Stacks leave card faces clear of the three-dot button. Right-click or long-press a card for its actions.
+- **Deck editor:** Deck checks sit next to the save status below the deck name. The button and menu use green for healthy checks, yellow for warnings, and red for format errors. Removed the View options menu.
+- **Deck editor:** Removed the divider above Deck analysis.
+- **Deck editor:** The deck text field uses a neutral border instead of an orange glow when focused.
+- **Deck editor:** Remove one copy from the selected printing, and replace a card with another printing even at the deck's copy limit.
+- **Deck editor:** Canceled card name suggestions no longer delay other card lookups.
+- **Life tracker:** Fullscreen hides app navigation and keeps the Game strip and enabled phase controls visible. Use More → Exit fullscreen to return.
+- **Life tracker:** Commander search keeps results tied to the current query, can use cached paper cards offline, and accepts a typed name when a card can't be found. Save and Undo apply the commander slots, Companion, and optional player rename together.
+- **Life tracker:** Clear removes the picked Companion from the draft.
+- **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
+- **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
+- **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
+- **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
+
+## [3.99.0](https://github.com/witchesofthehill/manabrew/compare/v3.98.0...v3.99.0) (2026-11-30)
+
+### Features
+
+* **forge:** add opt-in deterministic bot rewind ([#1280](https://github.com/witchesofthehill/manabrew/issues/1280)) ([4e5da15](https://github.com/witchesofthehill/manabrew/commit/4e5da15d10aab185f9b39b21a5b0e40062b9acac))
+
+## [3.98.0](https://github.com/witchesofthehill/manabrew/compare/v3.97.2...v3.98.0) (2026-11-29)
+
+### Features
+
+* **relay:** community listings ([#1313](https://github.com/witchesofthehill/manabrew/issues/1313)) ([01b24f1](https://github.com/witchesofthehill/manabrew/commit/01b24f113a27f2b347fda5dcabf1a5daf5e4c340))
+
+## [3.97.2](https://github.com/witchesofthehill/manabrew/compare/v3.97.1...v3.97.2) (2026-11-29)
+
+### Fixes
+
+* target player prompts rendering ([#1314](https://github.com/witchesofthehill/manabrew/issues/1314)) ([0e2936f](https://github.com/witchesofthehill/manabrew/commit/0e2936f23433560c5f70b1e3d23df4c16820555d))
+
+## [3.97.1](https://github.com/witchesofthehill/manabrew/compare/v3.97.0...v3.97.1) (2026-11-28)
+
+### Fixes
+
+* buffer overflow ([#1310](https://github.com/witchesofthehill/manabrew/issues/1310)) ([009fa9f](https://github.com/witchesofthehill/manabrew/commit/009fa9fbf8ba9c2b05182c25c0fef5aa23b90e98))
+
+## [3.97.0](https://github.com/witchesofthehill/manabrew/compare/v3.96.5...v3.97.0) (2026-11-27)
+
+### Fixes
+
+* **ui:** unify escape dismissal and fullscreen handling ([#1142](https://github.com/witchesofthehill/manabrew/issues/1142)) ([874224d](https://github.com/witchesofthehill/manabrew/commit/874224d275642a892cd8757b08f772af4af43fd0))
+
+## [3.96.5](https://github.com/witchesofthehill/manabrew/compare/v3.96.4...v3.96.5) (2026-11-26)
+
+### Fixes
+
+* **forge:** finish hybrid mana payments from the pool ([#1302](https://github.com/witchesofthehill/manabrew/issues/1302)) ([88068ee](https://github.com/witchesofthehill/manabrew/commit/88068eed68072d3c8fc5138cee3fc49db7153764))
+
+## [3.96.4](https://github.com/witchesofthehill/manabrew/compare/v3.96.3...v3.96.4) (2026-11-26)
+
+### Fixes
+
+* **ironsmith:** update ironsmith-wasm to 1.0.4 ([#1301](https://github.com/witchesofthehill/manabrew/issues/1301)) ([9243dfd](https://github.com/witchesofthehill/manabrew/commit/9243dfdc4b2fff7bc113dd76c91fa44b6252e8b3))
+
+## [3.96.3](https://github.com/witchesofthehill/manabrew/compare/v3.96.2...v3.96.3) (2026-11-26)
+
+### Fixes
+
+* **ironsmith:** stop Commander games freezing, start seats together, stop the guest hand blinking ([#1300](https://github.com/witchesofthehill/manabrew/issues/1300)) ([6eb573a](https://github.com/witchesofthehill/manabrew/commit/6eb573accc2db0ddfe322e868aaa68f9b5ff91ff))
+
+## [3.96.2](https://github.com/witchesofthehill/manabrew/compare/v3.96.1...v3.96.2) (2026-11-25)
+
+### Fixes
+
+* **telemetry:** file offline games that are left or force-ended ([#1288](https://github.com/witchesofthehill/manabrew/issues/1288)) ([9e338a9](https://github.com/witchesofthehill/manabrew/commit/9e338a9be2a11a49443cfe60a35afec4015ad850))
+
+## [3.96.1](https://github.com/witchesofthehill/manabrew/compare/v3.96.0...v3.96.1) (2026-11-25)
+
+## [3.96.0](https://github.com/witchesofthehill/manabrew/compare/v3.95.0...v3.96.0) (2026-11-25)
+
+### Features
+
+* **matchmaking:** group Find a game decks by bracket ([#1287](https://github.com/witchesofthehill/manabrew/issues/1287)) ([ad8c052](https://github.com/witchesofthehill/manabrew/commit/ad8c052712c7709275b44d0960c89e78ee3cf461))
+
+## [3.95.0](https://github.com/witchesofthehill/manabrew/compare/v3.94.0...v3.95.0) (2026-11-25)
+
+### Features
+
+* **matchmaking:** choose Manabot fill before searching ([#1284](https://github.com/witchesofthehill/manabrew/issues/1284)) ([73781b5](https://github.com/witchesofthehill/manabrew/commit/73781b5d064d8e66022cf20c84803978dda58dd5))
+
+## [3.94.0](https://github.com/witchesofthehill/manabrew/compare/v3.93.0...v3.94.0) (2026-11-25)
+
+### Features
+
+* **ui:** retire manabrew engine gameplay ([#1276](https://github.com/witchesofthehill/manabrew/issues/1276)) ([1b12fa0](https://github.com/witchesofthehill/manabrew/commit/1b12fa006f65d20e19aee7da25d8ab344a907925))
+
+## [3.93.0](https://github.com/witchesofthehill/manabrew/compare/v3.92.1...v3.93.0) (2026-11-24)
+
+### Features
+
+* **ironsmith:** carry private traffic over the peer-to-peer plane ([#1283](https://github.com/witchesofthehill/manabrew/issues/1283)) ([9cc86a5](https://github.com/witchesofthehill/manabrew/commit/9cc86a5a3730750f97aeedbaa2db9eb17a9ae936))
+
+## [3.92.1](https://github.com/witchesofthehill/manabrew/compare/v3.92.0...v3.92.1) (2026-11-24)
+
+### Fixes
+
+* **ironsmith:** stop sync retries flooding the host and recover lost entries ([#1282](https://github.com/witchesofthehill/manabrew/issues/1282)) ([818d428](https://github.com/witchesofthehill/manabrew/commit/818d428aaa40fa815c5e55aa94caec2e0b8a7413))
+
+## [3.92.0](https://github.com/witchesofthehill/manabrew/compare/v3.91.1...v3.92.0) (2026-11-24)
+
+### Features
+
+* **matchmaking:** commander queue with bracket step offers ([#1214](https://github.com/witchesofthehill/manabrew/issues/1214)) ([af58211](https://github.com/witchesofthehill/manabrew/commit/af582111eac239e701aa571927e225b56dc10b0f))
+
+## [3.91.1](https://github.com/witchesofthehill/manabrew/compare/v3.91.0...v3.91.1) (2026-11-24)
+
+### Fixes
+
+* **ironsmith:** update ironsmith-wasm to 1.0.0 ([#1278](https://github.com/witchesofthehill/manabrew/issues/1278)) ([cbac60e](https://github.com/witchesofthehill/manabrew/commit/cbac60e4a2cd6acce67b830b711346da39fcf6fc))
+
+## [3.91.0](https://github.com/witchesofthehill/manabrew/compare/v3.90.0...v3.91.0) (2026-11-23)
+
+### Features
+
+* **lobby:** add live tables and public spectator mode ([#1233](https://github.com/witchesofthehill/manabrew/issues/1233)) ([5f49695](https://github.com/witchesofthehill/manabrew/commit/5f4969526581177fd3bbbc306f84ceeb167e1731))
+
+## [3.90.0](https://github.com/witchesofthehill/manabrew/compare/v3.89.0...v3.90.0) (2026-11-23)
+
+### Features
+
+* **analytics:** record how each visit was used before the first match ([#1275](https://github.com/witchesofthehill/manabrew/issues/1275)) ([fe82d76](https://github.com/witchesofthehill/manabrew/commit/fe82d76002b31ed4b977bcd83c1a3d8a82567111))
+
+## [3.89.0](https://github.com/witchesofthehill/manabrew/compare/v3.88.0...v3.89.0) (2026-11-23)
+
+### Features
+
+* **analytics:** name setup and lobby steps before the first match ([#1273](https://github.com/witchesofthehill/manabrew/issues/1273)) ([e47650a](https://github.com/witchesofthehill/manabrew/commit/e47650a7e225ad24a428bb3fe887e469e95e1c65))
+
+## [3.88.0](https://github.com/witchesofthehill/manabrew/compare/v3.87.7...v3.88.0) (2026-11-22)
+
+### Features
+
+* **analytics:** add client events and first-game funnels ([#1210](https://github.com/witchesofthehill/manabrew/issues/1210)) ([7faceea](https://github.com/witchesofthehill/manabrew/commit/7faceea08a9deca6304d2dcb8fa5a4bf8c507518))
+
+## [3.87.7](https://github.com/witchesofthehill/manabrew/compare/v3.87.6...v3.87.7) (2026-11-22)
+
+### Fixes
+
+* **ironsmith:** update ironsmith-wasm to 0.9.6 ([#1271](https://github.com/witchesofthehill/manabrew/issues/1271)) ([fdd69ad](https://github.com/witchesofthehill/manabrew/commit/fdd69ad58e6ac94f05c8a3cbae4a0c94d1f10cd0))
+
+## [3.87.6](https://github.com/witchesofthehill/manabrew/compare/v3.87.5...v3.87.6) (2026-11-22)
+
+### Fixes
+
+* **ironsmith:** update ironsmith-wasm to 0.9.5 ([#1270](https://github.com/witchesofthehill/manabrew/issues/1270)) ([1fae74f](https://github.com/witchesofthehill/manabrew/commit/1fae74fcab5fb8970b76d3bbbfadf5e32e304673))
+
+## [3.87.5](https://github.com/witchesofthehill/manabrew/compare/v3.87.4...v3.87.5) (2026-11-22)
+
+### Fixes
+
+* fix end screen ([#1269](https://github.com/witchesofthehill/manabrew/issues/1269)) ([7326d5e](https://github.com/witchesofthehill/manabrew/commit/7326d5e31c903ca8ff2475cba0bc532928c737fa))
+
+## [3.87.4](https://github.com/witchesofthehill/manabrew/compare/v3.87.3...v3.87.4) (2026-11-22)
+
+### Fixes
+
+* **telemetry:** record solo games started with play again ([#1266](https://github.com/witchesofthehill/manabrew/issues/1266)) ([60d3408](https://github.com/witchesofthehill/manabrew/commit/60d3408215ca4ded97abb4423afb56223830cd5b))
+
+## [3.87.3](https://github.com/witchesofthehill/manabrew/compare/v3.87.2...v3.87.3) (2026-11-21)
+
+### Fixes
+
+* **ironsmith:** find the local seat by slot, not isHuman ([#1261](https://github.com/witchesofthehill/manabrew/issues/1261)) ([764e39d](https://github.com/witchesofthehill/manabrew/commit/764e39d31bdb5618a7d875b45280bb7b4c062da9))
+
+## [3.87.2](https://github.com/witchesofthehill/manabrew/compare/v3.87.1...v3.87.2) (2026-11-21)
+
+### Fixes
+
+* topdeck bug 1255 ([#1262](https://github.com/witchesofthehill/manabrew/issues/1262)) ([52605b4](https://github.com/witchesofthehill/manabrew/commit/52605b49aa7a0ac74f3b372ceae0567d32f1e7fa))
+* autoanswer on cancellable targets ([#1263](https://github.com/witchesofthehill/manabrew/issues/1263)) ([332525a](https://github.com/witchesofthehill/manabrew/commit/332525a95c101c69bccb82ce456087091bdcc455))
+* 1110, 1220, 1190 ([#1264](https://github.com/witchesofthehill/manabrew/issues/1264)) ([db3f401](https://github.com/witchesofthehill/manabrew/commit/db3f4015fcdb2b2676d5e5d24dba9c439821a0d8))
+* waiting for ([#1265](https://github.com/witchesofthehill/manabrew/issues/1265)) ([94bb328](https://github.com/witchesofthehill/manabrew/commit/94bb3281685569f17d9cec895c8f51037b848e76))
+
+## [3.87.1](https://github.com/witchesofthehill/manabrew/compare/v3.87.0...v3.87.1) (2026-11-20)
+
+### Fixes
+
+* **ironsmith:** prevent delayed sync from repeating mulligans ([#1256](https://github.com/witchesofthehill/manabrew/issues/1256)) ([50f9819](https://github.com/witchesofthehill/manabrew/commit/50f9819632acf4f6b425328b0e1a499806c11ded))
+
+## [3.87.0](https://github.com/witchesofthehill/manabrew/compare/v3.86.1...v3.87.0) (2026-11-20)
+
+### Features
+
+* **editor:** edit deck as text with a reviewed diff ([#1258](https://github.com/witchesofthehill/manabrew/issues/1258)) ([725cad4](https://github.com/witchesofthehill/manabrew/commit/725cad44428e03ba137b88a8023a95c0904e9072))
+
+## [3.86.1](https://github.com/witchesofthehill/manabrew/compare/v3.86.0...v3.86.1) (2026-11-19)
+
+### Fixes
+
+* **ui:** show tap state in battlefield card choices ([#1252](https://github.com/witchesofthehill/manabrew/issues/1252)) ([e9c45ab](https://github.com/witchesofthehill/manabrew/commit/e9c45ab2d6a4b47ed1b6fa45257dc50e811d12b5))
+
+## [3.86.0](https://github.com/witchesofthehill/manabrew/compare/v3.85.0...v3.86.0) (2026-11-19)
+
+### Features
+
+* **ui:** confirm passing priority with unspent mana ([#1253](https://github.com/witchesofthehill/manabrew/issues/1253)) ([b8389b7](https://github.com/witchesofthehill/manabrew/commit/b8389b765feb6c99f8921acb9b6037a3deb40fc7))
+
+## [3.85.0](https://github.com/witchesofthehill/manabrew/compare/v3.84.8...v3.85.0) (2026-11-19)
+
+### Features
+
+* **game:** add post-game rematches and retained tables ([#1221](https://github.com/witchesofthehill/manabrew/issues/1221)) ([9572857](https://github.com/witchesofthehill/manabrew/commit/95728576d02d10a8acab9742046a96c8d092217e))
+
+## [3.84.8](https://github.com/witchesofthehill/manabrew/compare/v3.84.7...v3.84.8) (2026-11-19)
+
+### Fixes
+
+* **ui:** avoid duplicate turn banners during queued updates ([#1250](https://github.com/witchesofthehill/manabrew/issues/1250)) ([e3ac71c](https://github.com/witchesofthehill/manabrew/commit/e3ac71cc5f836cf2ca94ac29253876e6ac58f5b5))
+
+## [3.84.7](https://github.com/witchesofthehill/manabrew/compare/v3.84.6...v3.84.7) (2026-11-19)
+
+### Fixes
+
+* **ironsmith:** update ironsmith-wasm to 0.9.2 and send both parts of two-part cards ([#1247](https://github.com/witchesofthehill/manabrew/issues/1247)) ([f713e2d](https://github.com/witchesofthehill/manabrew/commit/f713e2d18e34d7e24955418fcabf8f8fe673dc66))
+
+## [3.84.6](https://github.com/witchesofthehill/manabrew/compare/v3.84.5...v3.84.6) (2026-11-18)
+
+### Fixes
+
+* **ironsmith:** run engine and bots in a web worker ([#1249](https://github.com/witchesofthehill/manabrew/issues/1249)) ([aae20cc](https://github.com/witchesofthehill/manabrew/commit/aae20cc7caa05be30613a975ba0e1ecf3bc5aa67))
+
+## [3.84.5](https://github.com/witchesofthehill/manabrew/compare/v3.84.4...v3.84.5) (2026-11-18)
+
+### Fixes
+
+* disable perf mode ([#1248](https://github.com/witchesofthehill/manabrew/issues/1248)) ([801aeb8](https://github.com/witchesofthehill/manabrew/commit/801aeb8bf76d5a624a35c1a778726440902ef267))
+
+## [3.84.4](https://github.com/witchesofthehill/manabrew/compare/v3.84.3...v3.84.4) (2026-11-18)
+
+### Fixes
+
+* **ironsmith:** connect manabot and keep hosting on humans ([#1240](https://github.com/witchesofthehill/manabrew/issues/1240)) ([691a794](https://github.com/witchesofthehill/manabrew/commit/691a794ca297a5bfe601878014f54fb574730cc6))
+
+## [3.84.3](https://github.com/witchesofthehill/manabrew/compare/v3.84.2...v3.84.3) (2026-11-18)
+
+### Fixes
+
+* blight and optional cost ([#1245](https://github.com/witchesofthehill/manabrew/issues/1245)) ([c8ae2ca](https://github.com/witchesofthehill/manabrew/commit/c8ae2cad6b79ccb55b5ae81673e2fa89cf22a39b))
+
+## [3.84.2](https://github.com/witchesofthehill/manabrew/compare/v3.84.1...v3.84.2) (2026-11-18)
+
+### Fixes
+
+* remove CL ([#1244](https://github.com/witchesofthehill/manabrew/issues/1244)) ([36d826a](https://github.com/witchesofthehill/manabrew/commit/36d826a02027d428cc3e10912a27e8e2896d3b13))
+
+## [3.84.1](https://github.com/witchesofthehill/manabrew/compare/v3.84.0...v3.84.1) (2026-11-17)
+
+### Fixes
+
+* **combat:** preselect attacks that satisfy engine requirements ([#1232](https://github.com/witchesofthehill/manabrew/issues/1232)) ([2f035f3](https://github.com/witchesofthehill/manabrew/commit/2f035f3d200059a3649cd0acbab9385fb8a63cd7))
+* river pull and sink into stupor ([#1239](https://github.com/witchesofthehill/manabrew/issues/1239)) ([f8102be](https://github.com/witchesofthehill/manabrew/commit/f8102beb65bb0f3f3decd50b1645f9b50aa454cd))
+
+## [3.84.0](https://github.com/witchesofthehill/manabrew/compare/v3.83.0...v3.84.0) (2026-11-17)
+
+### Features
+
+* **ironsmith:** keep a game running when its host leaves ([#1237](https://github.com/witchesofthehill/manabrew/issues/1237)) ([3040806](https://github.com/witchesofthehill/manabrew/commit/30408066510b9ef1b8154e7bf179ac6d9d6390ed))
+
+## [3.83.0](https://github.com/witchesofthehill/manabrew/compare/v3.82.1...v3.83.0) (2026-11-17)
+
+### Features
+
+* **ironsmith:** update ironsmith-wasm to 0.9.1 ([#1234](https://github.com/witchesofthehill/manabrew/issues/1234)) ([845658e](https://github.com/witchesofthehill/manabrew/commit/845658e66022ba0a759b90bb959d33310ac12962))
+
+## [3.82.1](https://github.com/witchesofthehill/manabrew/compare/v3.82.0...v3.82.1) (2026-11-17)
+
+### Fixes
+
+* **lobby:** reconcile room membership after leaving games ([#1231](https://github.com/witchesofthehill/manabrew/issues/1231)) ([bc25e0c](https://github.com/witchesofthehill/manabrew/commit/bc25e0ce5cc62809c7941ff23d81fb8c6c1d8194))
+
+## [3.82.0](https://github.com/witchesofthehill/manabrew/compare/v3.81.0...v3.82.0) (2026-11-17)
+
+### Features
+
+* **ui:** enable chat during multiplayer games ([#1230](https://github.com/witchesofthehill/manabrew/issues/1230)) ([b1eecd6](https://github.com/witchesofthehill/manabrew/commit/b1eecd61849065f35ebe244301a661bc09a123c5))
+
+## [3.81.0](https://github.com/witchesofthehill/manabrew/compare/v3.80.3...v3.81.0) (2026-11-15)
+
+### Features
+
+* remove cards from Audotpass ([#1229](https://github.com/witchesofthehill/manabrew/issues/1229)) ([66b7b41](https://github.com/witchesofthehill/manabrew/commit/66b7b41c73dd43d2fabfb71825e9e0a9529d6a95))
+
+### Fixes
+
+* **assets:** encode WebP in wasm when the canvas cannot (Safari, iOS) ([#1227](https://github.com/witchesofthehill/manabrew/issues/1227)) ([afcc2ed](https://github.com/witchesofthehill/manabrew/commit/afcc2ed8e45497025849624c729fd9f59848d443))
+* **forge-wasm:** pass the solo trial on the first prompt, not on start ([#1228](https://github.com/witchesofthehill/manabrew/issues/1228)) ([25e13cc](https://github.com/witchesofthehill/manabrew/commit/25e13cce4c8f25b56ecaf29db4063819c7894aad))
+
+## [3.80.3](https://github.com/witchesofthehill/manabrew/compare/v3.80.2...v3.80.3) (2026-11-14)
+
+## [3.80.2](https://github.com/witchesofthehill/manabrew/compare/v3.80.1...v3.80.2) (2026-11-14)
+
+### Fixes
+
+* rulebreakers ([#1219](https://github.com/witchesofthehill/manabrew/issues/1219)) ([33b3ff7](https://github.com/witchesofthehill/manabrew/commit/33b3ff72778c9d2c308aab8181b647af7a0d0aad))
+
+## [3.80.1](https://github.com/witchesofthehill/manabrew/compare/v3.80.0...v3.80.1) (2026-11-14)
+
+### Fixes
+
+* **tauri:** keep lobby auto-connect off the shared relay during local ai handoff ([#1223](https://github.com/witchesofthehill/manabrew/issues/1223)) ([dff3f98](https://github.com/witchesofthehill/manabrew/commit/dff3f9853f21ee9ac925b50d1339edb7a310f215))
+
+## [3.80.0](https://github.com/witchesofthehill/manabrew/compare/v3.79.7...v3.80.0) (2026-11-13)
+
+### Features
+
+* support duel commander ([#1213](https://github.com/witchesofthehill/manabrew/issues/1213)) ([9635050](https://github.com/witchesofthehill/manabrew/commit/9635050868810bf79bf549acb5fcfc5aba4c0a6c))
+
+## [3.79.7](https://github.com/witchesofthehill/manabrew/compare/v3.79.6...v3.79.7) (2026-11-13)
+
 ## [3.79.6](https://github.com/witchesofthehill/manabrew/compare/v3.79.5...v3.79.6) (2026-11-11)
 
 ### Fixes

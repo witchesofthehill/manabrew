@@ -2,6 +2,7 @@ pub struct HubConfig {
     pub host: String,
     pub port: u16,
     pub db_path: String,
+    pub repair_staging_card_collection: bool,
     pub jwt_key_path: String,
     pub analytics_import_db_path: Option<String>,
     pub relay_deck_plays_token: Option<String>,
@@ -73,6 +74,8 @@ impl HubConfig {
                         .into_owned()
                 }),
             db_path,
+            repair_staging_card_collection: parsed_var("HUB_REPAIR_STAGING_CARD_COLLECTION")
+                .unwrap_or(false),
             analytics_import_db_path: std::env::var("HUB_ANALYTICS_IMPORT_DB_PATH")
                 .ok()
                 .filter(|path| !path.is_empty()),

@@ -7,6 +7,7 @@ pub enum ServerError {
     RoomNotFound(String),
     RoomFull(String),
     IncorrectPassword,
+    InvalidSeatAssignment(String),
     NotInRoom,
     NotHost,
     PlayersNotReady,
@@ -23,6 +24,7 @@ pub enum ServerError {
     InvalidChatMessage(String),
     ChatRateLimited,
     AccountRequired,
+    InvalidQueue(String),
     WebSocket(Box<tokio_tungstenite::tungstenite::Error>),
     Serde(serde_json::Error),
 }
@@ -35,6 +37,7 @@ impl fmt::Display for ServerError {
             Self::RoomNotFound(id) => write!(f, "Room not found: {id}"),
             Self::RoomFull(id) => write!(f, "Room is full: {id}"),
             Self::IncorrectPassword => write!(f, "Incorrect room password"),
+            Self::InvalidSeatAssignment(msg) => write!(f, "Invalid seat assignment: {msg}"),
             Self::NotInRoom => write!(f, "You are not in a room"),
             Self::NotHost => write!(f, "Only the host can do that"),
             Self::PlayersNotReady => write!(f, "Not all players are ready"),
@@ -51,6 +54,7 @@ impl fmt::Display for ServerError {
             Self::InvalidChatMessage(msg) => write!(f, "Invalid chat message: {msg}"),
             Self::ChatRateLimited => write!(f, "You are sending messages too quickly"),
             Self::AccountRequired => write!(f, "Sign in to chat in General"),
+            Self::InvalidQueue(msg) => write!(f, "Cannot join the queue: {msg}"),
             Self::WebSocket(e) => write!(f, "WebSocket error: {e}"),
             Self::Serde(e) => write!(f, "Serialization error: {e}"),
         }
@@ -67,6 +71,7 @@ impl ServerError {
             Self::RoomNotFound(_) => "room_not_found",
             Self::RoomFull(_) => "room_full",
             Self::IncorrectPassword => "incorrect_password",
+            Self::InvalidSeatAssignment(_) => "invalid_seat",
             Self::NotInRoom => "not_in_room",
             Self::NotHost => "not_host",
             Self::PlayersNotReady => "players_not_ready",
@@ -83,6 +88,7 @@ impl ServerError {
             Self::InvalidChatMessage(_) => "invalid_chat_message",
             Self::ChatRateLimited => "chat_rate_limited",
             Self::AccountRequired => "account_required",
+            Self::InvalidQueue(_) => "invalid_queue",
             Self::WebSocket(_) => "websocket_error",
             Self::Serde(_) => "parse_error",
         }

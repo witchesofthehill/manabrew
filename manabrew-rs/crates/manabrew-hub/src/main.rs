@@ -63,6 +63,11 @@ async fn main() {
         config.assets.as_ref().map(|it| it.public_base_url.clone()),
     )
     .expect("open hub db");
+    if config.repair_staging_card_collection {
+        storage
+            .repair_staging_card_collection()
+            .expect("repair staging collection schema");
+    }
     let presets = preset_decks::load_preset_decks(std::path::Path::new(&config.preset_decks_dir))
         .expect("load preset decks");
     storage

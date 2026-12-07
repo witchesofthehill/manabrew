@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { persist, devtools, createJSONStorage } from "zustand/middleware";
+import type { StateCreator } from "zustand";
+import type { PersistOptions } from "zustand/middleware";
 import { toast } from "sonner";
 import type { CardCosmetics, DeckCard, DeckCardIdentity, DeckFormat } from "@/protocol/deck";
 import type { PlaymatSettings } from "@/protocol/game";
@@ -23,7 +25,7 @@ import { cardCosmeticsKey, normalizeCardCosmetics, randomCardWearSeed } from "@/
 import { resolveCardWearAmount } from "@/lib/cardFinish";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { resolveDeckName } from "@/lib/deckName";
-import { mergeDeckImportIntoDeck } from "@/lib/deckImport";
+import { mergeDeckImportIntoDeck, replaceDeckSectionsWithImport } from "@/lib/deckImport";
 /** Migrate legacy "constructed" format id to "standard". */
 function migrateFormatId(id: string): DeckFormat {
   if (id === "constructed") return "standard";
@@ -95,12 +97,16 @@ function createCardOccurrence(card: DeckCard): DeckCard {
     },
   };
 }
-function canAddToMain(deck: EditorDeck, card: DeckCard): boolean {
+function canAddToMain(deck: EditorDeck, card: DeckCard, excludedId?: string): boolean {
   if (canHaveAnyNumberOf(card)) return true;
   const format = getFormat(deck.format ?? "standard");
   if (!format) return true;
   const limit = copyLimitFromText(card.text) ?? format.deckRules.maxCopies;
-  return deck.cards.filter((entry) => entry.identity.name === card.identity.name).length < limit;
+  let copies = 0;
+  for (const entry of deck.cards) {
+    if (entry.identity.id !== excludedId && entry.identity.name === card.identity.name) copies++;
+  }
+  return copies < limit;
 }
 export function normalizeDeck(deck: EditorDeck): EditorDeck {
   const attractions = [...(deck.attractions ?? [])];
@@ -353,6 +359,15 @@ function dropInlinePlaymat<T extends object>(deck: T): T {
   };
   return rest as T;
 }
+const DECK_STORAGE_VERSION = 8;
+
+function persistedDeckState({ editorSessionId: _editorSessionId, ...state }: DeckState) {
+  return {
+    ...state,
+    savedDecks: state.savedDecks.filter((saved) => !saved.accountDeckId),
+  };
+}
+
 // False until hydration succeeds, so a failed migration can't persist over the
 // stored decks — writes are dropped and the on-disk data survives untouched.
 let deckPersistReady = false;
@@ -382,6 +397,7 @@ interface DeckState {
   addToMain: (card: DeckCard) => void;
   addToSide: (card: DeckCard) => void;
   addToMaybe: (card: DeckCard) => void;
+  replaceCard: (cardId: string, card: DeckCard) => "replaced" | "unavailable" | "copy-limit";
   moveCards: (cardIds: Iterable<string>, destination: "main" | "side" | "maybe") => number;
   removeFromMaybe: (cardId: string) => void;
   removeFromMain: (cardId: string) => void;
@@ -395,6 +411,12 @@ interface DeckState {
   importReadOnlyDeck: () => string | null;
   addSavedDeck: (deck: EditorDeck) => string;
   mergeIntoCurrentDeck: (sections: {
+    cards: DeckCard[];
+    sideboard: DeckCard[];
+    maybeboard: DeckCard[];
+    commanders: DeckCard[];
+  }) => void;
+  replaceCurrentDeckSections: (sections: {
     cards: DeckCard[];
     sideboard: DeckCard[];
     maybeboard: DeckCard[];
@@ -479,9 +501,22 @@ const initialDeck: EditorDeck = {
   schemes: [],
   planes: [],
 };
+let publishSavedDecks: (savedDecks: SavedDeck[]) => void;
+
+function persistDeckStore(
+  initializer: StateCreator<DeckState, [["zustand/persist", unknown]]>,
+  options: PersistOptions<DeckState, unknown>,
+): StateCreator<DeckState, [], [["zustand/persist", unknown]]> {
+  const persisted = persist(initializer, options);
+  return (set, get, api) => {
+    publishSavedDecks = (savedDecks) => set({ savedDecks });
+    return persisted(set, get, api);
+  };
+}
+
 export const useDeckStore = create<DeckState>()(
   devtools(
-    persist(
+    persistDeckStore(
       (set, get) => ({
         currentDeck: initialDeck,
         currentDeckId: null,
@@ -514,6 +549,41 @@ export const useDeckStore = create<DeckState>()(
               maybeboard: [...(state.currentDeck.maybeboard ?? []), createCardOccurrence(card)],
             }),
           })),
+        replaceCard: (cardId, card) => {
+          const { currentDeck: deck, isReadOnly } = get();
+          if (isReadOnly) return "unavailable";
+          const section = (["cards", "sideboard", "maybeboard"] as const).find((key) =>
+            deck[key]?.some((entry) => entry.identity.id === cardId),
+          );
+          if (
+            !section ||
+            isAttractionCard(card) ||
+            isContraptionCard(card) ||
+            isSchemeCard(card) ||
+            isPlaneCard(card)
+          ) {
+            return "unavailable";
+          }
+          if (section === "cards" && !canAddToMain(deck, card, cardId)) return "copy-limit";
+          const cards = [...(deck[section] ?? [])];
+          const index = cards.findIndex((entry) => entry.identity.id === cardId);
+          const oldName = cards[index].identity.name.toLowerCase();
+          const newName = card.identity.name.toLowerCase();
+          const tags = deck.cardTags?.[oldName];
+          cards[index] = createCardOccurrence(card);
+          const cardTags = tags?.length
+            ? {
+                ...deck.cardTags,
+                [newName]: [...new Set([...(deck.cardTags?.[newName] ?? []), ...tags])],
+              }
+            : deck.cardTags;
+          set({
+            currentDeck: pruneOrphanedTokens(
+              normalizeDeck({ ...deck, [section]: cards, cardTags }),
+            ),
+          });
+          return "replaced";
+        },
         moveCards: (cardIds, destination) => {
           const ids = new Set(cardIds);
           let moved = 0;
@@ -684,9 +754,24 @@ export const useDeckStore = create<DeckState>()(
         },
         addSavedDeck: (deck) => {
           const id = crypto.randomUUID();
-          set((s) => ({
-            savedDecks: [...s.savedDecks, { id, deck: normalizeDeck(deck), savedAt: Date.now() }],
-          }));
+          if (!deckPersistReady) throw new Error("Couldn't save the deck on this device.");
+          const state = get();
+          const savedDecks = [
+            ...state.savedDecks,
+            { id, deck: normalizeDeck(deck), savedAt: Date.now() },
+          ];
+          try {
+            localStorage.setItem(
+              STORAGE_KEYS.DECK,
+              JSON.stringify({
+                state: persistedDeckState({ ...state, savedDecks }),
+                version: DECK_STORAGE_VERSION,
+              }),
+            );
+          } catch (cause) {
+            throw new Error("Couldn't save the deck on this device.", { cause });
+          }
+          publishSavedDecks(savedDecks);
           return id;
         },
         mergeIntoCurrentDeck: (sections) =>
@@ -694,6 +779,13 @@ export const useDeckStore = create<DeckState>()(
             const deck = normalizeDeck(state.currentDeck);
             return {
               currentDeck: normalizeDeck(mergeDeckImportIntoDeck(deck, sections)),
+            };
+          }),
+        replaceCurrentDeckSections: (sections) =>
+          set((state) => {
+            const deck = normalizeDeck(state.currentDeck);
+            return {
+              currentDeck: normalizeDeck(replaceDeckSectionsWithImport(deck, sections)),
             };
           }),
         setCommander: (card) =>
@@ -1309,13 +1401,10 @@ export const useDeckStore = create<DeckState>()(
       {
         name: STORAGE_KEYS.DECK,
         storage: deckStorage,
-        partialize: ({ editorSessionId: _editorSessionId, ...state }) => ({
-          ...state,
-          savedDecks: state.savedDecks.filter((saved) => !saved.accountDeckId),
-        }),
+        partialize: persistedDeckState,
         // Bump on any persisted-deck shape change so `migrate` runs over existing
         // users' decks — a shape change without a bump never migrates.
-        version: 8,
+        version: DECK_STORAGE_VERSION,
         migrate: (persistedState: unknown) => {
           if (!persistedState || typeof persistedState !== "object")
             return persistedState as DeckState;

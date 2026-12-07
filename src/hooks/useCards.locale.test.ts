@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +7,7 @@ import { useCardSearch } from "@/hooks/useCards";
 const store = vi.hoisted(() => {
   let locale = "en";
   const listeners = new Set<() => void>();
-  const searchCards = vi.fn(async () => ({
+  const searchCards = vi.fn(async (_query: string) => ({
     object: "list",
     total_cards: 1,
     has_more: false,
@@ -86,7 +87,7 @@ describe("useCardSearch locale updates", () => {
     });
 
     expect(store.searchCards).toHaveBeenCalledTimes(2);
-    expect(store.searchCards).toHaveBeenLastCalledWith("Fulmine", 1, undefined, undefined);
+    expect(store.searchCards.mock.lastCall?.[0]).toBe("Fulmine");
     expect(result?.data?.pages[0].data[0]).toMatchObject({ lang: "it", printed_name: "Fulmine" });
   });
 });

@@ -31,8 +31,10 @@ import {
   promptCardDisplayDimensions as getPromptCardDisplayDimensions,
 } from "@/components/game/game.utils";
 import { computePreviewCardDimensions } from "@/components/game/cardPreviewLayout";
+import { hasUnspentMana } from "@/components/game/manaUtils";
 import { getSafeAreaInsets } from "@/lib/safeArea";
 import { usePromptPreferencesStore } from "@/stores/usePromptPreferencesStore";
+import { useGameStore } from "@/stores/useGameStore";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { type PromptActionViewKey } from "@/stores/useGameDevStore";
 import { resolveCombo, useKeybindingsStore } from "@/stores/useKeybindingsStore";
@@ -65,6 +67,7 @@ import { type RollTrajectory } from "./dice/DiceAnimation";
 export const MODAL_TYPES = new Set([
   "chooseBoolean",
   "chooseFromSelection",
+  "chooseStartingPlayer",
   "revealCards",
   "scry",
   "chooseColor",
@@ -338,13 +341,24 @@ export function actionTitle(
 }
 export function isAutopassWindow(spec: PromptOverlaySpec | null): boolean {
   const input = spec?.currentPrompt?.input;
+  const ignored = useGameStore.getState().ignoredCardIds;
+  const { fullControl, confirmPassWithMana } = usePromptPreferencesStore.getState();
+  const localPlayer = spec?.gameView.players.find((player) => player.id === spec.localPlayerId);
+  const holdForFloatingMana =
+    confirmPassWithMana &&
+    (spec?.gameView.stack?.length ?? 0) === 0 &&
+    hasUnspentMana(localPlayer?.manaPool);
   return (
     spec != null &&
     input?.type === "chooseAction" &&
     spec.action.promptActionOverride == null &&
     !spec.action.isWaitingForResponse &&
-    !usePromptPreferencesStore.getState().fullControl &&
-    input.actions.every((action) => action.type === "activateAbility" && action.isManaAbility)
+    !fullControl &&
+    !holdForFloatingMana &&
+    input.actions.every(
+      (action) =>
+        (action.type === "activateAbility" && action.isManaAbility) || ignored.has(action.cardId),
+    )
   );
 }
 
@@ -368,6 +382,19 @@ function sameRecord(left: Record<string, number>, right: Record<string, number>)
   );
 }
 
+function sameOptionalStringRecord(
+  left: Readonly<Record<string, string | null>> | undefined,
+  right: Readonly<Record<string, string | null>> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const leftKeys = Object.keys(left);
+  return (
+    leftKeys.length === Object.keys(right).length &&
+    leftKeys.every((key) => left[key] === right[key])
+  );
+}
+
 function samePayManaInfo(
   left: PromptOverlaySpec["action"]["payManaCostInfo"],
   right: PromptOverlaySpec["action"]["payManaCostInfo"],
@@ -381,6 +408,7 @@ function samePayManaInfo(
     left.description === right.description &&
     sameRecord(left.manaPool, right.manaPool) &&
     left.canConfirmFromPool === right.canConfirmFromPool &&
+    left.cancellable === right.cancellable &&
     left.delveCount === right.delveCount &&
     left.delveAvailable === right.delveAvailable &&
     !!left.onOpenDelve === !!right.onOpenDelve &&
@@ -399,11 +427,15 @@ function sameActionPresentation(
       left.promptActionOverride === right.promptActionOverride &&
       left.isWaitingForResponse === right.isWaitingForResponse &&
       left.isWaitingForOthers === right.isWaitingForOthers &&
+      left.waitingFor?.name === right.waitingFor?.name &&
+      left.waitingFor?.color === right.waitingFor?.color &&
+      left.waitingFor?.avatarUrl === right.waitingFor?.avatarUrl &&
       sameArray(left.availableAttackerIds, right.availableAttackerIds) &&
       sameArray(left.pendingAttackers, right.pendingAttackers) &&
       left.selectedAttackDefenderId === right.selectedAttackDefenderId &&
       left.multipleAttackDefenders === right.multipleAttackDefenders &&
       left.attackAssignmentCount === right.attackAssignmentCount &&
+      left.attackError === right.attackError &&
       left.mustAttackHint === right.mustAttackHint &&
       left.pendingAttacker === right.pendingAttacker &&
       left.pendingBlocker === right.pendingBlocker &&
@@ -448,6 +480,7 @@ function sameActionPresentation(
       !!left.onMulliganPutBackConfirm === !!right.onMulliganPutBackConfirm &&
       left.selfClusterMaxHeight === right.selfClusterMaxHeight &&
       left.dividerY === right.dividerY &&
+      left.spectator === right.spectator &&
       left.dimmed === right.dimmed)
   );
 }
@@ -458,11 +491,19 @@ export function sameGameOverPresentation(
   if (left === right) return true;
   if (!left || !right) return false;
   return (
+    left.spectator === right.spectator &&
     left.winnerId === right.winnerId &&
     left.me === right.me &&
     sameArray(left.opponents, right.opponents) &&
     left.turn === right.turn &&
-    left.engineCrash === right.engineCrash
+    left.engineCrash === right.engineCrash &&
+    left.statusMessage === right.statusMessage &&
+    left.playerStatuses === right.playerStatuses &&
+    sameArray(left.rematchRequests, right.rematchRequests) &&
+    left.ready === right.ready &&
+    left.busy === right.busy &&
+    !!left.onPlayAgain === !!right.onPlayAgain &&
+    !!left.onChangeDeck === !!right.onChangeDeck
   );
 }
 
@@ -475,6 +516,7 @@ export function samePromptPresentation(
   if (
     left.currentPrompt !== right.currentPrompt ||
     left.gameView !== right.gameView ||
+    !sameOptionalStringRecord(left.playerAvatars, right.playerAvatars) ||
     left.turnColor !== right.turnColor ||
     left.sourceDeckCard !== right.sourceDeckCard ||
     left.modalHidden !== right.modalHidden ||

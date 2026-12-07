@@ -35,6 +35,7 @@ export const OPPONENT_SEATS: readonly Exclude<PlayerSeat, "self">[] = [
 ] as const;
 
 export interface RightActionPanelProps {
+  showChat?: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onLeftEdgeChange?: (left: number | undefined) => void;
@@ -46,17 +47,19 @@ export interface RightActionPanelProps {
   onRequestRestore: (checkpoint: CheckpointDto) => void;
 }
 
+export interface WaitingForPlayer {
+  name: string;
+  color: string;
+  avatarUrl: string | null;
+}
+
 export interface PromptActionSpec {
   promptType?: PromptActionType;
   promptActionOverride?: DevPromptActionOverride | null;
   isWaitingForResponse: boolean;
   isWaitingForOthers: boolean;
-  aiLabControls?: {
-    paused: boolean;
-    speed: 0.5 | 1 | 2;
-    onTogglePause: () => void;
-    onSpeedChange: (speed: 0.5 | 1 | 2) => void;
-  };
+  waitingFor?: WaitingForPlayer | null;
+  spectator?: boolean;
   availableAttackerIds: string[];
   pendingAttackers: string[];
   onPassPriority: () => void;
@@ -64,6 +67,7 @@ export interface PromptActionSpec {
   selectedAttackDefenderId?: string | null;
   multipleAttackDefenders: boolean;
   attackAssignmentCount: number;
+  attackError?: string;
   mustAttackHint?: string | null;
   onDeclareAttackers: (attackerIds: string[], defenderId?: string) => void;
   onBeginAttackTargetPick: (attackerIds: string[]) => void;
@@ -109,6 +113,7 @@ export interface PromptActionSpec {
     description?: string;
     manaPool: Record<string, number>;
     canConfirmFromPool: boolean;
+    cancellable: boolean;
     delveCount?: number;
     delveAvailable?: boolean;
     onOpenDelve?: () => void;

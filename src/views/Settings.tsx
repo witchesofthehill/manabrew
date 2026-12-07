@@ -28,6 +28,7 @@ import { AccountSection } from "@/components/settings/AccountSection";
 import { MyAssetsSection } from "@/components/settings/MyAssetsSection";
 import { CardArtDownloadSection } from "@/components/settings/CardArtDownloadSection";
 import { CardGlintOfflineSection } from "@/components/settings/CardGlintOfflineSection";
+import { RelayListingsSection } from "@/components/settings/RelayListingsSection";
 import { PreferenceCard } from "@/components/settings/PreferenceCard";
 import { LanguagePreferenceCard } from "@/components/settings/LanguagePreferenceCard";
 import { toPickerHexColor, parseThemeColor, formatThemeColor } from "@/themes/gameTheme";
@@ -116,7 +117,8 @@ type SettingsTab =
   | "keybindings"
   | "cache"
   | "account"
-  | "assets";
+  | "assets"
+  | "relayListings";
 
 export default function Settings() {
   const isGameActive = useGameStore((s) => s.isGameActive);
@@ -127,6 +129,9 @@ export default function Settings() {
   const prefs = usePreferencesStore();
   const { flashDurationMs, setFlashDurationMs } = prefs;
   const server = useServerStore();
+  const isMaintainer =
+    server.players.find((player) => player.player_id === server.playerId)?.qualification ===
+    "maintainer";
   const { theme, setTheme, resolvedTheme } = useColorMode();
   const location = useLocation();
   const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
@@ -143,6 +148,7 @@ export default function Settings() {
     { value: "keybindings", label: "Shortcuts" },
     { value: "server", label: "Server" },
     { value: "cache", label: "Cache" },
+    ...(isMaintainer ? [{ value: "relayListings" as const, label: "Relay listings" }] : []),
   ];
   const accountTabRequested =
     location.state?.settingsTab === "account" && isFeatureEnabled("accounts");
@@ -341,6 +347,8 @@ export default function Settings() {
       )}
 
       {activeTab === "prompts" && <PromptPreferencesPanel />}
+
+      {activeTab === "relayListings" && isMaintainer && <RelayListingsSection />}
 
       {activeTab === "server" && (
         <section className="space-y-4">
@@ -714,6 +722,28 @@ export default function Settings() {
             </PreferenceCard>
 
             <PreferenceCard
+              title={`Usage Analytics`}
+              description={`Sends which screens you open and how many clicks it takes to reach your first game, under a pseudonymous ID. No deck contents, text or click positions. Browsers with Global Privacy Control never send it.`}
+            >
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant={prefs.usageAnalytics ? "selected" : "outline"}
+                  size="sm"
+                  onClick={() => prefs.setUsageAnalytics(true)}
+                >
+                  Share
+                </Button>
+                <Button
+                  variant={!prefs.usageAnalytics ? "selected" : "outline"}
+                  size="sm"
+                  onClick={() => prefs.setUsageAnalytics(false)}
+                >
+                  Off
+                </Button>
+              </div>
+            </PreferenceCard>
+
+            <PreferenceCard
               title={`Battlefield Card Style`}
               description={`Manabrew shows a composed card with current game information. Realistic shows the printed scan. Art-forward uses artwork with compact labels. This setting only affects battlefield cards.`}
             >
@@ -815,7 +845,7 @@ export default function Settings() {
 
             <PreferenceCard
               title={`AI opponent`}
-              description={`Choose who pilots computer opponents in Forge-engine games. ManaBot is fast. Forge bot makes stronger decisions, but can take 10+ seconds per bot on large Commander boards. The Manabrew engine always uses ManaBot.`}
+              description={`Choose who pilots computer opponents in Forge games. ManaBot is fast. Forge bot makes stronger decisions, but can take 10+ seconds per bot on large Commander boards.`}
             >
               <div className="flex flex-wrap gap-2">
                 <Button

@@ -12,8 +12,6 @@ export const featureFlags = {
   // in via Settings (`ironsmithRuntimeEnabled`) — the experimental engine ships
   // dark in prod by default.
   ironsmithRuntime: true,
-  // Deck Hub (browse/publish shared decks + top decks). Public browse, play and
-  // copy need no session; publishing and favorites also need `accounts`.
   deckHub: true,
   // Hub accounts (OAuth + email sign-in, deck ownership). Desktop never uses the
   // `WEB_APP_URL` redirect: an OAuth start with `client: "desktop"` ends on the
@@ -25,6 +23,18 @@ export const featureFlags = {
   forgeWasm: false,
   cardFoil: true,
 } as const;
+
+export function isCollectionRecognitionAvailable(): boolean {
+  return (
+    import.meta.env.VITE_COLLECTION_SCANNER_PACK !== "disabled" &&
+    window.isSecureContext &&
+    (location.protocol === "https:" || location.protocol === "http:") &&
+    typeof OffscreenCanvas !== "undefined" &&
+    typeof createImageBitmap === "function" &&
+    typeof DecompressionStream !== "undefined" &&
+    typeof TextDecoderStream !== "undefined"
+  );
+}
 
 export type FeatureFlag = keyof typeof featureFlags;
 

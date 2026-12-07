@@ -9,6 +9,8 @@ import type {
   RoomRelayEnvelope,
   SealedConfig,
   LocalGameKind,
+  QueuedDeck,
+  RematchIntent,
 } from "@/types/server";
 import type { Deck } from "@/protocol/deck";
 import type { DirectiveInput, Prompt, PromptOutput, ResumeRoomRequest } from "@/protocol";
@@ -102,6 +104,13 @@ export interface InviteToRoomParams {
   username: string;
 }
 
+export interface EnterQueueParams {
+  format: GameFormat;
+  podSizes: number[];
+  decks: QueuedDeck[];
+  canHost: boolean;
+}
+
 export interface StartServerGameParams {
   format?: GameFormat;
 }
@@ -116,10 +125,11 @@ export interface SetMaxPlayersParams {
 
 export type BotAgentKind = "simple";
 
-export interface SpawnAiBotParams extends SetDeckSelectionParams {
+export interface SpawnAiBotParams extends Partial<SetDeckSelectionParams> {
   roomId: string;
   username: string;
   roomPassword?: string | null;
+  seatIndex?: number;
   /** Defaults to `"simple"` when omitted. */
   agent?: BotAgentKind;
 }
@@ -156,6 +166,15 @@ export interface IServerApi {
   setLocalGame(kind: LocalGameKind | null): Promise<void>;
   sendChat(params: SendChatParams): Promise<void>;
   inviteToRoom(params: InviteToRoomParams): Promise<void>;
+  enterQueue(params: EnterQueueParams): Promise<void>;
+  acceptQueueStep(bracket: number): Promise<void>;
+  setQueueSteps(steps: number[]): Promise<void>;
+  acceptBotFill(): Promise<void>;
+  acceptMatch(deckIndex?: number): Promise<void>;
+  declineMatch(): Promise<void>;
+  announceTable(bracket: number | null): Promise<void>;
+  answerTableCall(roomId: string, join: boolean, deckIndex?: number): Promise<void>;
+  leaveQueue(): Promise<void>;
   createRoom(params: CreateRoomParams): Promise<string | null>;
   stopRoom(): Promise<void>;
   joinRoom(params: JoinRoomParams): Promise<void>;
@@ -166,14 +185,25 @@ export interface IServerApi {
   setDeckSelection(params: SetDeckSelectionParams): Promise<void>;
   setFormat(params: SetFormatParams): Promise<void>;
   setMaxPlayers(params: SetMaxPlayersParams): Promise<void>;
+  setAllowSpectators(allow: boolean): Promise<void>;
   startGame(params?: StartServerGameParams): Promise<void>;
   endGame(gameId: string): Promise<void>;
+  finishGame(gameId: string): Promise<void>;
+  setRematchIntent(gameId: string, intent: RematchIntent): Promise<void>;
+  returnToLobby(gameId: string): Promise<void>;
   reportEngineStats(stats: EngineGameStats, gameId?: string | null): Promise<void>;
   reportGameOutcome(gameId: string, outcome: GameOutcomeReport): Promise<void>;
   requestResync(): Promise<void>;
   broadcastState(state: Record<string, unknown>, targetPlayer?: string): Promise<void>;
-  sendRoomMessage(message: RoomRelayEnvelope): Promise<void>;
+  /**
+   * `direct` offers the message to the room's peer-to-peer plane first, when the
+   * caller knows the recipient reads it from there. It still reaches the recipient
+   * over the relay when the plane cannot carry it.
+   */
+  sendRoomMessage(message: RoomRelayEnvelope, options?: { direct?: boolean }): Promise<void>;
   spawnAiBot(params: SpawnAiBotParams): Promise<void>;
+  restoreAiBots(roomId: string): Promise<string[]>;
+  setAiBotDeck(username: string, params: SetDeckSelectionParams): Promise<void>;
   removeAiBot(username: string): Promise<void>;
 }
 

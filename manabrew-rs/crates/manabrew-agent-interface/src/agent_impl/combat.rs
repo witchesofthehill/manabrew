@@ -44,6 +44,7 @@ pub(super) fn choose_attackers<T: Responder>(
             attacker_id,
             valid_target_ids: all_target_ids.clone(),
             must_attack: false,
+            suggested_target_id: None,
         })
         .collect();
     agent.send_prompt(
@@ -51,6 +52,7 @@ pub(super) fn choose_attackers<T: Responder>(
             manabrew_protocol::prompts::choose_attackers::ChooseAttackersInput {
                 attackers,
                 attack_targets,
+                error: None,
             },
         ),
         None,
@@ -258,6 +260,7 @@ pub(super) fn pay_combat_cost<T: Responder>(
                 card_name: attacker_name,
                 mana_cost: format!("{{{cost}}}"),
                 can_confirm_from_pool: mana_pool_total >= cost,
+                cancellable: true,
                 actions,
             },
         ),

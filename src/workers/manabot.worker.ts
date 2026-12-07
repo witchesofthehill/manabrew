@@ -13,10 +13,12 @@
  */
 
 import init, { WasmManabot } from "../wasm/wasm";
+import { paceAiLabDecision } from "./aiLabPlayback";
 import {
   SAB_SIZE,
   SIGNAL_PROMPT_READY,
   SIGNAL_PROMPT_ACKNOWLEDGED,
+  SIGNAL_PROMPT_PART,
   SIGNAL_RESPONSE_READY,
 } from "@forge-wasm/seat.js";
 
@@ -27,6 +29,8 @@ interface SeatCommand {
   playerSlot: string;
   /** Mirror local spectator state snapshots to the UI; the bot still owns the SAB reader. */
   mirrorState?: boolean;
+  /** Present only for watch-only AI Lab games. */
+  pauseControl?: SharedArrayBuffer;
 }
 
 const decoder = new TextDecoder();
@@ -42,17 +46,20 @@ function reportFailure(error: unknown): void {
 }
 
 function takeFrame(signal: Int32Array, data: Uint8Array): string {
+  let json = "";
   for (;;) {
-    const current = Atomics.load(signal, 0);
-    if (current === SIGNAL_PROMPT_READY) break;
-    Atomics.wait(signal, 0, current);
+    let current = Atomics.load(signal, 0);
+    while (current !== SIGNAL_PROMPT_READY && current !== SIGNAL_PROMPT_PART) {
+      Atomics.wait(signal, 0, current);
+      current = Atomics.load(signal, 0);
+    }
+    const length = Atomics.load(signal, 1);
+    // A copy: TextDecoder refuses a view on shared memory.
+    json += decoder.decode(data.slice(0, length), { stream: current === SIGNAL_PROMPT_PART });
+    Atomics.store(signal, 0, SIGNAL_PROMPT_ACKNOWLEDGED);
+    Atomics.notify(signal, 0);
+    if (current === SIGNAL_PROMPT_READY) return json;
   }
-  const length = Atomics.load(signal, 1);
-  // A copy: TextDecoder refuses a view on shared memory.
-  const json = decoder.decode(data.slice(0, length));
-  Atomics.store(signal, 0, SIGNAL_PROMPT_ACKNOWLEDGED);
-  Atomics.notify(signal, 0);
-  return json;
 }
 
 function writeFrame(signal: Int32Array, data: Uint8Array, json: string): void {
@@ -72,7 +79,12 @@ function frameKind(json: string): string {
   return match ? match[1] : "";
 }
 
-function play(buffer: SharedArrayBuffer, playerSlot: string, mirrorState: boolean): never {
+function play(
+  buffer: SharedArrayBuffer,
+  playerSlot: string,
+  mirrorState: boolean,
+  pauseControl?: SharedArrayBuffer,
+): never {
   const signal = new Int32Array(buffer, 0, 2);
   const data = new Uint8Array(buffer, HEADER_BYTES);
   const agent = new WasmManabot();
@@ -97,7 +109,10 @@ function play(buffer: SharedArrayBuffer, playerSlot: string, mirrorState: boolea
         pendingState = null;
       }
       const response = agent.answer_frame(json);
-      if (response) writeFrame(signal, data, response);
+      if (response) {
+        paceAiLabDecision(pauseControl);
+        writeFrame(signal, data, response);
+      }
     } catch (error) {
       console.error(`[Manabot] Failed to answer ${playerSlot}:`, error);
       reportFailure(error);
@@ -106,7 +121,7 @@ function play(buffer: SharedArrayBuffer, playerSlot: string, mirrorState: boolea
 }
 
 self.onmessage = async (event: MessageEvent<SeatCommand>) => {
-  const { buffer, playerSlot, mirrorState = false } = event.data;
+  const { buffer, playerSlot, mirrorState = false, pauseControl } = event.data;
   if (!(buffer instanceof SharedArrayBuffer) || buffer.byteLength !== SAB_SIZE) {
     console.error(
       `[Manabot] ${playerSlot}: seat buffer is not a ${SAB_SIZE}-byte SharedArrayBuffer`,
@@ -121,5 +136,5 @@ self.onmessage = async (event: MessageEvent<SeatCommand>) => {
     throw error;
   }
   // Never returns: the seat lives until the bridge terminates this worker.
-  play(buffer, playerSlot, mirrorState);
+  play(buffer, playerSlot, mirrorState, pauseControl);
 };

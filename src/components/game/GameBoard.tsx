@@ -6,7 +6,12 @@ import type { Prompt, StepKind } from "@/protocol";
 import { validCardIdsInCards, type BoardTargetBuckets } from "@/lib/boardTargets";
 import type { PreviewFlipOptions, PreviewPointerInput } from "@/lib/cardPreview";
 import { stripUsernameTag } from "@/lib/username";
+import { gameBotAvatarUrls } from "@/lib/botAvatars";
 import { hiddenZoneCard } from "@/lib/gameCard";
+import {
+  opponentHandFanCards,
+  opponentVisibleHandCards,
+} from "@/components/game/opponentHandVisibility";
 import { nextHandOrderMode } from "@/lib/handOrder";
 import { type ZonePanelItem } from "@/stores/usePreferencesStore";
 import { type BoardCanvasLayout, type BoardCanvasRegion } from "@/pixi/BoardCanvas";
@@ -38,12 +43,7 @@ import { usePhaseStopStore, DEFAULT_OPPONENT_STOPS } from "@/stores/usePhaseStop
 import type { PromptType } from "@/protocol";
 import { OPPONENT_SEATS } from "@/components/game/game.types";
 import { useTheme } from "@/hooks/useTheme";
-import {
-  botAvatarUrl,
-  isBotSeat,
-  manaAbilityInfos,
-  relayAvatarUrl,
-} from "@/components/game/game.utils";
+import { isBotSeat, manaAbilityInfos, relayAvatarUrl } from "@/components/game/game.utils";
 import { useHandScale } from "@/hooks/useHandScale";
 import { useIsMobileGame } from "@/hooks/useBreakpoints";
 import { useHandOrder } from "@/hooks/useHandOrder";
@@ -109,6 +109,7 @@ function graveyardCardTypeCount(cards: CardDto[]): number {
 }
 
 interface GameBoardProps {
+  isAiLabSpectator: boolean;
   me: ClientPlayerDto;
   opponents: ClientPlayerDto[];
   myPermanents: CardDto[];
@@ -236,6 +237,7 @@ interface GameBoardProps {
   boardSurfaceRef?: (el: HTMLDivElement | null) => void;
 }
 export function GameBoard({
+  isAiLabSpectator,
   me,
   opponents,
   myPermanents,
@@ -348,6 +350,8 @@ export function GameBoard({
   const [sheetPlayerId, setSheetPlayerId] = useState<string | null>(null);
   const [inspectedHandCard, setInspectedHandCard] = useState<CardDto | null>(null);
   const closePlayerSheet = useCallback(() => setSheetPlayerId(null), [setSheetPlayerId]);
+  const isSpectator = useGameStore((state) => state.isSpectator);
+  const selfZoneOwner = isSpectator ? `${stripUsernameTag(me.name)}’s` : "Your";
   const gameOver = useGameStore((state) => state.gameView?.gameOver);
 
   // On our turn, one opponent field stays expanded (sticky) instead of an even
@@ -402,6 +406,7 @@ export function GameBoard({
       )
       .map(([blockerId, attackerId]) => ({ blockerId, attackerId }));
   }, [combatAssignments, blockAssignments, attackingCardIdSet, oppCombatAttackerIds]);
+  const ignoredCardIds = useGameStore((s) => s.ignoredCardIds);
   const chooseActionActions = chooseActionPrompt?.input.actions;
   const promptActions = chooseActionActions ?? payManaCostPrompt?.input.actions;
   const manaAbilityOptions = promptActions ? manaAbilityInfos(promptActions) : undefined;
@@ -422,7 +427,11 @@ export function GameBoard({
   const graveyardTargetIds = targetZoneCardIds("Graveyard", graveyard);
   const exileTargetIds = targetZoneCardIds("Exile", exile);
   const commandPlayableIds = myCommandZone
-    ?.filter((card) => playableIds.has(card.id))
+    ?.filter(
+      (card) =>
+        playableIds.has(card.id) ||
+        !!manaAbilityOptions?.some((option) => option.cardId === card.id),
+    )
     .map((card) => card.id);
   const graveyardPlayableIds = graveyard
     .filter((card) => playableIds.has(card.id))
@@ -544,6 +553,7 @@ export function GameBoard({
         promptType === "chooseAttackers"
           ? (selectableBattlefieldCardIds ?? []).filter((id) => hostileAttackTargetIds.has(id))
           : undefined,
+      ignoredCardIds,
     }),
     [
       myPermanents,
@@ -562,6 +572,7 @@ export function GameBoard({
       waterbentCardIds,
       hostileTargeting,
       hostileAttackTargetIds,
+      ignoredCardIds,
     ],
   );
   const battlefieldAutoSort = usePreferencesStore((s) => s.battlefieldAutoSort);
@@ -576,6 +587,7 @@ export function GameBoard({
     (): import("@/pixi/types").HandState => ({
       cards: orderedHand,
       playableIds,
+      ignoredIds: ignoredCardIds,
       draggingCardId,
       reorderingCardId: isOverHand ? draggingCardId : undefined,
       draggingIsPermanent,
@@ -586,6 +598,7 @@ export function GameBoard({
     [
       orderedHand,
       playableIds,
+      ignoredCardIds,
       draggingCardId,
       isOverHand,
       draggingIsPermanent,
@@ -799,15 +812,14 @@ export function GameBoard({
   const avatarByPlayerId = useMemo(() => {
     const map = new Map<string, string>();
     if (myAvatar) map.set(me.id, myAvatar);
-    const bots = opponents.filter((op) => isBotSeat(op, currentRoom?.players));
+    const botAvatars = gameBotAvatarUrls([me, ...opponents], currentRoom?.players);
     for (const op of opponents) {
       const avatarUrl =
-        relayAvatarUrl(op.name, relayPlayers, playerDecks) ??
-        (bots.includes(op) ? botAvatarUrl(op.id, bots) : null);
+        botAvatars.get(op.name) ?? relayAvatarUrl(op.name, relayPlayers, playerDecks);
       if (avatarUrl) map.set(op.id, avatarUrl);
     }
     return map;
-  }, [myAvatar, playerDecks, relayPlayers, currentRoom?.players, me.id, opponents]);
+  }, [myAvatar, playerDecks, relayPlayers, currentRoom?.players, me, opponents]);
   const combatEngagedIds = useMemo(() => {
     const controllerById = new Map(battlefield.map((c) => [c.id, c.controllerId]));
     const playerSet = new Set([me.id, ...opponents.map((o) => o.id)]);
@@ -1088,7 +1100,7 @@ export function GameBoard({
             ringLevel: dev.ringLevel ?? player.ringLevel,
             speed: dev.speed ?? player.speed,
             handCount: dev.handCount ?? player.handCount,
-            revealedHand: isSelf ? [] : player.hand,
+            revealedHand: isSelf ? [] : opponentVisibleHandCards(player, isAiLabSpectator),
           },
           gameTheme.badges,
         ),
@@ -1254,6 +1266,7 @@ export function GameBoard({
     currentRoom,
     myPermanents,
     opponentPermanentsByPlayer,
+    isAiLabSpectator,
   ]);
   // Shared open-handlers for the local player's command / graveyard / exile
   // zones. Used by BOTH the on-grid Pixi tiles and the React panel so the
@@ -1262,7 +1275,7 @@ export function GameBoard({
     if (!myCommandZone || myCommandZone.length === 0) return;
     if (isTargetingPrompt && commandTargetIds.length > 0) {
       onOpenZone(
-        "Your Command Zone",
+        `${selfZoneOwner} Command Zone`,
         myCommandZone,
         onTargetFromZone,
         commandTargetIds,
@@ -1270,12 +1283,18 @@ export function GameBoard({
       );
       return;
     }
-    if (promptType === "chooseAction") {
-      onOpenZoneAndCast("Your Command Zone", myCommandZone, closePlayerSheet, commandPlayableIds);
+    if (promptType === "chooseAction" || (commandPlayableIds?.length ?? 0) > 0) {
+      onOpenZoneAndCast(
+        `${selfZoneOwner} Command Zone`,
+        myCommandZone,
+        closePlayerSheet,
+        commandPlayableIds,
+      );
     } else {
-      onOpenZone("Your Command Zone", myCommandZone);
+      onOpenZone(`${selfZoneOwner} Command Zone`, myCommandZone);
     }
   }, [
+    selfZoneOwner,
     myCommandZone,
     isTargetingPrompt,
     commandTargetIds,
@@ -1294,7 +1313,7 @@ export function GameBoard({
     }
     if (isTargetingPrompt && graveyardTargetIds.length > 0) {
       onOpenZone(
-        "Your Graveyard",
+        `${selfZoneOwner} Graveyard`,
         graveyard,
         onTargetFromZone,
         graveyardTargetIds,
@@ -1303,11 +1322,17 @@ export function GameBoard({
       return;
     }
     if (graveyardPlayableIds.length > 0 && promptType === "chooseAction") {
-      onOpenZoneAndCast("Your Graveyard", graveyard, (_cardId) => {}, graveyardPlayableIds);
+      onOpenZoneAndCast(
+        `${selfZoneOwner} Graveyard`,
+        graveyard,
+        (_cardId) => {},
+        graveyardPlayableIds,
+      );
     } else {
-      onOpenZone("Your Graveyard", graveyard);
+      onOpenZone(`${selfZoneOwner} Graveyard`, graveyard);
     }
   }, [
+    selfZoneOwner,
     delveAvailable,
     onOpenDelveZone,
     isTargetingPrompt,
@@ -1330,15 +1355,22 @@ export function GameBoard({
   }, [library, libraryPlayableIds, promptType, onOpenZoneAndCast, onOpenZone]);
   const openExile = useCallback(() => {
     if (isTargetingPrompt && exileTargetIds.length > 0) {
-      onOpenZone("Your Exile", exile, onTargetFromZone, exileTargetIds, hostileTargeting);
+      onOpenZone(
+        `${selfZoneOwner} Exile`,
+        exile,
+        onTargetFromZone,
+        exileTargetIds,
+        hostileTargeting,
+      );
       return;
     }
     if (exilePlayableIds.length > 0 && promptType === "chooseAction") {
-      onOpenZoneAndCast("Your Exile", exile, (_cardId) => {}, exilePlayableIds);
+      onOpenZoneAndCast(`${selfZoneOwner} Exile`, exile, (_cardId) => {}, exilePlayableIds);
     } else {
-      onOpenZone("Your Exile", exile);
+      onOpenZone(`${selfZoneOwner} Exile`, exile);
     }
   }, [
+    selfZoneOwner,
     isTargetingPrompt,
     exileTargetIds,
     onOpenZone,
@@ -1432,7 +1464,7 @@ export function GameBoard({
         key: ZONE_TILE_KEY.junkyard,
         count: me.junkyard.length,
         topCard: top(me.junkyard),
-        onOpen: () => onOpenZone("Your Junkyard", me.junkyard),
+        onOpen: () => onOpenZone(`${selfZoneOwner} Junkyard`, me.junkyard),
       });
     }
     const byPlayer: Record<string, ZoneTileSpec[]> = { [me.id]: self };
@@ -1521,6 +1553,7 @@ export function GameBoard({
     }
     return byPlayer;
   }, [
+    selfZoneOwner,
     me.id,
     me.libraryCount,
     me.attractionsCount,
@@ -1554,14 +1587,9 @@ export function GameBoard({
   const opponentHands = useMemo(
     () =>
       new Map(
-        opponents.map((op) => [
-          op.id,
-          opponentHandFan === "always" || (opponentHandFan === "revealed" && op.hand.length > 0)
-            ? handWithHiddenCards(op)
-            : [],
-        ]),
+        opponents.map((op) => [op.id, opponentHandFanCards(op, opponentHandFan, isAiLabSpectator)]),
       ),
-    [opponents, opponentHandFan],
+    [opponents, opponentHandFan, isAiLabSpectator],
   );
   const unifiedRegions = useMemo((): BoardCanvasRegion[] => {
     const rowFields = (combatRow?: CombatRow): Partial<BattlefieldState> => ({
@@ -1677,6 +1705,7 @@ export function GameBoard({
   const sheetSpec = baseSheetSpec
     ? {
         ...baseSheetSpec,
+        isSelf: baseSheetSpec.isSelf && !isSpectator,
         badges: [
           ...baseSheetSpec.badges
             .filter((badge) => !badge.zone)
@@ -1691,7 +1720,9 @@ export function GameBoard({
                         ? () =>
                             onOpenZone(
                               `${sheetPlayer.name}'s hand`,
-                              handWithHiddenCards(sheetPlayer),
+                              sheetPlayer.id === me.id || isAiLabSpectator
+                                ? handWithHiddenCards(sheetPlayer)
+                                : opponentHandFanCards(sheetPlayer, "always", false),
                             )
                         : badge.onTap,
                   }
@@ -1710,18 +1741,18 @@ export function GameBoard({
           s.isEliminated ? "eliminated" : null,
           s.isDisconnected ? "disconnected" : null,
         ].filter(Boolean);
-        const who = s.isSelf && !s.isBot ? "You" : s.name;
+        const who = s.isSelf && !s.isBot && !isSpectator ? "You" : s.name;
         return `${who}: ${s.life} life${tags.length ? ` (${tags.join(", ")})` : ""}`;
       })
       .join(". ");
     const turn = active
-      ? `${active.isSelf && !active.isBot ? "Your" : `${active.name}'s`} turn. `
+      ? `${active.isSelf && !active.isBot && !isSpectator ? "Your" : `${active.name}'s`} turn. `
       : "";
     return `${turn}${players}.`;
-  }, [playerBarSpecs]);
+  }, [playerBarSpecs, isSpectator]);
   const combatA11y = useMemo(() => {
     const nameOf = (id: string) =>
-      id === me.id && me.isHuman
+      id === me.id && me.isHuman && !isSpectator
         ? "You"
         : stripUsernameTag(
             id === me.id ? me.name : (opponents.find((o) => o.id === id)?.name ?? "a player"),
@@ -1753,7 +1784,7 @@ export function GameBoard({
           `${p.attacker} ${p.attacker === "You" ? "attack" : "attacks"} ${p.defender} with ${p.count} ${p.count === 1 ? "attacker" : "attackers"}`,
       )
       .join(". ")}.`;
-  }, [battlefield, opponents, me.id, me.name, me.isHuman]);
+  }, [battlefield, opponents, me.id, me.name, me.isHuman, isSpectator]);
   const boardSceneProps = {
     regions: unifiedRegions,
     hand: pixiHand,
@@ -1867,7 +1898,7 @@ export function GameBoard({
           id: player.playerId,
           name: player.name,
           life: player.life,
-          isSelf: player.isSelf,
+          isSelf: player.isSelf && !isSpectator,
           isTargetable: player.isTargetable,
         }))}
         battlefield={battlefield}

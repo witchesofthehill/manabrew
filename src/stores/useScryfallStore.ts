@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import {
+  autocompleteCardNames,
   fetchCardsBySet,
   fetchCardByFuzzyName,
   fetchCardCollection,
@@ -14,6 +15,7 @@ import {
   getLocalizedCardPrinting,
   getRulings,
   searchCards,
+  scryfallCardKey,
 } from "@/api/scryfall";
 import { clearScryfallImageCache } from "@/lib/scryfallImageSource";
 import type {
@@ -121,11 +123,14 @@ interface ScryfallState {
   ) => Promise<Map<string, LocalizedCardDetails | null>>;
   setActiveLocalizedCards: (cards: LocalizedCardLookup[], locale?: ScryfallLanguage) => void;
   fetchCardByFuzzyName: (name: string) => Promise<ScryfallCard>;
+  autocompleteCardNames: (query: string, signal: AbortSignal) => Promise<string[]>;
   searchCards: (
     query: string,
     page?: number,
     order?: string,
     dir?: string,
+    offlineNameQuery?: string,
+    preservePrinting?: boolean,
   ) => Promise<ScryfallListResponse>;
   fetchCardsBySet: (setCode: string) => Promise<ScryfallCard[]>;
   fetchSets: () => Promise<ScryfallSet[]>;
@@ -236,7 +241,7 @@ async function fetchScryfallCard(
 async function localizeScryfallCards(
   cards: ScryfallCard[],
   language: ScryfallLanguage,
-  preservePrinting: (card: ScryfallCard) => boolean,
+  preservePrinting: (card: ScryfallCard, index: number) => boolean,
   signal?: AbortSignal,
 ): Promise<ScryfallCard[]> {
   if (language === DEFAULT_SCRYFALL_LANGUAGE || cards.length === 0) return cards;
@@ -247,13 +252,13 @@ async function localizeScryfallCards(
       signal,
       language,
     );
-    return cards.map((card) => {
+    return cards.map((card, index) => {
       const candidates = localized.get(card.oracle_id) ?? [];
       const matchingPrinting = candidates.find(
         (candidate) =>
           candidate.set === card.set && candidate.collector_number === card.collector_number,
       );
-      return matchingPrinting ?? (preservePrinting(card) ? card : candidates[0]) ?? card;
+      return matchingPrinting ?? (preservePrinting(card, index) ? card : candidates[0]) ?? card;
     });
   } catch {
     return cards;
@@ -1038,19 +1043,14 @@ export const useScryfallStore = create<ScryfallState>()(
         const fetched = await fetchCardCollection(cards, signal);
         const entries = [...fetched.entries()];
         const requestedPrintingKeys = new Set(
-          cards.flatMap((lookup) =>
-            lookup.setCode && lookup.collectorNumber
-              ? [`${lookup.setCode.toLowerCase()}:${lookup.collectorNumber.toLowerCase()}`]
-              : [],
-          ),
+          cards
+            .filter((lookup) => lookup.setCode)
+            .map((lookup) => scryfallCardKey(lookup.name, lookup.setCode, lookup.collectorNumber)),
         );
         const localized = await localizeScryfallCards(
           entries.map(([, card]) => card),
           locale,
-          (card) =>
-            requestedPrintingKeys.has(
-              `${card.set.toLowerCase()}:${card.collector_number.toLowerCase()}`,
-            ),
+          (_card, index) => requestedPrintingKeys.has(entries[index][0]),
           signal,
         );
         if (get().locale !== locale) return get().fetchCardCollection(cards, signal);
@@ -1070,12 +1070,19 @@ export const useScryfallStore = create<ScryfallState>()(
         const localized = await localizeScryfallCard(card, locale, "any-printing");
         return get().locale === locale ? localized : get().fetchCardByFuzzyName(name);
       },
-      searchCards: async (query, page, order, dir) => {
+      autocompleteCardNames: (query, signal) => autocompleteCardNames(query, signal),
+      searchCards: async (query, page, order, dir, offlineNameQuery, preservePrinting = false) => {
         const locale = get().locale;
-        const response = await searchCards(query, page, order, dir);
+        const response = await searchCards(query, page, order, dir, offlineNameQuery);
         if (!shouldLocalizeScryfallSearchResults(query)) return response;
-        const localized = await localizeScryfallCards(response.data, locale, () => false);
-        if (get().locale !== locale) return get().searchCards(query, page, order, dir);
+        const localized = await localizeScryfallCards(
+          response.data,
+          locale,
+          () => preservePrinting,
+        );
+        if (get().locale !== locale) {
+          return get().searchCards(query, page, order, dir, offlineNameQuery, preservePrinting);
+        }
         set((state) => {
           for (const card of localized) {
             const uris = chooseImageUrisForCard(card, { frontOnly: true });

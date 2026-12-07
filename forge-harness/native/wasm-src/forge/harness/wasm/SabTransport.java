@@ -13,7 +13,9 @@ import org.graalvm.webimage.api.JS;
  * against the Rust engine drives Forge without changes.
  *
  * Layout: slot 0 signal, slot 1 payload length, bytes from offset 8.
- * Signals: 0 idle, 1 prompt ready, 2 response ready, 3 prompt acknowledged.
+ * Signals: 0 idle, 1 prompt ready, 2 response ready, 3 prompt acknowledged,
+ * 4 one part of a message larger than the buffer, more follow (seat.js
+ * SIGNAL_PROMPT_PART; the Rust transport never writes it).
  *
  * Atomics.wait parks the whole wasm stack, which is legal here because this
  * only ever runs on a worker.
@@ -54,19 +56,22 @@ public final class SabTransport implements InteractiveBridge {
     @JS.Coerce
     @JS("const s = globalThis.__mbSeats[globalThis.__mbSeatOf(seat)];"
         + "const sig = s.sig, data = s.data;"
-        + "for (;;) {"
-        + "  const cur = Atomics.load(sig, 0);"
-        + "  if (cur === 0 || cur === 2 || cur === 3) break;"
-        + "  Atomics.wait(sig, 0, cur);"
-        + "}"
         + "const bytes = new TextEncoder().encode(json);"
-        + "if (bytes.length > data.length) return false;"
-        + "data.set(bytes, 0);"
-        + "Atomics.store(sig, 1, bytes.length);"
-        + "Atomics.store(sig, 0, 1);"
-        + "Atomics.notify(sig, 0);"
-        + "return true;")
-    static native boolean send(int seat, String json);
+        + "let sent = 0;"
+        + "do {"
+        + "  for (;;) {"
+        + "    const cur = Atomics.load(sig, 0);"
+        + "    if (cur === 0 || cur === 2 || cur === 3) break;"
+        + "    Atomics.wait(sig, 0, cur);"
+        + "  }"
+        + "  const part = bytes.subarray(sent, sent + data.length);"
+        + "  data.set(part, 0);"
+        + "  sent += part.length;"
+        + "  Atomics.store(sig, 1, part.length);"
+        + "  Atomics.store(sig, 0, sent < bytes.length ? 4 : 1);"
+        + "  Atomics.notify(sig, 0);"
+        + "} while (sent < bytes.length);")
+    static native void send(int seat, String json);
 
     @JS.Coerce
     @JS("const s = globalThis.__mbSeats[globalThis.__mbSeatOf(seat)];"
@@ -94,19 +99,6 @@ public final class SabTransport implements InteractiveBridge {
     @JS.Coerce
     @JS("return globalThis.__forgePromptOffset || 0;")
     static native int promptOffset();
-
-    @JS.Coerce
-    @JS("const shared = globalThis.__forgePauseControl; if (!shared) return; "
-        + "const control = new Int32Array(shared); "
-        + "while (Atomics.load(control, 0) === 1) Atomics.wait(control, 0, 1);")
-    static native void waitWhilePaused();
-
-    @JS.Coerce
-    @JS("const shared = globalThis.__forgePauseControl; if (!shared) return; "
-        + "const control = new Int32Array(shared); "
-        + "const delay = Math.max(0, Atomics.load(control, 1)); "
-        + "if (delay > 0 && Atomics.load(control, 0) === 0) Atomics.wait(control, 0, 0, delay);")
-    static native void paceBotDecision();
 
     @JS.Coerce
     @JS("const sabs = globalThis.__forgeSeatSabs;"
@@ -147,6 +139,7 @@ public final class SabTransport implements InteractiveBridge {
     private static final int LIBRARY_TOP_CARDS = 7;
 
     private final java.util.function.IntFunction<String> snapshots;
+    private final boolean publicSnapshots;
     private final java.util.function.BiFunction<Integer, Integer, String> libraryTop;
     private String publishedLibraryTop;
     /**
@@ -189,14 +182,16 @@ public final class SabTransport implements InteractiveBridge {
     }
 
     public SabTransport(final java.util.function.IntFunction<String> snapshots) {
-        this(snapshots, java.util.Collections.emptySet(), () -> "[]", () -> "", (seat, count) -> "[]");
+        this(snapshots, java.util.Collections.emptySet(), () -> "[]", () -> "", (seat, count) -> "[]", false);
     }
 
     public SabTransport(final java.util.function.IntFunction<String> snapshots,
             final java.util.Set<Integer> botSeats,
             final java.util.function.Supplier<String> checkpointMetrics,
             final java.util.function.Supplier<String> decisionJournal,
-            final java.util.function.BiFunction<Integer, Integer, String> libraryTop) {
+            final java.util.function.BiFunction<Integer, Integer, String> libraryTop,
+            final boolean publicSnapshots) {
+        this.publicSnapshots = publicSnapshots;
         this.snapshots = snapshots;
         this.libraryTop = libraryTop;
         this.botSeats = botSeats;
@@ -227,7 +222,6 @@ public final class SabTransport implements InteractiveBridge {
         }
         JsonObject message;
         while (true) {
-            waitWhilePaused();
             if (!awaitAnswer(seat, LANE_POLL_MS)) {
                 final int lane = fullDirectiveLane();
                 if (lane >= 0) {
@@ -237,12 +231,6 @@ public final class SabTransport implements InteractiveBridge {
                 }
                 continue;
             }
-            // Polling can already be in progress when the user clicks Pause.
-            // Recheck immediately after the response arrives, then apply the
-            // playback delay before advancing the visible game state.
-            waitWhilePaused();
-            if (bot) paceBotDecision();
-            waitWhilePaused();
             message = readResponse(seat, promptJson);
             if (message != null) break;
         }
@@ -267,6 +255,7 @@ public final class SabTransport implements InteractiveBridge {
         // when Forge's AI held these seats.
         if (bot) {
             sendState(seat);
+            publishPublicState();
         } else {
             broadcastState(dice);
         }
@@ -322,13 +311,9 @@ public final class SabTransport implements InteractiveBridge {
         for (int seat = 0; seat < seats; seat++) {
             JsonObject message;
             while (true) {
-                waitWhilePaused();
                 if (!awaitAnswer(seat, LANE_POLL_MS)) {
                     continue;
                 }
-                waitWhilePaused();
-                if (botSeats.contains(seat)) paceBotDecision();
-                waitWhilePaused();
                 message = readResponse(seat, promptJson);
                 if (message != null) break;
             }
@@ -402,11 +387,20 @@ public final class SabTransport implements InteractiveBridge {
 
     /** Every person's seat; `bots` too, which only the dice roll needs. */
     private void broadcastState(final boolean bots) {
+        publishPublicState();
         final int seats = Math.max(1, seatCount());
         for (int viewer = 0; viewer < seats; viewer++) {
             if (bots || !botSeats.contains(viewer)) {
                 sendState(viewer);
             }
+        }
+    }
+
+    private void publishPublicState() {
+        if (!publicSnapshots) return;
+        final String view = snapshots == null ? null : snapshots.apply(-1);
+        if (view != null && !view.isEmpty()) {
+            post("game:public_state", stateFrame(view));
         }
     }
 
@@ -424,7 +418,7 @@ public final class SabTransport implements InteractiveBridge {
 
     @Override
     public void publishState() {
-        waitWhilePaused();
+        publishPublicState();
         final int seats = Math.max(1, seatCount());
         for (int viewer = 0; viewer < seats; viewer++) {
             if (!botSeats.contains(viewer)) {
@@ -487,6 +481,7 @@ public final class SabTransport implements InteractiveBridge {
     }
 
     public void publishGameOver(final String engineError) {
+        publishPublicState();
         publishDecisionJournal();
         publishCheckpointMetrics();
         final int seats = Math.max(1, seatCount());
@@ -507,10 +502,6 @@ public final class SabTransport implements InteractiveBridge {
 
     private static void sendTagged(
             final int seat, final String kind, final String field, final String body) {
-        final String framed = "{\"kind\":\"" + kind + "\",\"" + field + "\":" + body + "}";
-        if (!send(seat, framed)) {
-            System.err.println("[wasm] " + kind + " payload is " + (framed.length() / 1024)
-                    + " KiB and does not fit the shared buffer, dropping it");
-        }
+        send(seat, "{\"kind\":\"" + kind + "\",\"" + field + "\":" + body + "}");
     }
 }

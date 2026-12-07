@@ -46,6 +46,7 @@ export function PlayHome() {
   const connected = useServerStore((state) => state.connected);
   const connecting = useServerStore((state) => state.connecting);
   const connectionError = useServerStore((state) => state.error);
+  const switchingRelay = useServerStore((state) => state.switchingRelay);
   const rooms = useServerStore((state) => state.rooms);
   const players = useServerStore((state) => state.players);
   const connectPreferred = useServerStore((state) => state.connectPreferred);
@@ -55,15 +56,29 @@ export function PlayHome() {
   const accountHandle = useAuthStore((s) =>
     s.status === "signedIn" ? (s.account?.handle ?? null) : null,
   );
-  const openTables = rooms.filter((room) => room.status === "Lobby").length;
+  const openTables = rooms.filter(
+    (room) => room.status === "Lobby" && room.engine !== "Manabrew",
+  ).length;
+  const searching = players.filter((player) => (player.searching_brackets?.length ?? 0) > 0).length;
   const lobbyTeaser =
     connected && (openTables > 0 || players.length > 0)
-      ? `${openTables} ${openTables === 1 ? "table" : "tables"} open · ${players.length} online`
+      ? [
+          `${openTables} ${openTables === 1 ? "table" : "tables"} open`,
+          `${players.length} online`,
+          ...(searching > 0 ? [`${searching} finding a match`] : []),
+        ].join(" · ")
       : null;
   const communityEnabled = isFeatureEnabled("deckHub");
   useEffect(() => {
     const name = relayUsername();
-    if (!resumePending && !connected && !connecting && !connectionError && name) {
+    if (
+      !resumePending &&
+      !connected &&
+      !connecting &&
+      !connectionError &&
+      !switchingRelay &&
+      name
+    ) {
       void connectPreferred(name);
     }
   }, [
@@ -71,6 +86,7 @@ export function PlayHome() {
     connected,
     connecting,
     connectionError,
+    switchingRelay,
     resumePending,
     serverUsername,
     accountHandle,

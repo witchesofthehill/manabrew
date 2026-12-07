@@ -1,5 +1,7 @@
 import init, { WasmManabot } from "../wasm/wasm";
 import { createForgeEngine } from "@forge-wasm/forge.js";
+import { runJobsConcurrently } from "../game/aiSimulationBatch";
+import { classifyCardPlayLabel, summarizeCardPerformance } from "../game/aiSimulationStats";
 import type { Deck } from "../protocol/deck";
 import type { Prompt, PromptOutput, StateUpdate } from "../protocol";
 import type {
@@ -15,6 +17,7 @@ interface StartRequest {
   games: number;
   startingLife: number;
   seedBase: number;
+  parallelGames?: number;
 }
 
 type WorkerRequest = StartRequest | { type: "cancel" };
@@ -42,6 +45,7 @@ function blankSeatStats(): AiSimulationSeatStats {
     promptTypes: {},
     actionLabels: {},
     cardUses: {},
+    spellUses: {},
   };
 }
 
@@ -77,6 +81,7 @@ function aggregate(
   const deckTotals = decks.map(() => ({
     games: 0,
     wins: 0,
+    decidedGames: 0,
     prompts: 0,
     casts: 0,
     landPlays: 0,
@@ -129,6 +134,10 @@ function aggregate(
 
     if (result.winnerDeckIndex !== null) {
       decidedGames += 1;
+      for (const seat of result.seats) {
+        const total = deckTotals[seat.deckIndex];
+        if (total) total.decidedGames += 1;
+      }
       const winner = deckTotals[result.winnerDeckIndex];
       if (winner) winner.wins += 1;
       if (result.winnerSeat !== null && seatWins[result.winnerSeat]) {
@@ -167,6 +176,11 @@ function aggregate(
         games: total.games,
         wins: total.wins,
         winRate: total.games ? Number(((total.wins / total.games) * 100).toFixed(1)) : 0,
+        decidedGames: total.decidedGames,
+        decidedWinRate: total.decidedGames
+          ? Number(((total.wins / total.decidedGames) * 100).toFixed(1))
+          : 0,
+        cardPerformance: summarizeCardPerformance(deckIndex, deck, results),
         average: {
           prompts: average("prompts"),
           casts: average("casts"),
@@ -195,7 +209,7 @@ function seatIndex(playerSlot?: string): number {
 
 let cancelRequested = false;
 let running = false;
-let cancelActiveGame: (() => void) | null = null;
+const cancelActiveGames = new Set<() => void>();
 
 function post(message: AiSimulationWorkerMessage): void {
   self.postMessage(message);
@@ -276,11 +290,15 @@ async function playOneGame(
         const label = selected?.label ?? selected?.description;
         if (label) increment(stats.actionLabels, label);
         if (selected?.type === "cast") {
-          stats.casts += 1;
-          if ((selected.label ?? "").startsWith("Play ")) stats.landPlays += 1;
+          const playKind = classifyCardPlayLabel(selected.label);
+          if (playKind === "land") stats.landPlays += 1;
+          if (playKind === "spell") stats.casts += 1;
           const deckCard = findDeckCardByLabel(orderedDecks[index]!, selected.label);
           const cardKey = deckCard?.identity.id || deckCard?.identity.name;
-          if (cardKey) increment(stats.cardUses, cardKey);
+          if (cardKey) {
+            increment(stats.cardUses, cardKey);
+            if (playKind === "spell") increment(stats.spellUses, cardKey);
+          }
         } else {
           stats.abilities += 1;
         }
@@ -295,7 +313,10 @@ async function playOneGame(
       }
       const promptId = Number(prompt.promptId);
       if (!Number.isSafeInteger(promptId)) {
-        finish({ reason: "invalid_prompt_id", message: "Forge returned a prompt without a numeric ID." });
+        finish({
+          reason: "invalid_prompt_id",
+          message: "Forge returned a prompt without a numeric ID.",
+        });
         return;
       }
       engine.respond(promptId, parsed as unknown as PromptOutput, playerSlot);
@@ -313,7 +334,7 @@ async function playOneGame(
     engine.dispose();
     finish({ reason: "cancelled" });
   };
-  cancelActiveGame = abort;
+  cancelActiveGames.add(abort);
   const timeout = setTimeout(() => finish({ reason: "timeout" }), 900_000);
 
   try {
@@ -324,9 +345,7 @@ async function playOneGame(
         await engine.startMultiplayerGame({
           decks: orderedDecks,
           playerNames: orderedDecks.map((_, index) => `Manabot ${index + 1}`),
-          commanderNames: orderedDecks.map(
-            (deck) => deck.commanders?.[0]?.identity?.name ?? null,
-          ),
+          commanderNames: orderedDecks.map((deck) => deck.commanders?.[0]?.identity?.name ?? null),
           enginePlayerIndex: 0,
           botSeats: orderedDecks.map((_, index) => index).filter((index) => index !== 0),
           startingLife,
@@ -346,13 +365,16 @@ async function playOneGame(
       ? Number(winnerId.slice("player-".length))
       : null;
     const validWinner =
-      winnerSeat !== null && Number.isInteger(winnerSeat) && winnerSeat >= 0 && winnerSeat < decks.length;
+      winnerSeat !== null &&
+      Number.isInteger(winnerSeat) &&
+      winnerSeat >= 0 &&
+      winnerSeat < decks.length;
     return {
       game: gameNumber,
       seed,
       outcome: outcome.reason,
       winnerSeat: validWinner ? winnerSeat : null,
-      winnerDeckIndex: validWinner ? deckOrder[winnerSeat] ?? null : null,
+      winnerDeckIndex: validWinner ? (deckOrder[winnerSeat] ?? null) : null,
       turns,
       durationMs: Math.round(performance.now() - startedAt),
       responseLatencyP50: percentile(latencySamples, 0.5),
@@ -363,7 +385,7 @@ async function playOneGame(
     };
   } finally {
     clearTimeout(timeout);
-    cancelActiveGame = null;
+    cancelActiveGames.delete(abort);
     engine.dispose();
     for (const bot of bots) bot.free();
   }
@@ -376,46 +398,62 @@ async function runSimulation(request: StartRequest): Promise<void> {
   try {
     if (request.decks.length < 2) throw new Error("Choose at least two decks.");
     await init();
+    // Let the UI distinguish a slow first game from a failed WASM download.
+    post({ type: "ready" });
     const games = Math.max(1, Math.min(250, Math.floor(request.games)));
+    // Desktop runs two isolated Forge games in parallel; phones run one.
+    // Do not trust arbitrary values from the UI: cap concurrency at two.
+    const parallelGames = request.parallelGames === 2 ? 2 : 1;
     const results: AiSimulationGameResult[] = [];
-    for (let index = 0; index < games; index += 1) {
-      if (cancelRequested) break;
-      const rotation = index % request.decks.length;
-      const deckOrder = request.decks.map((_, at) => (at + rotation) % request.decks.length);
-      const result = await playOneGame(
-        request.decks,
-        deckOrder,
-        index + 1,
-        request.seedBase + index,
-        request.startingLife,
-      );
-      if (result.outcome === "cancelled") break;
-      results.push(result);
-      post({
-        type: "progress",
-        completed: results.length,
-        total: games,
-        lastGame: result,
-      });
-    }
+    await runJobsConcurrently(
+      games,
+      parallelGames,
+      () => cancelRequested,
+      (index) => {
+        const rotation = index % request.decks.length;
+        const deckOrder = request.decks.map((_, at) => (at + rotation) % request.decks.length);
+        return playOneGame(
+          request.decks,
+          deckOrder,
+          index + 1,
+          request.seedBase + index,
+          request.startingLife,
+        );
+      },
+      (result) => {
+        if (result.outcome === "cancelled") return;
+        results.push(result);
+        post({
+          type: "progress",
+          completed: results.length,
+          total: games,
+          lastGame: result,
+        });
+      },
+    );
+    // Concurrent games finish out of order. Keep the game log chronological,
+    // with the original seed and seat rotation for every numbered game.
+    results.sort((a, b) => a.game - b.game);
     const summary = aggregate(request.decks, games, results);
     if (cancelRequested) post({ type: "cancelled", summary });
     else post({ type: "complete", summary });
   } catch (error) {
+    // An engine failure must stop the other in-flight game as well.
+    cancelRequested = true;
+    for (const abort of [...cancelActiveGames]) abort();
     post({
       type: "error",
       message: error instanceof Error ? error.message : String(error),
     });
   } finally {
     running = false;
-    cancelActiveGame = null;
   }
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   if (event.data.type === "cancel") {
     cancelRequested = true;
-    cancelActiveGame?.();
+    for (const abort of [...cancelActiveGames]) abort();
     return;
   }
   void runSimulation(event.data);

@@ -27,10 +27,12 @@ export const FORGE_WASM_URL = forgeEngineUrls["../../packages/forge-wasm/forgeha
 // itself failed is permanent.
 export const TRIAL_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 export const MAX_TRIAL_ATTEMPTS = 3;
+export const VERDICT_VERSION = 2;
 
 type ForgeWasmFailure = "timeout" | "engine";
 
 interface ForgeWasmVerdict {
+  v?: number;
   url: string;
   ok: boolean | null;
   failure?: ForgeWasmFailure;
@@ -44,7 +46,7 @@ function storedVerdict(): ForgeWasmVerdict | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION);
     const verdict = raw ? (JSON.parse(raw) as ForgeWasmVerdict) : null;
-    if (verdict?.url !== FORGE_WASM_URL) return null;
+    if (verdict?.url !== FORGE_WASM_URL || verdict.v !== VERDICT_VERSION) return null;
     // A trial that began and never recorded an outcome took the page with it,
     // which is the slow-download case, not a verdict on the browser.
     return verdict.ok === null
@@ -75,6 +77,17 @@ export function hasForgeWasmVerdict(): boolean {
   return useForgeWasmVerdictStore.getState().verdict !== null;
 }
 
+/** Allow AI Lab to retry a local trial that timed out before its first state. */
+export function retryTimedOutForgeWasmForSpectator(): boolean {
+  const verdict = useForgeWasmVerdictStore.getState().verdict;
+  if (verdict?.ok !== false || verdict.failure !== "timeout") return false;
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem(STORAGE_KEYS.FORGE_WASM_VALIDATION);
+  }
+  useForgeWasmVerdictStore.setState({ verdict: null });
+  return true;
+}
+
 export function recordForgeWasmVerdict(
   ok: boolean,
   failure?: ForgeWasmFailure,
@@ -82,6 +95,7 @@ export function recordForgeWasmVerdict(
 ): void {
   const previous = useForgeWasmVerdictStore.getState().verdict;
   const verdict: ForgeWasmVerdict = {
+    v: VERDICT_VERSION,
     url: FORGE_WASM_URL,
     ok,
     failure: ok ? undefined : failure,
@@ -96,10 +110,11 @@ export function recordForgeWasmVerdict(
 export function beginForgeWasmTrial(): void {
   const previous = useForgeWasmVerdictStore.getState().verdict;
   const pending: ForgeWasmVerdict = {
+    v: VERDICT_VERSION,
     url: FORGE_WASM_URL,
     ok: null,
     at: Date.now(),
-    attempts: previous?.attempts ?? 0,
+    attempts: (previous?.attempts ?? 0) + 1,
   };
   localStorage.setItem(STORAGE_KEYS.FORGE_WASM_VALIDATION, JSON.stringify(pending));
 }
@@ -109,6 +124,11 @@ export function forgeWasmGate(): EngineGate {
   if (!window.crossOriginIsolated || typeof window.SharedArrayBuffer === "undefined") {
     return "isolation";
   }
+  const userAgent = navigator.userAgent;
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIOS) return "ios";
   const verdict = useForgeWasmVerdictStore.getState().verdict;
   if (verdict?.ok === false && !isRetryable(verdict)) {
     return verdict.failure === "timeout" ? "trial_timeout" : "trial_failed";
@@ -121,6 +141,34 @@ export function isForgeWasmSupported(): boolean {
   if (typeof window === "undefined") return true;
   const gate = forgeWasmGate();
   return gate === "in_browser" || gate === "disabled";
+}
+
+export function forgeWasmStartError(): string | null {
+  switch (forgeWasmGate()) {
+    case "ios":
+      return "This browser cannot run Forge locally. Enable hosted Forge play on this relay to play against bots.";
+    case "isolation":
+      return "This page is missing cross-origin isolation required by the Forge game engine.";
+    case "trial_timeout":
+      return "Forge did not start in this browser. Use hosted Forge play or retry after the cooldown.";
+    case "trial_failed":
+      return "Forge failed to start in this browser. Use hosted Forge play or update the browser.";
+    default:
+      return null;
+  }
+}
+
+export function assertForgeWasmCanStart(engine: string | undefined): void {
+  if (engine !== "Forge") return;
+  const error = forgeWasmStartError();
+  if (error) throw new Error(error);
+}
+
+export function resolveWebForgeLaunchRoute(
+  hostedEngineAvailable: boolean,
+): "local" | "hosted" | "unsupported" {
+  if (!forgeWasmStartError()) return "local";
+  return hostedEngineAvailable ? "hosted" : "unsupported";
 }
 
 export function isForgeWasmHostingEnabled(): boolean {

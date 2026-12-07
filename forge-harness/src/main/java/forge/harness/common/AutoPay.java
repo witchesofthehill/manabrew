@@ -57,7 +57,7 @@ public final class AutoPay {
         final List<Mana> manaSpentToPay = saBeingPaid.getPayingMana();
         final List<String> steps = new ArrayList<>();
 
-        if (pool.payManaCostFromPool(unpaid, saBeingPaid, false, manaSpentToPay)) {
+        if (payManaCostFromPool(pool, unpaid, saBeingPaid, false, manaSpentToPay)) {
             CostPayment.handleOfferings(saBeingPaid, false, true);
             steps.add("Pay");
             return new PayManaCostResult(true, steps);
@@ -85,7 +85,7 @@ public final class AutoPay {
             payer.getGame().getStack().addAndUnfreeze(chosen.spellAbility);
 
             pool.payManaFromAbility(saBeingPaid, unpaid, chosen.spellAbility);
-            pool.payManaCostFromPool(unpaid, saBeingPaid, false, manaSpentToPay);
+            payManaCostFromPool(pool, unpaid, saBeingPaid, false, manaSpentToPay);
         }
 
         if (!unpaid.isPaid()) {
@@ -137,23 +137,37 @@ public final class AutoPay {
         return payManaCostWithTrace(toPay, saBeingPaid, effect).paid;
     }
 
-    public List<Card> floatManaForCost(final ManaCost toPay, final SpellAbility saBeingPaid, final boolean effect) {
+    public static boolean payManaCostFromPool(
+            final ManaPool pool, final ManaCostBeingPaid unpaid, final SpellAbility sa,
+            final boolean test, final List<Mana> spent) {
+        int previousSpent;
+        do {
+            previousSpent = spent.size();
+            if (pool.payManaCostFromPool(unpaid, sa, test, spent)) {
+                return true;
+            }
+        } while (spent.size() > previousSpent);
+        return false;
+    }
+
+    public void floatManaForCost(
+            final ManaCost toPay, final SpellAbility saBeingPaid, final boolean effect,
+            final List<SpellAbility> activated) {
         final ManaPool pool = payer.getManaPool();
-        final List<Card> tapped = new ArrayList<>();
 
         boolean planned = false;
         int guard = 0;
         while (guard++ < 128) {
             final ManaCostBeingPaid unpaid = new ManaCostBeingPaid(toPay);
             final List<Mana> probe = new ArrayList<>();
-            if (pool.payManaCostFromPool(unpaid, saBeingPaid, true, probe)) {
+            if (payManaCostFromPool(pool, unpaid, saBeingPaid, true, probe)) {
                 break;
             }
             pool.refundMana(probe);
 
             if (!planned) {
                 planned = true;
-                if (floatPlannedMana(toPay, unpaid, saBeingPaid, effect, tapped)) {
+                if (floatPlannedMana(toPay, unpaid, saBeingPaid, effect, activated)) {
                     continue;
                 }
             }
@@ -171,9 +185,8 @@ public final class AutoPay {
             if (!floatManaFromSource(chosen.spellAbility, effect)) {
                 break;
             }
-            tapped.add(chosen.spellAbility.getHostCard());
+            activated.add(chosen.spellAbility);
         }
-        return tapped;
     }
 
     private boolean floatPlannedMana(
@@ -181,7 +194,7 @@ public final class AutoPay {
             final ManaCostBeingPaid unpaid,
             final SpellAbility saBeingPaid,
             final boolean effect,
-            final List<Card> tapped
+            final List<SpellAbility> activated
     ) {
         final MaybePay maybePay = new MaybePay(payer);
         List<MaybePay.Activation> plan = null;
@@ -209,7 +222,7 @@ public final class AutoPay {
             if (!floatManaFromSource(activation.ability, effect)) {
                 break;
             }
-            tapped.add(activation.ability.getHostCard());
+            activated.add(activation.ability);
             floated = true;
         }
         return floated;

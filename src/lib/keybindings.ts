@@ -11,6 +11,7 @@ export interface KeybindingDef {
   label: string;
   category: string;
   defaultCombo: KeyCombo;
+  defaultCode?: string;
   allowInEditable?: boolean;
 }
 
@@ -23,6 +24,12 @@ export function setVirtualTextInputActive(owner: object, active: boolean): void 
 
 export function hasActiveVirtualTextInput(): boolean {
   return virtualTextInputOwners.size > 0;
+}
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
 function defineKeybindings<const T extends readonly KeybindingDef[]>(
@@ -46,32 +53,26 @@ export const KEYBINDINGS = defineKeybindings([
   },
   {
     id: "go-back",
-    label: `Go back`,
+    label: `Go back in My Decks`,
     category: "Navigation",
     defaultCombo: { key: "arrowleft", alt: true },
   },
   {
     id: "deck-editor-focus-filter",
-    label: `Focus the card filter`,
+    label: `Focus Filter deck`,
     category: "Deck editor",
     defaultCombo: { key: "f", mod: true },
   },
   {
-    id: "deck-editor-focus-quick-add",
-    label: `Focus quick-add card`,
-    category: "Deck editor",
-    defaultCombo: { key: "a", alt: true },
-  },
-  {
     id: "deck-editor-toggle-search",
-    label: `Toggle card search`,
-    category: "Deck editor",
+    label: `Toggle Browse cards`,
+    category: "Card search",
     defaultCombo: { key: "s", alt: true },
   },
   {
     id: "deck-editor-toggle-preview",
     label: `Toggle preview panel`,
-    category: "Deck editor",
+    category: "Card search",
     defaultCombo: { key: "p", alt: true },
   },
   {
@@ -110,12 +111,14 @@ export const KEYBINDINGS = defineKeybindings([
     label: `Collapse all deck sections`,
     category: "Deck editor",
     defaultCombo: { key: "-", alt: true, shift: true },
+    defaultCode: "Minus",
   },
   {
     id: "deck-editor-expand-sections",
     label: `Expand all deck sections`,
     category: "Deck editor",
     defaultCombo: { key: "=", alt: true, shift: true },
+    defaultCode: "Equal",
   },
   {
     id: "deck-editor-next-section",
@@ -212,6 +215,12 @@ export const KEYBINDINGS = defineKeybindings([
     label: `Toggle card rules / printed view`,
     category: "Game",
     defaultCombo: { key: "r" },
+  },
+  {
+    id: "toggle-ignore-card",
+    label: `Ignore / restore hovered card for autopass`,
+    category: "Game",
+    defaultCombo: { key: "d" },
   },
   {
     id: "preview-prev-action",

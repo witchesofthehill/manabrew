@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,24 +12,6 @@ export function KeybindingsPanel() {
   const resetAll = useKeybindingsStore((s) => s.resetAll);
   const [capturingId, setCapturingId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  useEffect(() => {
-    if (!capturingId) return;
-    const id = capturingId;
-    function onKeyDown(e: KeyboardEvent) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === "Escape") {
-        setCapturingId(null);
-        return;
-      }
-      const combo = comboFromEvent(e);
-      if (!combo) return;
-      setBinding(id, combo);
-      setCapturingId(null);
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [capturingId, setBinding]);
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
     if (!q) return KEYBINDINGS;
@@ -95,7 +77,26 @@ export function KeybindingsPanel() {
                         size="sm"
                         variant={isCapturing ? "selected" : "outline"}
                         className={cn("h-7 min-w-24 text-ui-label", isCapturing && "animate-pulse")}
-                        onClick={() => setCapturingId(isCapturing ? null : b.id)}
+                        data-keybinding-capture={isCapturing || undefined}
+                        onBlur={() => {
+                          if (isCapturing) setCapturingId(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (!isCapturing || event.nativeEvent.isComposing) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (event.repeat) return;
+                          if (event.key !== "Escape") {
+                            const combo = comboFromEvent(event.nativeEvent);
+                            if (!combo) return;
+                            setBinding(b.id, combo);
+                          }
+                          setCapturingId(null);
+                        }}
+                        onClick={(event) => {
+                          if (!isCapturing) event.currentTarget.focus();
+                          setCapturingId(isCapturing ? null : b.id);
+                        }}
                       >
                         {isCapturing ? `Press keys…` : combo ? formatCombo(combo) : `Unbound`}
                       </Button>

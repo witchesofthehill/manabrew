@@ -1,263 +1,269 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Search, X } from "lucide-react";
-import { ScryfallImg } from "@/components/ScryfallImg";
+import { useCallback, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
-import { scryfallDisplayName, scryfallDisplayTypeLine } from "@/lib/scryfall.utils";
-import type { ScryfallCard } from "@/types/scryfall";
 import { useCompanionStore } from "@/stores/useCompanionStore";
-import { useScryfallStore } from "@/stores/useScryfallStore";
-import type { CompanionCommanderRef } from "@/stores/useCompanionStore.types";
+import type {
+  CompanionCommanderRef,
+  CompanionCommanderSlot,
+  CompanionPlayer,
+} from "@/stores/useCompanionStore.types";
+import { CommanderDeckSelect } from "./CommanderDeckSelect";
+import { CommanderSlot } from "./CommanderSlot";
+
 interface CommanderPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  playerId: string;
-  initial: [CompanionCommanderRef | null, CompanionCommanderRef | null];
+  player: CompanionPlayer;
+  returnFocus: () => void;
 }
 interface SlotState {
   query: string;
   pick: CompanionCommanderRef | null;
 }
-const SEARCH_DEBOUNCE_MS = 220;
 export function CommanderPickerDialog({
   open,
   onOpenChange,
-  playerId,
-  initial,
+  player,
+  returnFocus,
 }: CommanderPickerDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl overflow-y-auto overscroll-contain">
-        <DialogHeader>
+      <DialogContent
+        className="max-w-md gap-4 overflow-y-auto overscroll-contain rounded-lg p-4 sm:p-5"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
+        <DialogHeader className="text-left">
           <DialogTitle>Choose commander</DialogTitle>
+          <DialogDescription className="sr-only">
+            Search for a card or choose a deck.
+          </DialogDescription>
         </DialogHeader>
-        {open && (
-          <CommanderPickerForm
-            playerId={playerId}
-            initial={initial}
-            onClose={() => onOpenChange(false)}
-          />
-        )}
+        {open && <CommanderPickerForm player={player} onClose={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );
 }
 function CommanderPickerForm({
-  playerId,
-  initial,
+  player,
   onClose,
 }: {
-  playerId: string;
-  initial: [CompanionCommanderRef | null, CompanionCommanderRef | null];
+  player: CompanionPlayer;
   onClose: () => void;
 }) {
-  const setCommander = useCompanionStore((s) => s.setCommander);
+  const setCommanderSetup = useCompanionStore((s) => s.setCommanderSetup);
   const oathbreaker = useCompanionStore((s) => s.session?.oathbreaker ?? false);
-  const partnerLabel = oathbreaker ? `Signature spell` : `Partner / Background`;
-  const [partnerEnabled, setPartnerEnabled] = useState(Boolean(initial[1]));
-  const [slots, setSlots] = useState<[SlotState, SlotState]>([
-    { query: initial[0]?.name ?? "", pick: initial[0] },
-    { query: initial[1]?.name ?? "", pick: initial[1] },
-  ]);
-  const updateSlot = useCallback((index: 0 | 1, patch: Partial<SlotState>) => {
+  const slotLabel = oathbreaker ? "Oathbreaker" : "Commander";
+  const partnerLabel = oathbreaker ? "Signature spell" : "Partner or background";
+  const [partnerEnabled, setPartnerEnabled] = useState(Boolean(player.commanders[1]));
+  const [useCommanderName, setUseCommanderName] = useState(false);
+  const [slots, setSlots] = useState<[SlotState, SlotState, SlotState?, SlotState?]>(() => {
+    const first: [SlotState, SlotState] = [
+      { query: player.commanders[0]?.name ?? "", pick: player.commanders[0] },
+      { query: player.commanders[1]?.name ?? "", pick: player.commanders[1] },
+    ];
+    return oathbreaker && player.commanders.length > 2
+      ? [
+          ...first,
+          { query: player.commanders[2]?.name ?? "", pick: player.commanders[2] ?? null },
+          { query: player.commanders[3]?.name ?? "", pick: player.commanders[3] ?? null },
+        ]
+      : first;
+  });
+  const [companion, setCompanion] = useState<SlotState | null>(() =>
+    player.companion ? { query: player.companion.name, pick: player.companion } : null,
+  );
+  const commanderName = (
+    slots[0].pick ?? (oathbreaker ? slots[2]?.pick : partnerEnabled ? slots[1].pick : null)
+  )?.name;
+  const updateSlot = useCallback((index: CompanionCommanderSlot, patch: Partial<SlotState>) => {
     setSlots((prev) => {
-      const next: [SlotState, SlotState] = [prev[0], prev[1]];
-      next[index] = { ...next[index], ...patch };
+      const next = [...prev] as typeof prev;
+      next[index] = { ...(next[index] ?? { query: "", pick: null }), ...patch };
       return next;
     });
   }, []);
+  const hasCards = Boolean(
+    slots[0].pick ||
+    (partnerEnabled && slots[1].pick) ||
+    slots[2]?.pick ||
+    slots[3]?.pick ||
+    companion?.pick,
+  );
+  const hadCards = Boolean(player.commanders.some(Boolean) || player.companion);
   const confirm = () => {
-    setCommander(playerId, 0, slots[0].pick);
-    setCommander(playerId, 1, partnerEnabled ? slots[1].pick : null);
+    setCommanderSetup(player.id, {
+      commanders: slots[2]
+        ? [
+            slots[0].pick,
+            partnerEnabled ? slots[1].pick : null,
+            slots[2].pick,
+            slots[3]?.pick ?? null,
+          ]
+        : [slots[0].pick, partnerEnabled ? slots[1].pick : null],
+      companion: companion?.pick ?? null,
+      name: useCommanderName ? commanderName : undefined,
+    });
     onClose();
   };
   const clearAll = () => {
-    setCommander(playerId, 0, null);
-    setCommander(playerId, 1, null);
-    onClose();
+    setSlots([
+      { query: "", pick: null },
+      { query: "", pick: null },
+    ]);
+    setPartnerEnabled(false);
+    setCompanion(null);
+    setUseCommanderName(false);
   };
   return (
     <>
-      <div className="space-y-4">
+      <div className="grid gap-3">
         <CommanderSlot
-          slotLabel="Commander"
+          slotLabel={slotLabel}
+          action={
+            <CommanderDeckSelect
+              oathbreaker={oathbreaker}
+              onChoose={([primary, secondary, second, signature], deckCompanion) => {
+                setSlots(
+                  second
+                    ? [
+                        { query: primary.name, pick: primary },
+                        { query: secondary?.name ?? "", pick: secondary },
+                        { query: second.name, pick: second },
+                        { query: signature?.name ?? "", pick: signature ?? null },
+                      ]
+                    : [
+                        { query: primary.name, pick: primary },
+                        { query: secondary?.name ?? "", pick: secondary },
+                      ],
+                );
+                setPartnerEnabled(Boolean(secondary));
+                setCompanion(
+                  deckCompanion ? { query: deckCompanion.name, pick: deckCompanion } : null,
+                );
+              }}
+            />
+          }
           query={slots[0].query}
           pick={slots[0].pick}
           onQueryChange={(query) => updateSlot(0, { query })}
           onPick={(pick) => updateSlot(0, { pick })}
         />
-        <label className="flex cursor-pointer items-center gap-2 text-ui-label touch:min-h-11">
-          <input
-            type="checkbox"
-            checked={partnerEnabled}
-            onChange={(e) => setPartnerEnabled(e.target.checked)}
-            className="size-4 shrink-0 accent-selection"
-          />
-          {partnerLabel} slot
-        </label>
-        {partnerEnabled && (
+        {partnerEnabled ? (
           <CommanderSlot
             slotLabel={partnerLabel}
+            action={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => {
+                  updateSlot(1, { query: "", pick: null });
+                  setPartnerEnabled(false);
+                }}
+                aria-label={`Remove ${partnerLabel.toLowerCase()} slot`}
+              >
+                <Minus /> Remove
+              </Button>
+            }
             query={slots[1].query}
             pick={slots[1].pick}
             onQueryChange={(query) => updateSlot(1, { query })}
             onPick={(pick) => updateSlot(1, { pick })}
           />
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 w-fit max-w-full justify-start whitespace-normal px-2 text-left text-muted-foreground"
+            aria-expanded={false}
+            onClick={() => setPartnerEnabled(true)}
+          >
+            <Plus /> {oathbreaker ? "Add a signature spell" : "Add a partner or background"}
+          </Button>
+        )}
+        {slots[2] &&
+          ([2, 3] as const).map((index) => (
+            <CommanderSlot
+              key={index}
+              slotLabel={index === 2 ? "Second Oathbreaker" : "Second signature spell"}
+              action={
+                index === 2 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    onClick={() => setSlots((prev) => [prev[0], prev[1]])}
+                    aria-label="Remove second Oathbreaker pair"
+                  >
+                    <Minus /> Remove pair
+                  </Button>
+                ) : undefined
+              }
+              query={slots[index]?.query ?? ""}
+              pick={slots[index]?.pick ?? null}
+              onQueryChange={(query) => updateSlot(index, { query })}
+              onPick={(pick) => updateSlot(index, { pick })}
+            />
+          ))}
+        {companion && (
+          <CommanderSlot
+            slotLabel="Companion"
+            action={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => setCompanion(null)}
+                aria-label="Remove companion slot"
+              >
+                <Minus /> Remove
+              </Button>
+            }
+            query={companion.query}
+            pick={companion.pick}
+            onQueryChange={(query) => setCompanion((prev) => (prev ? { ...prev, query } : null))}
+            onPick={(pick) => setCompanion((prev) => (prev ? { ...prev, pick } : null))}
+          />
+        )}
+        {commanderName && (
+          <label className="flex cursor-pointer items-center gap-2 text-ui-label touch:min-h-11">
+            <input
+              type="checkbox"
+              checked={useCommanderName}
+              onChange={(e) => setUseCommanderName(e.target.checked)}
+              className="size-4 shrink-0 accent-selection"
+            />
+            Use commander's name as player name
+          </label>
         )}
       </div>
-      <DialogFooter className="gap-2">
-        <Button variant="ghost" onClick={clearAll}>
-          Clear
-        </Button>
+      <DialogFooter className="flex-row items-center justify-between border-t pt-3 sm:justify-between">
+        {hasCards && (
+          <Button variant="ghost" size="sm" onClick={clearAll}>
+            Clear cards
+          </Button>
+        )}
         <Button
           variant="primary"
+          size="sm"
+          className="ml-auto"
           onClick={confirm}
-          disabled={!slots[0].pick && !(partnerEnabled && slots[1].pick)}
+          disabled={!hasCards && !hadCards}
         >
           Save
         </Button>
       </DialogFooter>
     </>
-  );
-}
-interface CommanderSlotProps {
-  slotLabel: string;
-  query: string;
-  pick: CompanionCommanderRef | null;
-  onQueryChange: (q: string) => void;
-  onPick: (ref: CompanionCommanderRef | null) => void;
-}
-function CommanderSlot({ slotLabel, query, pick, onQueryChange, onPick }: CommanderSlotProps) {
-  const [results, setResults] = useState<ScryfallCard[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    const trimmed = query.trim();
-    if (!trimmed || pick) return;
-    debounceRef.current = setTimeout(() => {
-      setLoading(true);
-      setError(null);
-      useScryfallStore
-        .getState()
-        .searchCards(`${trimmed} -is:digital`, 1, "name", "asc")
-        .then((response) => {
-          setResults(response.data.slice(0, 12));
-          setLoading(false);
-        })
-        .catch((err: unknown) => {
-          setResults([]);
-          setLoading(false);
-          setError(err instanceof Error ? err.message : "No matches");
-        });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [query, pick]);
-  if (pick) {
-    return (
-      <div className="space-y-1">
-        <Label>{slotLabel}</Label>
-        <div className="flex items-center gap-3 rounded-md border border-border bg-card p-2">
-          {pick.imageUrl && (
-            <ScryfallImg
-              src={pick.imageUrl}
-              alt=""
-              className="h-12 w-9 shrink-0 rounded-sm object-cover"
-              draggable={false}
-            />
-          )}
-          <div className="min-w-0 flex-1 break-words text-ui-label font-medium">{pick.name}</div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => {
-              onPick(null);
-              onQueryChange("");
-            }}
-            aria-label={`Clear`}
-          >
-            <X className="size-4" />
-          </Button>
-        </div>
-      </div>
-    );
-  }
-  const showResults = Boolean(query.trim()) && results.length > 0;
-  return (
-    <div className="space-y-1">
-      <Label>{slotLabel}</Label>
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          placeholder={`Search Scryfall\u2026`}
-          className="pl-8"
-        />
-        {loading && (
-          <Loader2 className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-        )}
-      </div>
-      {error && <p className="text-ui-meta text-destructive">{error}</p>}
-      {showResults && (
-        <ul className="max-h-56 space-y-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1">
-          {results.map((card) => {
-            const imageUrl =
-              card.image_uris?.art_crop ??
-              card.card_faces?.[0]?.image_uris?.art_crop ??
-              card.image_uris?.small ??
-              card.card_faces?.[0]?.image_uris?.small;
-            const displayName = scryfallDisplayName(card);
-            return (
-              <li key={card.id}>
-                <button
-                  type="button"
-                  className={cn(
-                    "flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-ui-label hover:bg-accent touch:min-h-11 touch:min-w-11",
-                  )}
-                  onClick={() =>
-                    onPick({
-                      scryfallId: card.id,
-                      name: card.name,
-                      imageUrl,
-                    })
-                  }
-                >
-                  {imageUrl && (
-                    <ScryfallImg
-                      src={imageUrl}
-                      alt=""
-                      className="size-8 shrink-0 rounded-sm object-cover"
-                      draggable={false}
-                    />
-                  )}
-                  <div className="flex min-w-0 flex-col break-words">
-                    <span className="font-medium">{displayName}</span>
-                    <span className="text-ui-meta text-muted-foreground">
-                      {scryfallDisplayTypeLine(card)} · {card.set.toUpperCase()}
-                    </span>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
   );
 }

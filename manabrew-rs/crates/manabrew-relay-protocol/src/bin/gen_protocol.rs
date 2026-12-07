@@ -15,7 +15,10 @@ use manabrew_protocol::prompts::{PromptInput, PromptOutput};
 use manabrew_protocol::transport::{
     AgentPrompt, ClientToServerMessage, DirectiveInput, EngineDirective, ProtocolError, StateUpdate,
 };
-use manabrew_relay_protocol::{ResumeRoomRequest, PROTOCOL_VERSION};
+use manabrew_relay_protocol::directory::Listings;
+use manabrew_relay_protocol::{
+    QueueBracketCount, QueuedDeck, RematchInfo, ResumeRoomRequest, PROTOCOL_VERSION,
+};
 use ts_rs::TS;
 
 const HEADER: &str =
@@ -62,6 +65,10 @@ fn main() {
     CardPrintingSelection::export_all_to(&out).expect("export CardPrintingSelection");
     DisplayEvent::export_all_to(&out).expect("export DisplayEvent");
     ResumeRoomRequest::export_all_to(&out).expect("export ResumeRoomRequest");
+    QueuedDeck::export_all_to(&out).expect("export QueuedDeck");
+    QueueBracketCount::export_all_to(&out).expect("export QueueBracketCount");
+    RematchInfo::export_all_to(&out).expect("export RematchInfo");
+    Listings::export_all_to(&out).expect("export Listings");
 
     let prompts_dir = out.join("prompts");
     let mut prompts_index = String::from(HEADER);
@@ -98,7 +105,7 @@ fn main() {
     fs::write(
         out.join("index.ts"),
         format!(
-            "{HEADER}export * from \"./prompts\";\nexport * from \"./transport\";\nexport type * from \"./display\";\nexport type * from \"./game\";\nexport type * from \"./deck\";\nexport type * from \"./lobby\";\nexport * from \"./version\";\n"
+            "{HEADER}export * from \"./prompts\";\nexport * from \"./transport\";\nexport type * from \"./display\";\nexport type * from \"./game\";\nexport type * from \"./deck\";\nexport type * from \"./lobby\";\nexport type * from \"./directory\";\nexport * from \"./version\";\n"
         ),
     )
     .expect("write index.ts");

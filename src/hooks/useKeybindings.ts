@@ -5,14 +5,10 @@ import {
   comboFromEvent,
   combosMatch,
   hasActiveVirtualTextInput,
+  isEditableTarget,
 } from "@/lib/keybindings";
 import { topModal } from "@/lib/modalStack";
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}
+import { registerEscapeHandler } from "@/lib/escapeKey";
 
 const NATIVE_CONTROL_KEYS: Record<string, true> = {
   " ": true,
@@ -46,13 +42,16 @@ export function useKeybindings(
   });
 
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.isComposing || hasActiveVirtualTextInput()) return;
-      if (preservesNativeInteraction(e)) return;
+    function dispatch(e: KeyboardEvent, previewsOnly?: boolean): boolean {
+      if (e.defaultPrevented || e.isComposing || hasActiveVirtualTextInput()) return false;
+      if (e.target instanceof HTMLElement && e.target.closest("[data-keybinding-capture]"))
+        return false;
+      if (preservesNativeInteraction(e)) return false;
       const editableTarget = isEditableTarget(e.target);
       const pressed = comboFromEvent(e);
-      if (!pressed) return;
+      if (!pressed) return false;
       for (const def of KEYBINDINGS) {
+        if (previewsOnly !== undefined && (def.id === "preview-dismiss") !== previewsOnly) continue;
         const handler = handlersRef.current[def.id];
         if (!handler) continue;
         const modal = topModal();
@@ -64,15 +63,38 @@ export function useKeybindings(
           continue;
         if (editableTarget && !def.allowInEditable) continue;
         const combo = resolveCombo(def.id, overrides);
-        if (combo && combosMatch(pressed, combo)) {
-          if (handler() === false) continue;
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          return;
-        }
+        if (!combo) continue;
+        const actual =
+          !overrides[def.id] && def.defaultCode === e.code
+            ? { ...pressed, key: combo.key }
+            : pressed;
+        if (!combosMatch(actual, combo)) continue;
+        if (e.repeat && (def.id === "preview-dismiss" || def.id === "show-shortcuts")) return true;
+        if (handler() === false) continue;
+        return true;
       }
+      return false;
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" || !dispatch(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    const unregisterPreview = registerEscapeHandler({
+      priority: "preview",
+      scope: () => scope?.current,
+      handle: (event) => dispatch(event, true),
+    });
+    const unregisterShortcut = registerEscapeHandler({
+      priority: "shortcut",
+      scope: () => scope?.current,
+      handle: (event) => dispatch(event, false),
+    });
     window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      unregisterPreview();
+      unregisterShortcut();
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
   }, [overrides, scope]);
 }

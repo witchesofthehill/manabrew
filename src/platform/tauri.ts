@@ -26,8 +26,14 @@ import type {
   SpawnAiBotParams,
   SendChatParams,
   InviteToRoomParams,
+  EnterQueueParams,
 } from "./types";
-import type { GameOutcomeReport, LocalGameKind, RoomRelayEnvelope } from "@/types/server";
+import type {
+  GameOutcomeReport,
+  LocalGameKind,
+  RematchIntent,
+  RoomRelayEnvelope,
+} from "@/types/server";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 
 // Tauri Server API — delegates to the web relay client, except Forge hosting
@@ -99,6 +105,33 @@ class TauriServerApi implements IServerApi {
   inviteToRoom(params: InviteToRoomParams): Promise<void> {
     return this.inner.inviteToRoom(params);
   }
+  enterQueue(params: EnterQueueParams): Promise<void> {
+    return this.inner.enterQueue(params);
+  }
+  acceptQueueStep(bracket: number): Promise<void> {
+    return this.inner.acceptQueueStep(bracket);
+  }
+  setQueueSteps(steps: number[]): Promise<void> {
+    return this.inner.setQueueSteps(steps);
+  }
+  acceptBotFill(): Promise<void> {
+    return this.inner.acceptBotFill();
+  }
+  acceptMatch(deckIndex?: number): Promise<void> {
+    return this.inner.acceptMatch(deckIndex);
+  }
+  declineMatch(): Promise<void> {
+    return this.inner.declineMatch();
+  }
+  announceTable(bracket: number | null): Promise<void> {
+    return this.inner.announceTable(bracket);
+  }
+  answerTableCall(roomId: string, join: boolean, deckIndex?: number): Promise<void> {
+    return this.inner.answerTableCall(roomId, join, deckIndex);
+  }
+  leaveQueue(): Promise<void> {
+    return this.inner.leaveQueue();
+  }
   joinRoom(params: JoinRoomParams): Promise<void> {
     return this.inner.joinRoom(params);
   }
@@ -116,6 +149,10 @@ class TauriServerApi implements IServerApi {
   }
   setFormat(params: SetFormatParams): Promise<void> {
     return this.inner.setFormat(params);
+  }
+
+  setAllowSpectators(allow: boolean): Promise<void> {
+    return this.inner.setAllowSpectators(allow);
   }
   setMaxPlayers(params: SetMaxPlayersParams): Promise<void> {
     return this.inner.setMaxPlayers(params);
@@ -136,17 +173,32 @@ class TauriServerApi implements IServerApi {
   endGame(gameId: string): Promise<void> {
     return this.inner.endGame(gameId);
   }
+  finishGame(gameId: string): Promise<void> {
+    return this.inner.finishGame(gameId);
+  }
+  setRematchIntent(gameId: string, intent: RematchIntent): Promise<void> {
+    return this.inner.setRematchIntent(gameId, intent);
+  }
+  returnToLobby(gameId: string): Promise<void> {
+    return this.inner.returnToLobby(gameId);
+  }
   requestResync(): Promise<void> {
     return this.inner.requestResync();
   }
   broadcastState(state: Record<string, unknown>, targetPlayer?: string): Promise<void> {
     return this.inner.broadcastState(state, targetPlayer);
   }
-  sendRoomMessage(message: RoomRelayEnvelope): Promise<void> {
-    return this.inner.sendRoomMessage(message);
+  sendRoomMessage(message: RoomRelayEnvelope, options?: { direct?: boolean }): Promise<void> {
+    return this.inner.sendRoomMessage(message, options);
   }
   spawnAiBot(params: SpawnAiBotParams): Promise<void> {
     return this.inner.spawnAiBot(params);
+  }
+  restoreAiBots(roomId: string): Promise<string[]> {
+    return this.inner.restoreAiBots(roomId);
+  }
+  setAiBotDeck(username: string, params: SetDeckSelectionParams): Promise<void> {
+    return this.inner.setAiBotDeck(username, params);
   }
   removeAiBot(username: string): Promise<void> {
     return this.inner.removeAiBot(username);

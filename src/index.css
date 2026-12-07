@@ -5,6 +5,8 @@
   --font-serif: "Alegreya Sans", system-ui, -apple-system, sans-serif;
   --font-game: "Source Sans 3 Variable", system-ui, -apple-system, sans-serif;
 
+  --container-deck-browse-dock: 74rem;
+
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -180,6 +182,7 @@
   --animate-password-caret: password-caret 1.05s steps(1) infinite;
   --animate-update-glow: update-glow 2.2s ease-in-out infinite;
   --animate-hourglass-flip: hourglass-flip 2.4s ease-in-out infinite;
+  --animate-ellipsis: ellipsis 1.6s steps(4, jump-none) infinite;
   --animate-preview-in: preview-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   --animate-preview-out: preview-out 130ms ease-in both;
   --animate-preview-fade-in: preview-fade-in 150ms ease-out both;
@@ -189,6 +192,46 @@
   --animate-splash-step-out: splash-step-out 600ms cubic-bezier(0.4, 0, 0.6, 1) both;
   --animate-hurray-pop: hurray-pop 650ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
   --animate-hurray-sparkle: hurray-sparkle 1.4s ease-in-out infinite;
+  --animate-seat-actions-in: seat-actions-in 180ms ease-out both;
+  --animate-seat-actions-out: seat-actions-out 130ms ease-in both;
+  --animate-seat-bubble-in: seat-bubble-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-seat-bubble-out: seat-bubble-out 130ms ease-in both;
+
+  @keyframes seat-actions-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes seat-actions-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes seat-bubble-in {
+    from {
+      transform: translate(var(--seat-action-shift-x), var(--seat-action-shift-y)) scale(0.7);
+    }
+    to {
+      transform: translate(0, 0) scale(1);
+    }
+  }
+
+  @keyframes seat-bubble-out {
+    from {
+      transform: translate(0, 0) scale(1);
+    }
+    to {
+      transform: translate(var(--seat-action-shift-x), var(--seat-action-shift-y)) scale(0.7);
+    }
+  }
 
   @keyframes draft-pack-arrive {
     from {
@@ -209,6 +252,15 @@
     100% {
       opacity: 0.45;
       transform: translateY(14px) scale(0.94);
+    }
+  }
+
+  @keyframes ellipsis {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
     }
   }
 

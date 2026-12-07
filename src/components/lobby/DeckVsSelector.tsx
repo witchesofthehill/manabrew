@@ -6,7 +6,7 @@ import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { FormatBadge } from "@/components/game/FormatBadge";
 import { TablePickerDialog } from "@/components/lobby/TablePickerDialog";
 import { DeckSelectionCard } from "./DeckSelectionCard";
-import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { useIsMobileGame, useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useTheme } from "@/hooks/useTheme";
 import { cn, pickRandom } from "@/lib/utils";
 import { toast } from "sonner";
@@ -14,10 +14,10 @@ import { ROUTES } from "@/lib/constants";
 import { resolveAiOpponent } from "@/lib/aiOpponent";
 import { getDeckFingerprint } from "@/lib/decks";
 import { reportPublishedDeckPlay } from "@/lib/deckPlayEvidence";
+import { trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
 import { GAME_FORMATS, getFormat, validateDeckSections } from "@/lib/formats";
 import { resolveOfflineEngine } from "@/lib/offlineEngine";
 import { hubEntryEngines, supportsEngine } from "@/lib/engines";
-import { savePresetToAccountOnUse } from "@/lib/presetDeckAccount";
 import { useAccountDecks } from "@/hooks/useAccountDecks";
 import { useOwnedDecks } from "@/hooks/useOwnedDecks";
 import { useDeckStore } from "@/stores/useDeckStore";
@@ -30,6 +30,7 @@ import { useHubStore } from "@/stores/useHubStore";
 import { useCardPool } from "@/hooks/useCardPool";
 import type { DeckHubEntrySummary } from "@/api/hubTypes";
 import type { DeckAssignment, SelectedDeck } from "./deckSelection.types";
+import type { SinglePlayerSetup } from "@/game/singlePlayerSetup";
 import { OfflineRoster } from "./OfflineRoster";
 import {
   createOfflineRoster,
@@ -46,6 +47,7 @@ interface DeckVsSelectorProps {
   preSelectedDeckId?: string;
   preSelectedHubDeckId?: string;
   preSelectedDeck?: SelectedDeck;
+  singlePlayerSetup?: SinglePlayerSetup;
   leadingControl?: ReactNode;
   spectator?: boolean;
   onSimulate?: (decks: Deck[], formatId: string, games: number) => Promise<boolean>;
@@ -54,6 +56,7 @@ interface DeckVsSelectorProps {
     opponentDecks: Deck[],
     formatId?: string,
     commanderName?: string,
+    setup?: SinglePlayerSetup,
   ) => Promise<boolean>;
 }
 type PlayFormatId = string;
@@ -61,6 +64,7 @@ export function DeckVsSelector({
   preSelectedDeckId,
   preSelectedHubDeckId,
   preSelectedDeck,
+  singlePlayerSetup,
   leadingControl,
   spectator = false,
   onSimulate,
@@ -68,7 +72,8 @@ export function DeckVsSelector({
 }: DeckVsSelectorProps) {
   const denseDecks = useIsShortScreen();
   const isTouch = useIsTouch();
-  const shortTouch = isTouch;
+  const phoneLayout = useIsMobileGame();
+  const shortTouch = isTouch && (denseDecks || phoneLayout);
   const currentDeck = useDeckStore((state) => state.currentDeck);
   const savedDecks = useOwnedDecks();
   const preSelectedSavedDeck = savedDecks.find((saved) => saved.id === preSelectedDeckId);
@@ -98,7 +103,7 @@ export function DeckVsSelector({
       : null;
   const [roster, dispatchRoster] = useReducer(
     offlineRosterReducer,
-    preSelectedDeckEntry,
+    singlePlayerSetup ?? preSelectedDeckEntry,
     createOfflineRoster,
   );
   const theme = useTheme().gameTheme;
@@ -118,17 +123,22 @@ export function DeckVsSelector({
   const assignmentsForDeck = (id: string) =>
     assignments.filter((_, index) => roster.seats[index].deck?.id === id);
   const [selectedFormat, setSelectedFormat] = useState<PlayFormatId | null>(
-    preSelectedDeckEntry?.formatId ?? rememberedFormatId,
+    singlePlayerSetup?.formatId ?? preSelectedDeckEntry?.formatId ?? rememberedFormatId,
   );
+  const deckFormat =
+    selectedFormat === null ? null : (getFormat(selectedFormat)?.deckFormat ?? selectedFormat);
   const [deckSearch, setDeckSearch] = useState("");
   const [starting, setStarting] = useState(false);
-  const [simulationGames, setSimulationGames] = useState(10);
+  // Start with a smaller batch on phones to reduce peak WebAssembly memory use.
+  const [simulationGames, setSimulationGames] = useState(phoneLayout ? 3 : 10);
   const [tableDialogOpen, setTableDialogOpen] = useState(false);
   const [loadingHubDeckId, setLoadingHubDeckId] = useState<string | null>(null);
   const [loadingSeatId, setLoadingSeatId] = useState<string | null>(null);
   const selectedFormatRef = useRef(selectedFormat);
   selectedFormatRef.current = selectedFormat;
-  const offlineEngine = resolveOfflineEngine();
+  const offlineEngine = singlePlayerSetup?.engine ?? resolveOfflineEngine();
+  const preferredAiController = usePreferencesStore((state) => state.aiController);
+  const aiController = singlePlayerSetup?.aiController ?? preferredAiController;
   const { details: accountDeckDetails } = useAccountDecks();
   const forkedPresetKeys = new Set(
     Object.values(accountDeckDetails)
@@ -140,7 +150,7 @@ export function DeckVsSelector({
   );
   const hubDecks = useHubDeckSearch(
     deckSearch,
-    selectedFormat ?? undefined,
+    deckFormat ?? undefined,
     true,
     [offlineEngine],
     "community",
@@ -201,7 +211,7 @@ export function DeckVsSelector({
   }, [hubDecks.enabled, hubRestoreAttempt, loadHubDeck, preSelectedHubDeckId]);
   const searchLower = deckSearch.toLowerCase();
   const formatFilteredPresets = presetDecks.filter(
-    (deck) => selectedFormat === null || (deck.format ?? "standard") === selectedFormat,
+    (deck) => deckFormat === null || (deck.format ?? "standard") === deckFormat,
   );
   const filteredDecks = searchLower
     ? formatFilteredPresets.filter(
@@ -236,7 +246,7 @@ export function DeckVsSelector({
     };
   });
   const formatFilteredUserDecks = userDeckEntries.filter(
-    (deck) => selectedFormat === null || deck.formatId === selectedFormat,
+    (deck) => deckFormat === null || deck.formatId === deckFormat,
   );
   const cardPool = useCardPool(
     [...formatFilteredUserDecks, ...roster.seats.map((seat) => seat.deck)].flatMap((entry) =>
@@ -277,17 +287,12 @@ export function DeckVsSelector({
     ? formatFilteredUserDecks.filter((deck) => deck.name.toLowerCase().includes(searchLower))
     : formatFilteredUserDecks;
   useEffect(() => {
-    if (
-      !selectedFormat ||
-      !suggestedOpponent ||
-      suggestedOpponent.deck ||
-      suggestedOpponent.touched
-    )
+    if (!deckFormat || !suggestedOpponent || suggestedOpponent.deck || suggestedOpponent.touched)
       return;
     const resolved = resolveAiOpponent({
       presets: presetDecks,
       savedDecks,
-      formatId: selectedFormat,
+      formatId: deckFormat,
       last: lastAiOpponent,
     });
     if (!resolved) return;
@@ -302,12 +307,12 @@ export function DeckVsSelector({
         color: resolved.deck.color,
         sourceDeck: resolved.deck,
         source,
-        formatId: selectedFormat,
+        formatId: deckFormat,
         commanderName: resolved.deck.commanders?.[0]?.identity.name,
         coverCardName: resolved.deck.coverCardName,
       },
     });
-  }, [selectedFormat, suggestedOpponent, presetDecks, savedDecks, lastAiOpponent]);
+  }, [deckFormat, suggestedOpponent, presetDecks, savedDecks, lastAiOpponent]);
   function invalidateHubSelection() {
     hubSelectionRequestIdRef.current += 1;
     setLoadingHubDeckId(null);
@@ -315,6 +320,7 @@ export function DeckVsSelector({
   }
   function changeFormat(formatId: PlayFormatId | null) {
     if (formatId === selectedFormat) return;
+    trackClientUiAction("setup_format");
     invalidateHubSelection();
     dispatchRoster({ type: "reset" });
     setSelectedFormat(formatId);
@@ -332,6 +338,7 @@ export function DeckVsSelector({
     dispatchRoster({ type: "assign", seatId, deck: selected });
   }
   function selectDeck(deck: Deck) {
+    trackClientUiAction("setup_deck_preset");
     const formatId = deck.format ?? "standard";
     if (!selectedFormat) setSelectedFormat(formatId);
     const sourceId = deck.id ?? deck.name;
@@ -349,6 +356,7 @@ export function DeckVsSelector({
     });
   }
   async function selectHubDeck(summary: DeckHubEntrySummary) {
+    trackClientUiAction("setup_deck_community");
     const seatId = roster.activeSeatId ?? PLAYER_SEAT_ID;
     const requestId = ++hubSelectionRequestIdRef.current;
     setLoadingHubDeckId(summary.id);
@@ -359,7 +367,7 @@ export function DeckVsSelector({
       const deck = detail.deck;
       const formatId = deck.format ?? summary.format ?? "standard";
       const currentFormat = selectedFormatRef.current;
-      if (currentFormat && formatId !== currentFormat) {
+      if (currentFormat && formatId !== (getFormat(currentFormat)?.deckFormat ?? currentFormat)) {
         toast.error(
           `"${detail.title}" is not a ${getFormat(currentFormat)?.name ?? currentFormat} deck`,
         );
@@ -390,11 +398,13 @@ export function DeckVsSelector({
     }
   }
   function selectUserDeck(entry: SelectedDeck) {
+    trackClientUiAction("setup_deck_owned");
     if (!selectedFormat && entry.formatId) setSelectedFormat(entry.formatId);
     assignDeck(entry);
   }
   function handleRandomOpponent(seatId: string) {
-    if (!selectedFormat) return;
+    if (!deckFormat) return;
+    trackClientUiAction("setup_random_opponent");
     const candidates = [
       ...formatFilteredPresets.map(
         (deck): SelectedDeck => ({
@@ -403,12 +413,12 @@ export function DeckVsSelector({
           name: deck.name,
           sourceDeck: deck,
           source: "preset",
-          formatId: selectedFormat,
+          formatId: deckFormat,
           commanderName: deck.commanders?.[0]?.identity.name,
         }),
       ),
       ...formatFilteredUserDecks,
-    ].filter((selected) => !offlineSelectionError(selected, selectedFormat, cardPool));
+    ].filter((selected) => !offlineSelectionError(selected, deckFormat, cardPool));
     const random = pickRandom(candidates);
     if (!random) {
       toast.error("No playable decks are available for this format.");
@@ -418,10 +428,12 @@ export function DeckVsSelector({
   }
   function handleFight() {
     if (!isReady || starting) return;
+    trackClientUiAction("setup_fight");
     setTableDialogOpen(true);
   }
 
   function handleTableChosen() {
+    trackClientUiAction("setup_table_start");
     setTableDialogOpen(false);
     void startFight();
   }
@@ -432,20 +444,23 @@ export function DeckVsSelector({
       const started = await onStart(
         launch.playerDeck.sourceDeck,
         launch.opponentDecks,
-        launch.playerDeck.formatId,
+        selectedFormat ?? undefined,
         launch.playerDeck.commanderName,
+        {
+          seats: roster.seats.map((seat) => ({ id: seat.id, deck: seat.deck! })),
+          formatId: selectedFormat!,
+          engine: offlineEngine,
+          aiController,
+        },
       );
       if (!started) return;
       if (!spectator) {
         if (launch.playerDeck.source === "hub" || launch.playerDeck.source === "preset") {
           void reportPublishedDeckPlay(launch.playerDeck.sourceId, launch.playerDeck.sourceDeck);
         }
-        if (launch.playerDeck.source === "preset") {
-          savePresetToAccountOnUse(launch.playerDeck.sourceId);
-        }
       }
       const prefs = usePreferencesStore.getState();
-      if (launch.playerDeck.formatId) prefs.setLastOfflineFormatId(launch.playerDeck.formatId);
+      if (selectedFormat) prefs.setLastOfflineFormatId(selectedFormat);
       if (!spectator) {
         if (launch.playerDeck.source === "local" && launch.playerDeck.sourceId !== "current") {
           prefs.setLastPlayedDeckId(launch.playerDeck.sourceId);
@@ -466,10 +481,10 @@ export function DeckVsSelector({
     try {
       await onSimulate(
         [launch.playerDeck.sourceDeck, ...launch.opponentDecks],
-        launch.playerDeck.formatId ?? selectedFormat ?? "standard",
+        selectedFormat ?? launch.playerDeck.formatId ?? "standard",
         simulationGames,
       );
-      const formatId = launch.playerDeck.formatId ?? selectedFormat;
+      const formatId = selectedFormat ?? launch.playerDeck.formatId;
       if (formatId) usePreferencesStore.getState().setLastOfflineFormatId(formatId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not start simulation.");
@@ -477,7 +492,7 @@ export function DeckVsSelector({
       setStarting(false);
     }
   }
-  const { errors: seatErrors, launch } = prepareOfflineGame(roster, selectedFormat, cardPool);
+  const { errors: seatErrors, launch } = prepareOfflineGame(roster, deckFormat, cardPool);
   const isReady = loadingHubDeckId === null && launch !== null;
   const isCommander = isOfflinePodFormat(selectedFormat);
   const activeAssignment = assignments.find((assignment) => assignment.id === roster.activeSeatId);
@@ -500,24 +515,26 @@ export function DeckVsSelector({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-[max(0px,calc(100dvh-var(--visual-viewport-height)-var(--visual-viewport-top)))]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {shortTouch ? (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/5 px-4 py-1.5">
-          {leadingControl}
-          <AppSelect
-            aria-label="Filter decks by format"
-            value={selectedFormat ?? ""}
-            onValueChange={(value) => changeFormat(value || null)}
-            className="min-h-11 max-w-44 shrink-0 text-ui-label font-medium"
-          >
-            <AppSelectOption value="">All formats</AppSelectOption>
-            {GAME_FORMATS.map((format) => (
-              <AppSelectOption key={format.id} value={format.id}>
-                <FormatBadge formatId={format.id} />
-                <span className="truncate">{format.name}</span>
-              </AppSelectOption>
-            ))}
-          </AppSelect>
+        <div className="flex shrink-0 flex-col gap-2 border-b bg-muted/5 px-3 py-2 sm:flex-row sm:items-center sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            {leadingControl}
+            <AppSelect
+              aria-label="Filter decks by format"
+              value={selectedFormat ?? ""}
+              onValueChange={(value) => changeFormat(value || null)}
+              className="min-h-11 min-w-0 flex-1 text-ui-label font-medium"
+            >
+              <AppSelectOption value="">All formats</AppSelectOption>
+              {GAME_FORMATS.map((format) => (
+                <AppSelectOption key={format.id} value={format.id}>
+                  <FormatBadge formatId={format.id} />
+                  <span className="truncate">{format.name}</span>
+                </AppSelectOption>
+              ))}
+            </AppSelect>
+          </div>
           {searchControl}
         </div>
       ) : (
@@ -558,8 +575,8 @@ export function DeckVsSelector({
 
       <div
         className={cn(
-          "min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-4 sm:px-6 lg:px-8",
-          shortTouch && "space-y-3 pb-2",
+          "min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 lg:px-8",
+          shortTouch && "space-y-3 px-3 pb-3",
         )}
       >
         <div>
@@ -749,9 +766,11 @@ export function DeckVsSelector({
 
       <div
         className={cn(
-          "grid shrink-0 gap-2 border-t bg-muted/10 px-4 py-2 xl:flex xl:items-center xl:justify-between sm:gap-3 sm:px-6 sm:py-3 lg:px-8",
-          shortTouch && "sm:px-4 sm:py-1.5",
-          denseDecks && "flex items-center",
+          // Keep the action buttons on their own row: a wide AI roster must
+          // never squeeze or cover "Simulate" on desktop.
+          "flex shrink-0 flex-col gap-3 border-t bg-background/95 px-4 py-3 sm:px-6 lg:px-8",
+          shortTouch &&
+            "max-h-[min(53dvh,22rem)] overflow-y-auto overscroll-contain px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_22px_-14px_rgba(0,0,0,0.35)]",
         )}
       >
         <OfflineRoster
@@ -761,30 +780,34 @@ export function DeckVsSelector({
           loadingSeatId={loadingSeatId}
           multiplayer={isCommander || spectator}
           spectator={spectator}
-          compact={denseDecks}
+          compact={denseDecks || phoneLayout}
           disabled={starting}
           randomAvailable={!!selectedFormat}
           onSelect={(seatId) => {
+            trackClientUiAction("setup_seat");
             invalidateHubSelection();
             dispatchRoster({ type: "select", seatId });
           }}
           onClear={(seatId) => {
+            trackClientUiAction("setup_seat_clear");
             invalidateHubSelection();
             dispatchRoster({ type: "clear", seatId });
           }}
           onRemove={(seatId) => {
+            trackClientUiAction("setup_seat_remove");
             invalidateHubSelection();
             dispatchRoster({ type: "remove", seatId });
           }}
           onRandom={handleRandomOpponent}
           onAdd={() => {
+            trackClientUiAction("setup_seat_add");
             invalidateHubSelection();
             dispatchRoster({ type: "add" });
           }}
         />
-        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+        <div className="flex w-full min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           {spectator && onSimulate && (
-            <div className="flex items-center gap-2">
+            <div className="grid w-full min-w-0 grid-cols-[auto_5.5rem_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto sm:flex-none">
               <label htmlFor="ai-simulation-games" className="text-ui-meta text-muted-foreground">
                 Games
               </label>
@@ -796,8 +819,10 @@ export function DeckVsSelector({
                 disabled={starting}
                 className="min-h-11 rounded-md border bg-background px-2 text-ui-label"
               >
-                {[5, 10, 25, 50, 100].map((count) => (
-                  <option key={count} value={count}>{count}</option>
+                {[1, 3, 5, 10, 25, 50, 100].map((count) => (
+                  <option key={count} value={count}>
+                    {count}
+                  </option>
                 ))}
               </select>
               <Button
@@ -805,7 +830,7 @@ export function DeckVsSelector({
                 size="lg"
                 onClick={() => void startSimulation()}
                 disabled={!isReady || starting}
-                className="min-h-14 gap-2 px-4 text-ui-body font-semibold"
+                className="min-h-12 w-full min-w-0 gap-2 px-3 text-ui-body font-semibold sm:min-h-14 sm:w-auto sm:shrink-0 sm:px-4"
               >
                 Simulate
               </Button>
@@ -817,25 +842,36 @@ export function DeckVsSelector({
             onClick={handleFight}
             disabled={!isReady || starting}
             aria-busy={starting}
-            className="min-h-14 w-full gap-2 px-10 text-ui-body font-bold sm:w-auto sm:min-w-48"
+            className="min-h-12 w-full gap-2 px-4 text-ui-body font-bold sm:min-h-14 sm:w-auto sm:min-w-48 sm:shrink-0 sm:px-10"
           >
             {starting ? <Loader2 className="size-5 animate-spin" /> : <Swords className="size-5" />}
             {starting ? `Starting\u2026` : spectator ? `Watch AI game` : `Fight!`}
           </Button>
+          {spectator && onSimulate && !isReady && (
+            <p className="text-ui-meta text-muted-foreground" role="status">
+              Select a valid deck for each AI player to enable simulation.
+            </p>
+          )}
         </div>
       </div>
       <TablePickerDialog
         open={tableDialogOpen}
         background={boardBackground}
-        onBackgroundChange={setBoardBackground}
+        onBackgroundChange={(background) => {
+          trackClientUiAction("setup_table_background");
+          setBoardBackground(background);
+        }}
         onStart={handleTableChosen}
-        onCancel={() => setTableDialogOpen(false)}
+        onCancel={() => {
+          trackClientUiAction("setup_table_cancel");
+          setTableDialogOpen(false);
+        }}
         maxPlayers={roster.seats.length}
         players={roster.seats.map((seat, index) => ({
           username: assignments[index].label,
           is_bot: spectator || index > 0,
           selected_deck_name: seat.deck?.name,
-          ready: !seatErrors[index],
+          ready: true,
           connected: true,
         }))}
         centerContent={

@@ -3,11 +3,16 @@ import {
   getUiControlHeight,
   getUiFontFloor,
   getUiFontSize,
+  UI_FONT_FAMILY,
 } from "@/themes/typography";
 import { TOUCH_MOVE_SLOP_PX } from "@/lib/responsive";
 import { topModal } from "@/lib/modalStack";
+import { registerEscapeHandler } from "@/lib/escapeKey";
 import { playSound } from "@/lib/soundRuntime";
 import { summarizeCombat } from "@/components/game/combatSummary";
+import { getInitials } from "@/components/game/game.utils";
+import type { WaitingForPlayer } from "@/components/game/game.types";
+import { cachedAvatarTexture, loadAvatarTexture } from "@/pixi/hud/avatarTextureCache";
 import {
   Application,
   Container,
@@ -15,12 +20,16 @@ import {
   Graphics,
   GraphicsPath,
   Rectangle,
+  Sprite,
+  Text,
+  TextStyle,
+  type Texture,
   type Ticker,
 } from "pixi.js";
 import type { Theme } from "@/hooks/useTheme";
 import { readableTextColor, withAlpha } from "@/themes/gameTheme";
 import { hexToNum, mixNum } from "@/pixi/colorUtils";
-import { CardSprite } from "@/pixi/CardSprite";
+import { CardSprite, isRealisticOnlyCard } from "@/pixi/CardSprite";
 import {
   ACTION_DRAWER_BUMP_EVENT,
   AUTOPASS_DELAY_MAX_MS,
@@ -31,6 +40,7 @@ import {
 } from "@/components/game/game.constants";
 import { passPriorityLabel, usePhaseStopStore } from "@/stores/usePhaseStopStore";
 import { usePromptPreferencesStore } from "@/stores/usePromptPreferencesStore";
+import { useGameStore } from "@/stores/useGameStore";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { type PromptActionViewKey, useGameDevStore } from "@/stores/useGameDevStore";
 import { resolveCombo, useKeybindingsStore } from "@/stores/useKeybindingsStore";
@@ -82,6 +92,8 @@ const TITLE_ROW_MIN_HEIGHT = 36;
 const TURN_BORDER_WIDTH = 2;
 const PRIORITY_BADGE_RADIUS = 20;
 const PRIORITY_BADGE_OVERLAP = 10;
+const WAITING_AVATAR_DIAMETER = 22;
+const WAITING_AVATAR_RING = 2;
 const PHASE_REVEAL_SECONDS = 0.22;
 const PHASE_TAB_DROP_SECONDS = 0.25;
 const PHASE_TAB_RISE_SECONDS = 0.3;
@@ -111,9 +123,11 @@ export class PromptLayer extends PromptModalLayer {
   private priorityBadge: { container: Container; baseY: number } | null = null;
   private priorityViewHeight: number | null = null;
   private readonly unsubscribePromptPreferences: () => void;
+  private readonly unsubscribeIgnoredCards: () => void;
   private readonly unsubscribePhaseStops: () => void;
   private readonly unsubscribePreferences: () => void;
   private readonly unsubscribeKeybindings: () => void;
+  private readonly unregisterEscape: () => void;
   private keyListener: (event: KeyboardEvent) => void;
   private onStageMove = (event: FederatedPointerEvent): void => this.moveDrag(event);
   private onStageUp = (event: FederatedPointerEvent): void => this.finishDrag(event);
@@ -146,6 +160,11 @@ export class PromptLayer extends PromptModalLayer {
       if (this.handleKey(event)) playSound("buttonClick");
     };
     window.addEventListener("keydown", this.keyListener);
+    this.unregisterEscape = registerEscapeHandler({
+      priority: "prompt",
+      scope: () => this.app.canvas,
+      handle: (event) => this.handleEscape(event),
+    });
     window.addEventListener("keydown", this.onModifierEvent);
     window.addEventListener("keyup", this.onModifierEvent);
     window.addEventListener("pointermove", this.onModifierEvent);
@@ -154,7 +173,17 @@ export class PromptLayer extends PromptModalLayer {
     document.addEventListener("visibilitychange", this.onModifierReset);
     window.addEventListener(ACTION_DRAWER_BUMP_EVENT, this.onActionBump);
     this.unsubscribePromptPreferences = usePromptPreferencesStore.subscribe((state, previous) => {
-      if (state.fullControl === previous.fullControl) return;
+      if (
+        state.fullControl === previous.fullControl &&
+        state.confirmPassWithMana === previous.confirmPassWithMana
+      ) {
+        return;
+      }
+      this.resetAutopassState();
+      this.rebuild();
+    });
+    this.unsubscribeIgnoredCards = useGameStore.subscribe((state, previous) => {
+      if (state.ignoredCardIds === previous.ignoredCardIds) return;
       this.resetAutopassState();
       this.rebuild();
     });
@@ -304,13 +333,8 @@ export class PromptLayer extends PromptModalLayer {
       !sameGameOverPresentation(previousSpec?.gameOver, spec?.gameOver);
     const overrideChanged =
       previousSpec?.action.promptActionOverride !== spec?.action.promptActionOverride;
-    const previousAiControls = previousSpec?.action.aiLabControls;
-    const nextAiControls = spec?.action.aiLabControls;
-    const aiControlsChanged =
-      previousAiControls?.paused !== nextAiControls?.paused ||
-      previousAiControls?.speed !== nextAiControls?.speed;
-    const presentationChanged =
-      promptChanged || aiControlsChanged || !samePromptPresentation(previousSpec, spec);
+    const autopassChanged = isAutopassWindow(previousSpec) !== isAutopassWindow(spec);
+    const presentationChanged = promptChanged || !samePromptPresentation(previousSpec, spec);
     if (promptChanged) {
       this.resetLocalState(spec);
       if (spec?.currentPrompt && MODAL_TYPES.has(spec.currentPrompt.input.type)) {
@@ -321,7 +345,7 @@ export class PromptLayer extends PromptModalLayer {
     const handoff = spec?.turnHandoff;
     if (handoff && handoff.turn !== previousSpec?.turnHandoff?.turn) this.startTurnHandoff(handoff);
     this.releaseHeldTurn();
-    if (!promptChanged && overrideChanged) this.resetAutopassState();
+    if (!promptChanged && (overrideChanged || autopassChanged)) this.resetAutopassState();
     const modalUnavailable = !!spec?.modalHidden || !!spec?.action.isWaitingForResponse;
     if (modalUnavailable) this.selectionFilterFocused = false;
     if (this.drag && !promptChanged && !modalUnavailable) return;
@@ -350,6 +374,7 @@ export class PromptLayer extends PromptModalLayer {
     this.choiceSearchInput = null;
     setVirtualTextInputActive(this, false);
     window.removeEventListener("keydown", this.keyListener);
+    this.unregisterEscape();
     window.removeEventListener("keydown", this.onModifierEvent);
     window.removeEventListener("keyup", this.onModifierEvent);
     window.removeEventListener("pointermove", this.onModifierEvent);
@@ -360,6 +385,7 @@ export class PromptLayer extends PromptModalLayer {
     this.app.stage.off("globalpointermove", this.onStageMove);
     this.app.stage.off("pointerup", this.onStageUp);
     this.unsubscribePromptPreferences();
+    this.unsubscribeIgnoredCards();
     this.unsubscribePhaseStops();
     this.unsubscribePreferences();
     this.unsubscribeKeybindings();
@@ -466,6 +492,9 @@ export class PromptLayer extends PromptModalLayer {
     this.placePhaseTab = null;
     this.phaseLayout = null;
     this.priorityBadge = null;
+    for (const badge of this.rematchBadges) gsap.killTweensOf(badge.face.scale);
+    this.rematchBadges = [];
+    if (!this.spec?.gameOver) this.announcedRematchRequests.clear();
     this.actionPulseNodes = [];
     this.modalOpen = false;
     if (
@@ -489,7 +518,7 @@ export class PromptLayer extends PromptModalLayer {
     if (this.spec.gameOver) {
       this.modalOpen = true;
       this.renderGameOver();
-      this.presentPrompt(this.spec.gameOver);
+      this.presentPrompt("gameOver");
       return;
     }
     const input = this.spec.currentPrompt?.input;
@@ -535,9 +564,70 @@ export class PromptLayer extends PromptModalLayer {
     );
   }
 
+  private renderSpectatorPhaseStrip(): void {
+    const spec = this.spec!;
+    const margin = this.viewportHeight <= 520 ? 6 : 12;
+    const width = Math.min(this.viewportWidth - margin * 2, getUiControlHeight() >= 44 ? 320 : 300);
+    const { columns, phaseWidth, columnX } = phaseTileLayout(width);
+    const cellHeight = getUiControlHeight();
+    const rows = Math.ceil(PHASE_BAR_ENTRIES.length / columns);
+    const height = PANEL_PAD_X * 2 + rows * cellHeight + (rows - 1) * 4;
+    const x = this.viewportWidth - width - margin;
+    const y = this.viewportHeight - height - margin;
+    const surface = this.theme.gameTheme.phaseStrip.background;
+    const ink = readableTextColor(
+      surface,
+      this.theme.gameTheme.canvas.shadow,
+      this.theme.gameTheme.textOnTinted,
+    );
+    const turnInk = readableTextColor(
+      spec.turnColor,
+      this.theme.gameTheme.canvas.shadow,
+      this.theme.gameTheme.textOnTinted,
+    );
+    const step = spec.gameView.step;
+    const panel = new Container();
+    panel.position.set(x, y);
+    panel.eventMode = "static";
+    panel.hitArea = new Rectangle(0, 0, width, height);
+    panel.accessible = true;
+    panel.accessibleTitle = PHASES.find((phase) => phase.id === step)?.label ?? "Phase";
+    const background = this.makeActionPanelSurface(width, height, 8, false, false);
+    const border = new Graphics()
+      .roundRect(0, 0, width, height, 8)
+      .stroke({ color: hexToNum(spec.turnColor), width: TURN_BORDER_WIDTH });
+    border.eventMode = "none";
+    panel.addChild(background, border);
+    PHASE_BAR_ENTRIES.forEach((entry, index) => {
+      const current = entry.steps.includes(step);
+      const tileX = columnX(index);
+      const tileY = PANEL_PAD_X + Math.floor(index / columns) * (cellHeight + 4);
+      const tile = new Graphics()
+        .roundRect(tileX, tileY, phaseWidth, cellHeight, 4)
+        .fill({ color: hexToNum(current ? spec.turnColor : surface) });
+      tile.eventMode = "none";
+      const label = promptText(
+        (current && PHASES.find((phase) => phase.id === step)?.short) || entry.short,
+        getUiFontSize("meta"),
+        current ? turnInk : ink,
+        { weight: "700" },
+      );
+      label.anchor.set(0.5);
+      label.position.set(tileX + phaseWidth / 2, tileY + cellHeight / 2);
+      panel.addChild(tile, label);
+    });
+    this.container.addChild(panel);
+    this.actionPanelBounds = { x, y, width, height };
+    this.actionBounds = new Rectangle(x, y, width, height);
+  }
+
   private renderActionPanel(): void {
     const spec = this.spec!;
     const action = spec.action;
+    if (action.spectator && action.promptType !== "gameOver") {
+      this.renderSpectatorPhaseStrip();
+      return;
+    }
     const shortScreen = this.viewportHeight <= 520;
     const minimal = this.layerPresentation.actionStyle === "minimal";
     const touch = getUiControlHeight() >= 44;
@@ -1027,7 +1117,21 @@ export class PromptLayer extends PromptModalLayer {
         const container = new Container();
         let y = 0;
         let width = 0;
-        if (!minimal && action.mustAttackHint) {
+        if (action.attackError) {
+          const textWidth = minimal ? Math.min(192, availableWidth) : availableWidth;
+          const text = promptText(action.attackError, minimal ? 10 : 12, attackColor, {
+            weight: "600",
+            role: "body",
+            width: textWidth,
+            align: "center",
+          });
+          text.anchor.set(0.5, 0);
+          text.position.set(textWidth / 2, y);
+          container.addChild(text);
+          y += text.height + 6;
+          width = textWidth;
+        }
+        if (!minimal && !action.attackError && action.mustAttackHint) {
           const text = promptText(action.mustAttackHint, 11, muted, {
             weight: "500",
             role: "body",
@@ -1621,76 +1725,6 @@ export class PromptLayer extends PromptModalLayer {
 
   private buildNoActionView(availableWidth: number, minimal: boolean): ActionViewLayout {
     const container = new Container();
-    const controls = this.spec?.action.aiLabControls;
-    if (controls) {
-      this.stopWaitingAnimation();
-      const gap = 4;
-      const width = availableWidth;
-      const minimumSpeedRowWidth = 3 * 54 + 2 * gap;
-      const stacked = minimal || width < 286;
-      const rowWidth = stacked ? Math.max(width, minimumSpeedRowWidth) : width;
-      const buttonHeight = minimal ? 40 : 38;
-      const height = stacked ? buttonHeight * 2 + gap : buttonHeight;
-      const pauseWidth = stacked
-        ? Math.min(112, Math.max(92, rowWidth * 0.56))
-        : Math.min(112, Math.max(88, rowWidth - 3 * 58 - gap * 3));
-      const speedWidth = stacked
-        ? (rowWidth - 2 * gap) / 3
-        : (rowWidth - pauseWidth - 3 * gap) / 3;
-      const pauseButton = this.makeButton(controls.paused ? "Resume" : "Pause", controls.onTogglePause, {
-        variant: controls.paused ? "primary" : "secondary",
-        compact: true,
-        flat: true,
-        radius: ACTION_CONTROL_RADIUS,
-        width: pauseWidth,
-        height: buttonHeight,
-        icon: controls.paused ? "lucide-play" : "lucide-pause",
-        iconSize: 14,
-        labelPlacement: "inline",
-        tooltip: false,
-        title: controls.paused ? "Resume AI game" : "Pause AI game",
-        fontSize: 11,
-        fontWeight: "800",
-        paddingX: 8,
-      });
-      pauseButton.position.set(
-        stacked ? (rowWidth - pauseWidth) / 2 : 0,
-        stacked ? 0 : (height - pauseButton.buttonHeight) / 2,
-      );
-      container.addChild(pauseButton);
-      const speeds: Array<{ speed: 0.5 | 1 | 2; icon: string }> = [
-        { speed: 0.5, icon: "lucide-rewind" },
-        { speed: 1, icon: "lucide-play" },
-        { speed: 2, icon: "lucide-fast-forward" },
-      ];
-      speeds.forEach(({ speed, icon }, index) => {
-        const selected = controls.speed === speed;
-        const button = this.makeButton(`${speed}x`, () => controls.onSpeedChange(speed), {
-          variant: selected ? "primary" : "secondary",
-          compact: true,
-          flat: true,
-          radius: ACTION_CONTROL_RADIUS,
-          width: speedWidth,
-          height: buttonHeight,
-          icon,
-          iconSize: 12,
-          labelPlacement: "inline",
-          tooltip: false,
-          title: `Set AI playback speed to ${speed}x`,
-          fontSize: 10,
-          fontWeight: selected ? "900" : "700",
-          paddingX: 4,
-          backgroundAlpha: selected ? 0.95 : 0.55,
-        });
-        button.position.set(
-          stacked ? index * (speedWidth + gap) : pauseWidth + gap + index * (speedWidth + gap),
-          stacked ? buttonHeight + gap : (height - button.buttonHeight) / 2,
-        );
-        container.addChild(button);
-      });
-      return { container, width: rowWidth, height };
-    }
-
     const width = minimal ? 30 : availableWidth;
     const height = minimal ? 48 : (this.priorityViewHeight ?? 48);
     const color = this.theme.appTheme["muted-foreground"];
@@ -1701,21 +1735,114 @@ export class PromptLayer extends PromptModalLayer {
       hourglass.container.position.set(width / 2, height / 2);
       container.addChild(hourglass.container);
     } else {
-      const label = promptText("WAITING FOR OTHERS", 11, color, {
+      const waitingFor = this.spec?.action.waitingFor;
+      const avatar = waitingFor ? this.makeWaitingAvatar(waitingFor) : null;
+      const avatarWidth = avatar ? WAITING_AVATAR_DIAMETER + labelGap : 0;
+      const label = promptText(waitingFor ? "WAITING FOR" : "WAITING FOR OTHERS", 11, color, {
         weight: "600",
         letterSpacing: 1.54,
-        width: Math.max(1, width - hourglassWidth - labelGap),
+        width: Math.max(1, width - hourglassWidth - labelGap - avatarWidth),
       });
       label.anchor.set(0, 0.5);
       label.alpha = 0.9;
-      const groupWidth = hourglassWidth + labelGap + label.width;
+      const groupWidth = hourglassWidth + labelGap + label.width + avatarWidth;
       const groupX = Math.max(0, (width - groupWidth) / 2);
       hourglass.container.position.set(groupX + hourglassWidth / 2, height / 2);
       label.position.set(groupX + hourglassWidth + labelGap, height / 2);
       container.addChild(hourglass.container, label);
+      if (avatar) {
+        avatar.position.set(
+          label.x + label.width + labelGap + WAITING_AVATAR_DIAMETER / 2,
+          height / 2,
+        );
+        container.addChild(avatar);
+      }
     }
     this.startWaitingAnimation(hourglass);
     return { container, width, height };
+  }
+
+  private makeWaitingAvatar(player: WaitingForPlayer): Container {
+    const gt = this.theme.gameTheme;
+    const radius = WAITING_AVATAR_DIAMETER / 2;
+    const avatar = new Container();
+    avatar.eventMode = "static";
+    avatar.hitArea = new Rectangle(
+      -radius - WAITING_AVATAR_RING,
+      -radius - WAITING_AVATAR_RING,
+      WAITING_AVATAR_DIAMETER + WAITING_AVATAR_RING * 2,
+      WAITING_AVATAR_DIAMETER + WAITING_AVATAR_RING * 2,
+    );
+    avatar.accessibleTitle = player.name;
+    const ring = new Graphics()
+      .circle(0, 0, radius + WAITING_AVATAR_RING)
+      .fill({ color: hexToNum(player.color) });
+    const face = new Graphics()
+      .circle(0, 0, radius)
+      .fill({ color: hexToNum(gt.phaseStrip.background) });
+    const initials = new Text({
+      text: getInitials(player.name),
+      style: new TextStyle({
+        fontFamily: UI_FONT_FAMILY,
+        fontSize: Math.max(9, getUiFontFloor("meta")),
+        fontWeight: "800",
+        fill: hexToNum(gt.textOnTinted),
+      }),
+    });
+    initials.anchor.set(0.5);
+    const photo = new Sprite();
+    photo.anchor.set(0.5);
+    photo.visible = false;
+    const photoMask = new Graphics()
+      .circle(0, 0, radius)
+      .fill({ color: hexToNum(gt.textOnTinted) });
+    photo.mask = photoMask;
+    photoMask.visible = false;
+    const showPhoto = (texture: Texture) => {
+      const cover = WAITING_AVATAR_DIAMETER / Math.min(texture.width, texture.height);
+      photo.texture = texture;
+      photo.width = texture.width * cover;
+      photo.height = texture.height * cover;
+      photo.visible = photoMask.visible = true;
+      initials.visible = false;
+    };
+    if (player.avatarUrl) {
+      const cached = cachedAvatarTexture(player.avatarUrl);
+      if (cached) showPhoto(cached);
+      else
+        void loadAvatarTexture(player.avatarUrl)
+          .then((texture) => {
+            if (avatar.destroyed) return;
+            showPhoto(texture);
+            this.callbacks.onRenderRequested?.();
+          })
+          .catch(() => {});
+    }
+    const tooltipLabel = promptText(player.name, 11, this.theme.appTheme["popover-foreground"], {
+      weight: "600",
+    });
+    tooltipLabel.anchor.set(0.5);
+    const tooltipWidth = tooltipLabel.width + 16;
+    const tooltipHeight = Math.max(20, tooltipLabel.height + 8);
+    const tooltip = new Container();
+    tooltip.eventMode = "none";
+    tooltip.visible = false;
+    tooltip.addChild(
+      new Graphics()
+        .roundRect(-tooltipWidth / 2, -tooltipHeight / 2, tooltipWidth, tooltipHeight, 4)
+        .fill({ color: hexToNum(this.theme.appTheme.popover) }),
+      tooltipLabel,
+    );
+    tooltip.position.set(0, -radius - WAITING_AVATAR_RING - 6 - tooltipHeight / 2);
+    for (const child of [ring, face, initials, photo, photoMask]) child.eventMode = "none";
+    avatar.addChild(ring, face, initials, photoMask, photo, tooltip);
+    const setHovered = (hovered: boolean) => {
+      tooltip.visible = hovered;
+      this.callbacks.onRenderRequested?.();
+    };
+    avatar.on("pointerover", () => setHovered(true));
+    avatar.on("pointerout", () => setHovered(false));
+    return avatar;
   }
 
   private makeWaitingHourglass(color: string): WaitingHourglassVisual {
@@ -1972,17 +2099,19 @@ export class PromptLayer extends PromptModalLayer {
         ),
       );
     }
-    buttons.push(
-      this.makeActionButton(
-        "Cancel",
-        "lucide-ban",
-        action.onCancelManaCost,
-        "cancel",
-        disabled,
-        minimal,
-        touch,
-      ),
-    );
+    if (info?.cancellable) {
+      buttons.push(
+        this.makeActionButton(
+          "Cancel",
+          "lucide-ban",
+          action.onCancelManaCost,
+          "cancel",
+          disabled,
+          minimal,
+          touch,
+        ),
+      );
+    }
     const rows = this.layoutWrappedActionButtons(
       buttons,
       minimal ? this.viewportWidth - 24 : availableWidth,
@@ -2311,6 +2440,7 @@ export class PromptLayer extends PromptModalLayer {
     const promptType = promptTypeForView(action.promptType, action.promptActionOverride);
     const lines = getPromptContextLines(promptType, {
       mulliganCount: action.mulliganCount,
+      attackError: action.attackError,
       mustAttackHint: action.mustAttackHint,
       blockRestrictionHint: action.blockRestrictionHint,
       payManaCostInfo: action.payManaCostInfo,
@@ -2426,7 +2556,9 @@ export class PromptLayer extends PromptModalLayer {
     const container = new Container();
     const sprite = new CardSprite(card, "hand");
     sprite.onVisualChange = this.callbacks.onRenderRequested;
-    sprite.setHandRulesView(usePreferencesStore.getState().promptCardStyle === "rules");
+    sprite.setHandRulesView(
+      usePreferencesStore.getState().promptCardStyle === "rules" && !isRealisticOnlyCard(card),
+    );
     const place = () => {
       sprite.scale.set(1);
       const scale = Math.min(
@@ -2736,9 +2868,49 @@ export class PromptLayer extends PromptModalLayer {
     this.rebuild();
   }
 
+  private handleEscape(event: KeyboardEvent): boolean {
+    if (
+      !this.spec ||
+      (event.target instanceof HTMLElement &&
+        event.target.closest(
+          "input, textarea, select, [contenteditable]:not([contenteditable=false])",
+        ))
+    )
+      return false;
+    if (this.modalOpen) {
+      if (this.selectionFilter) {
+        this.selectionFilter = "";
+        this.modalScrollOffset = 0;
+        this.modalScrollTarget = 0;
+        this.rebuild();
+      } else if (this.selectionFilterFocused) {
+        this.setSelectionFilterFocused(false);
+      } else if (!this.spec.gameOver) {
+        this.spec.onHideModal();
+      }
+      return true;
+    }
+    const action = this.spec.action;
+    if (action.isWaitingForResponse || action.isWaitingForOthers) return false;
+    if (actionViewKey(action) === "payManaCost") {
+      if (action.payManaCostInfo?.cancellable) action.onCancelManaCost();
+      return true;
+    }
+    if (action.targetCompletionKind === "cancel" && action.onCompleteTargets) {
+      action.onCompleteTargets();
+      return true;
+    }
+    return false;
+  }
+
   private handleKey(event: KeyboardEvent): boolean | void {
     const modal = topModal();
-    if ((modal && !modal.contains(this.app.canvas)) || event.defaultPrevented || event.isComposing)
+    if (
+      (modal && !modal.contains(this.app.canvas)) ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.key === "Escape"
+    )
       return;
     if (!this.spec || !this.modalOpen) return;
     if (event.target === this.choiceSearchInput) return;
@@ -2750,8 +2922,13 @@ export class PromptLayer extends PromptModalLayer {
     )
       return;
     if (this.spec.gameOver && primaryActionKey && !event.repeat) {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest("button, input, textarea, select, a, [contenteditable='true']")
+      )
+        return;
       event.preventDefault();
-      this.spec.gameOver.onEndGame();
+      if (!this.spec.gameOver.busy) this.spec.gameOver.onPlayAgain?.();
       return true;
     }
     const input = this.spec.currentPrompt?.input;
@@ -2775,19 +2952,6 @@ export class PromptLayer extends PromptModalLayer {
       this.modalScrollOffset = 0;
       this.modalScrollTarget = 0;
       this.rebuild();
-      return;
-    }
-    if (event.key === "Escape" && this.selectionFilter) {
-      event.preventDefault();
-      this.selectionFilter = "";
-      this.modalScrollOffset = 0;
-      this.modalScrollTarget = 0;
-      this.rebuild();
-      return;
-    }
-    if (event.key === "Escape" && !this.spec.gameOver) {
-      event.preventDefault();
-      this.spec.onHideModal();
       return;
     }
     if (!input) return;
@@ -2923,15 +3087,18 @@ export class PromptLayer extends PromptModalLayer {
     this.updateDragMotion(deltaMs);
     this.updateScrollMotion(deltaMs);
     this.syncActionFeedback(elapsed);
-    if (this.priorityBadge) {
-      const { container, baseY } = this.priorityBadge;
-      container.visible = this.autopassRemainingMs == null;
-      const wave = (period: number) =>
-        motionEnabled ? Math.sin((elapsed / period) * Math.PI * 2) : 0;
+    const wave = (period: number) =>
+      motionEnabled ? Math.sin((elapsed / period) * Math.PI * 2) : 0;
+    const bob = ({ container, baseY }: { container: Container; baseY: number }) => {
       container.y = baseY + wave(1100) * 4;
       container.scale.set(1 + wave(700) * 0.07);
       container.rotation = wave(1700) * 0.09;
+    };
+    if (this.priorityBadge) {
+      this.priorityBadge.container.visible = this.autopassRemainingMs == null;
+      bob(this.priorityBadge);
     }
+    for (const badge of this.rematchBadges) bob(badge);
     if (this.selectionFilterView) {
       this.selectionFilterView.caret.visible =
         this.selectionFilterFocused &&

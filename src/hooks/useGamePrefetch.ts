@@ -117,10 +117,7 @@ function renderDeckPools(): Promise<void> {
   );
 }
 
-export function useGamePrefetch(
-  mode: GamePrefetchMode,
-  waitForCompleteDeck = false,
-): void {
+export function useGamePrefetch(mode: GamePrefetchMode, waitForCompleteDeck = false): void {
   const gameView = useGameStore((s) => s.gameView);
   const isPrefetchingCards = useGameStore((s) => s.isPrefetchingCards);
   const startedRef = useRef(false);

@@ -1,4 +1,8 @@
-import { collectionCardKey } from "@/lib/collection";
+import {
+  collectionCardKey,
+  parseCollectionCondition,
+  type CollectionCondition,
+} from "@/lib/collection";
 
 export type CollectionImportSource = "manabox" | "moxfield" | "archidekt" | "generic";
 
@@ -8,6 +12,7 @@ export interface CollectionImportMapping {
   setColumn: number | null;
   collectorNumberColumn: number | null;
   foilColumn: number | null;
+  conditionColumn?: number | null;
 }
 
 export interface ParsedCollectionFile {
@@ -24,6 +29,7 @@ export interface CollectionImportPreviewRow {
   setCode?: string;
   collectorNumber?: string;
   foil?: boolean;
+  condition?: CollectionCondition;
   quantity: number;
   valid: boolean;
   reason?: string;
@@ -124,6 +130,9 @@ export function parseCollectionFile(text: string): ParsedCollectionFile {
   const setColumn = findColumn(headers, SET_ALIASES);
   const collectorNumberColumn = findColumn(headers, COLLECTOR_NUMBER_ALIASES);
   const foilColumn = findColumn(headers, FOIL_ALIASES);
+  const source = detectSource(headers);
+  const conditionColumn =
+    source === "generic" ? findColumn(headers, ["condition", "card condition"]) : null;
   const hasHeader = nameColumn !== null || quantityColumn !== null;
 
   if (!hasHeader) {
@@ -147,8 +156,15 @@ export function parseCollectionFile(text: string): ParsedCollectionFile {
     delimiter,
     headers,
     rows: parsed.slice(1),
-    source: detectSource(headers),
-    mapping: { nameColumn, quantityColumn, setColumn, collectorNumberColumn, foilColumn },
+    source,
+    mapping: {
+      nameColumn,
+      quantityColumn,
+      setColumn,
+      collectorNumberColumn,
+      foilColumn,
+      conditionColumn,
+    },
   };
 }
 
@@ -164,6 +180,9 @@ export function previewCollectionImport(
         ? ""
         : (row[mapping.collectorNumberColumn]?.trim() ?? "");
     const foil = mapping.foilColumn === null ? undefined : parseFoil(row[mapping.foilColumn] ?? "");
+    const rawCondition =
+      mapping.conditionColumn == null ? "" : (row[mapping.conditionColumn]?.trim() ?? "");
+    const condition = parseCollectionCondition(rawCondition);
     const rawQuantity =
       mapping.quantityColumn === null ? "1" : (row[mapping.quantityColumn]?.trim() ?? "");
     const quantity = Number(rawQuantity);
@@ -202,12 +221,24 @@ export function previewCollectionImport(
         reason: `Set and collector number are required for card finish`,
       };
     }
+    if (rawCondition && (!condition || !setCode)) {
+      return {
+        rowNumber: index + 2,
+        name,
+        quantity: Math.floor(quantity),
+        valid: false,
+        reason: condition
+          ? "Set and collector number are required for card condition"
+          : "Unknown card condition",
+      };
+    }
     return {
       rowNumber: index + 2,
       name,
       setCode: setCode || undefined,
       collectorNumber: collectorNumber || undefined,
       foil,
+      condition,
       quantity: Math.floor(quantity),
       valid: true,
     };
@@ -220,7 +251,13 @@ export function collectionQuantitiesFromPreview(
   const quantities: Record<string, number> = {};
   for (const row of rows) {
     if (!row.valid) continue;
-    const key = collectionCardKey(row.name, row.setCode, row.collectorNumber, row.foil);
+    const key = collectionCardKey(
+      row.name,
+      row.setCode,
+      row.collectorNumber,
+      row.foil,
+      row.condition,
+    );
     quantities[key] = (quantities[key] ?? 0) + row.quantity;
   }
   return quantities;

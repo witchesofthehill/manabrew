@@ -1,5 +1,7 @@
 import { beginGame, noteAnswerSent } from "@/lib/engineTelemetry";
 import { setErrorReportingEngine } from "@/lib/errorReporting";
+import { relayUsername } from "@/lib/relayUsername";
+import { clientMultiplayerSource, trackClientMatchRequested } from "@/lib/clientAnalyticsFunnel";
 import {
   engineReportGameId,
   forgeHostLabel,
@@ -10,15 +12,18 @@ import {
 import {
   abandonOfflineGame,
   beginOfflineGame,
+  chainNextOfflineGame,
   currentOfflineGameId,
 } from "@/lib/offlinePlayRecord";
 import { announceLocalGame, clearLocalGame } from "@/lib/localGamePresence";
+import { closeOfflineGame } from "@/lib/closeOfflineGame";
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 import { toast } from "sonner";
 import {
   BroadcastRoomHost,
   getSelectedGameRuntime,
+  getSelectedGameRuntimeKind,
   resetSelectedGameRuntime,
   selectGameRuntime,
   startManualRoomSync,
@@ -39,11 +44,17 @@ import {
 import { isHostedEngineAvailable } from "@/config/webRuntimeConfig";
 import {
   beginForgeWasmTrial,
+  forgeWasmStartError,
   hasForgeWasmVerdict,
-  isForgeWasmSupported,
+  resolveWebForgeLaunchRoute,
   recordForgeWasmVerdict,
+  retryTimedOutForgeWasmForSpectator,
 } from "@/lib/forgeWasm";
-import { FORGE_START_TIMEOUT_MESSAGE, withForgeStartTimeout } from "@/game/forgeWasmValidation";
+import {
+  FORGE_START_TIMEOUT_MESSAGE,
+  firstGameSignal,
+  withForgeStartTimeout,
+} from "@/game/forgeWasmValidation";
 import { getPlatform } from "@/platform";
 import { peek as peekGauntletMatch, clear as clearGauntletMatch } from "@/lib/gauntletReturn";
 import { applyPrompt } from "./gameStore.constants";
@@ -54,14 +65,18 @@ import { usePreferencesStore } from "./usePreferencesStore";
 import type { ClientCardDto, ClientGameView, GameState } from "./gameStore.types";
 import type { DirectiveInput, Prompt, PromptOutput } from "@/protocol";
 import type { Deck, DeckCard } from "@/protocol/deck";
-import type { EngineKind } from "@/types/server";
+import { MANABREW_ENGINE_UNAVAILABLE } from "@/types/server";
+import type { AiController, EngineKind } from "@/types/server";
 import { GAME_CARD_DEFAULTS } from "@/lib/gameCard";
 import { normalizeCardCosmetics } from "@/lib/cardCosmetics";
 import type { GameRuntime, ManualTabletopApi } from "@/game";
 import { withResolvedDeckName } from "@/lib/deckName";
+import { createSinglePlayerSetup } from "@/game/singlePlayerSetup";
 export type { GameConfig, GameState, DeferredSnapshot } from "./gameStore.types";
 let gameLaunchGeneration = 0;
 let gameLaunchInFlight: number | null = null;
+let gameTeardownInFlight: Promise<void> | null = null;
+const pendingGameCleanup = new Set<Promise<unknown>>();
 export function cancelPendingGameLaunch(): void {
   if (gameLaunchInFlight !== null) void useGameStore.getState().endGame();
 }
@@ -141,6 +156,7 @@ async function initializeGame({
   commanderName,
   engine,
   watchOnly,
+  aiController,
   isLaunchCurrent,
 }: {
   deck: Deck;
@@ -150,6 +166,7 @@ async function initializeGame({
   engine?: EngineKind;
   watchOnly?: boolean;
   set: (partial: Partial<GameState>) => void;
+  aiController: AiController;
   get: () => GameState;
   isLaunchCurrent: () => boolean;
 }): Promise<void> {
@@ -158,17 +175,33 @@ async function initializeGame({
   const format = getFormat(selectedFormatId);
   const startingLife = format?.deckRules.startingLife ?? DEFAULT_STARTING_LIFE;
   const platformType = getPlatform().type;
+  if (watchOnly && engine === "Forge" && platformType === "web") {
+    retryTimedOutForgeWasmForSpectator();
+  }
   const tauriForgeRoomAvailable = platformType === "tauri" && isTauriForgeRoomAvailable();
-  if (watchOnly && engine === "Forge" && platformType === "web" && !isForgeWasmSupported()) {
+  const webForgeRoute =
+    engine === "Forge" && platformType === "web"
+      ? resolveWebForgeLaunchRoute(isHostedEngineAvailable())
+      : "local";
+  if (webForgeRoute === "unsupported") {
+    throw new Error(
+      forgeWasmStartError() ?? "Forge cannot start in this browser. Enable hosted Forge play.",
+    );
+  }
+  if (watchOnly && engine === "Forge" && webForgeRoute === "hosted") {
     throw new Error(
       "AI Lab spectator games require the local Forge WASM engine. Hosted Forge currently supports human-controlled seats only.",
     );
   }
   const useHostedForge =
-    (platformType === "tauri" && !tauriForgeRoomAvailable) ||
-    (platformType === "web" && !isForgeWasmSupported() && isHostedEngineAvailable());
+    (platformType === "tauri" && !tauriForgeRoomAvailable) || webForgeRoute === "hosted";
   setErrorReportingEngine(null);
-  if (!watchOnly && engine === "Forge" && opponentDecks?.length && (tauriForgeRoomAvailable || useHostedForge)) {
+  if (
+    !watchOnly &&
+    engine === "Forge" &&
+    opponentDecks?.length &&
+    (tauriForgeRoomAvailable || useHostedForge)
+  ) {
     const launchForge = tauriForgeRoomAvailable ? startTauriForgeAiGame : startHostedAiGame;
     set({
       isGameActive: true,
@@ -198,7 +231,7 @@ async function initializeGame({
         opponentDecks,
         formatId: selectedFormatId,
         commanderName: commanderName ?? null,
-        aiController: usePreferencesStore.getState().aiController,
+        aiController,
       });
       hosted = hostedLaunch;
       if (!isLaunchCurrent()) {
@@ -311,6 +344,7 @@ async function initializeGame({
   });
   setErrorReportingEngine(engineLabel);
   const firstForgeStart = engine === "Forge" && platformType === "web" && !hasForgeWasmVerdict();
+  const firstPrompt = firstForgeStart ? firstGameSignal(!watchOnly) : null;
   if (firstForgeStart) beginForgeWasmTrial();
   try {
     const start = runtime.api.startGame({
@@ -319,10 +353,12 @@ async function initializeGame({
       commanderName: commanderName ?? null,
       opponentDecks: opponentDecks ?? null,
       engine,
-      aiController: usePreferencesStore.getState().aiController,
+      aiController,
       watchOnly,
     });
-    const result = await (firstForgeStart ? withForgeStartTimeout(start) : start);
+    const result = await (firstPrompt
+      ? withForgeStartTimeout(start.then((started) => firstPrompt.signal.then(() => started)))
+      : start);
     if (!isLaunchCurrent()) {
       await runtime.api.endGame();
       throw new GameLaunchCancelledError();
@@ -330,33 +366,40 @@ async function initializeGame({
     set({ debugInfo: `Game started: ${result}.` });
     if (firstForgeStart) recordForgeWasmVerdict(true);
   } catch (error) {
+    if (!isLaunchCurrent() && !(error instanceof GameLaunchCancelledError)) {
+      throw new GameLaunchCancelledError();
+    }
+    if (firstPrompt && !(error instanceof GameLaunchCancelledError)) await runtime.api.endGame();
     // A launch that never became a game must not be reported as the next one.
     abandonOfflineGame();
     clearLocalGame();
-    if (
-      firstForgeStart &&
-      isHostedEngineAvailable() &&
-      !(error instanceof GameLaunchCancelledError)
-    ) {
+    if (firstForgeStart && !(error instanceof GameLaunchCancelledError)) {
       const message = error instanceof Error ? error.message : String(error);
       recordForgeWasmVerdict(
         false,
         message === FORGE_START_TIMEOUT_MESSAGE ? "timeout" : "engine",
         message,
       );
-      return initializeGame({
-        deck,
-        opponentDecks,
-        formatId,
-        set,
-        get,
-        commanderName,
-        engine,
-        watchOnly,
-        isLaunchCurrent,
-      });
+      if (watchOnly) {
+        await runtime.api.endGame().catch(() => undefined);
+      } else if (isHostedEngineAvailable()) {
+        return initializeGame({
+          deck,
+          opponentDecks,
+          formatId,
+          set,
+          get,
+          commanderName,
+          engine,
+          watchOnly,
+          aiController,
+          isLaunchCurrent,
+        });
+      }
     }
     throw error;
+  } finally {
+    firstPrompt?.stop();
   }
 }
 async function sendRepeatDirective(directive: DirectiveInput): Promise<void> {
@@ -371,6 +414,9 @@ export const useGameStore = create<GameState>()(
       currentPrompt: null,
       protocolError: null,
       isGameActive: false,
+      gamePurpose: null,
+      gameLaunchReady: false,
+      gameLaunchHandle: null,
       activeEngine: null,
       debugInfo: "",
       fatalError: null,
@@ -388,9 +434,13 @@ export const useGameStore = create<GameState>()(
       repeatVote: null,
       gameConfig: null,
       gauntletId: null,
+      singlePlayerSetup: null,
+      isRestartingGame: false,
+      gameInstanceId: null,
       selfConceded: false,
       isAiLabSpectator: false,
       isMultiplayer: false,
+      isSpectator: false,
       isHost: false,
       myPlayerSlot: null,
       gameDecks: {},
@@ -402,36 +452,100 @@ export const useGameStore = create<GameState>()(
           else next.add(playerId);
           return { hiddenPlaymats: next };
         }),
+      ignoredCardIds: new Set<string>(),
+      toggleCardIgnored: (cardId) =>
+        set((state) => {
+          const next = new Set(state.ignoredCardIds);
+          if (next.has(cardId)) next.delete(cardId);
+          else next.add(cardId);
+          return { ignoredCardIds: next };
+        }),
       updateGameView: (view) => set({ gameView: view }),
       setGameConfig: (config) => set({ gameConfig: config }),
       dismissIronsmithDeckError: () => set({ ironsmithDeckError: null }),
-      startGame: async (deck, formatId, commanderName, opponentDecks, engine, gauntletId, watchOnly) => {
+      startGame: async (
+        purpose,
+        deck,
+        formatId,
+        commanderName,
+        opponentDecks,
+        engine,
+        gauntletId,
+        setup,
+        watchOnly,
+      ) => {
+        if (gameTeardownInFlight) await gameTeardownInFlight;
         if (get().isGameActive) return false;
-        if (gameLaunchInFlight !== null) {
+        if (gameLaunchInFlight !== null || pendingGameCleanup.size > 0) {
           toast.info(`The previous game is still closing. Try again in a moment.`);
+          return false;
+        }
+        const requestedEngine = setup?.engine ?? engine;
+        if (purpose !== "manual" && requestedEngine === "Manabrew") {
+          toast.error(MANABREW_ENGINE_UNAVAILABLE);
           return false;
         }
         const launchGeneration = ++gameLaunchGeneration;
         gameLaunchInFlight = launchGeneration;
-        set({ gauntletId: gauntletId ?? null });
+        if (purpose === "match")
+          trackClientMatchRequested(gauntletId ? "gauntlet" : "offline_setup");
+        set({
+          gamePurpose: purpose,
+          gameLaunchReady: false,
+          gameLaunchHandle: relayUsername(),
+        });
+        const runtimeKind =
+          setup?.runtimeKind ??
+          (requestedEngine === "Ironsmith" ? "ironsmith" : getSelectedGameRuntimeKind());
+        const launchEngine =
+          requestedEngine ??
+          (runtimeKind === "ironsmith" ? "Ironsmith" : purpose === "manual" ? "Manabrew" : "Forge");
+        const launchOpponents =
+          opponentDecks?.length || runtimeKind === "manual-tabletop"
+            ? (opponentDecks ?? [])
+            : [deck];
+        const singlePlayerSetup = structuredClone(
+          setup ??
+            createSinglePlayerSetup({
+              deck,
+              opponentDecks: launchOpponents,
+              formatId: formatId ?? deck.format ?? "standard",
+              commanderName,
+              engine: launchEngine,
+              runtimeKind,
+              aiController: usePreferencesStore.getState().aiController,
+            }),
+        );
+        singlePlayerSetup.runtimeKind = runtimeKind;
+        singlePlayerSetup.aiController ??= usePreferencesStore.getState().aiController;
+        set({
+          gauntletId: gauntletId ?? null,
+          singlePlayerSetup,
+          isRestartingGame: false,
+          gameInstanceId: crypto.randomUUID(),
+        });
         try {
+          selectGameRuntime(runtimeKind);
           await initializeGame({
             deck,
-            opponentDecks,
+            opponentDecks: launchOpponents,
             formatId,
             commanderName,
-            engine,
+            engine: launchEngine,
+            aiController: singlePlayerSetup.aiController,
             watchOnly,
             set,
             get,
             isLaunchCurrent: () => launchGeneration === gameLaunchGeneration,
           });
+          set({ gameLaunchReady: true });
           return true;
         } catch (e) {
           if (e instanceof GameLaunchCancelledError) return false;
           setErrorReportingEngine(null);
           set({
             isGameActive: false,
+            gameLaunchReady: false,
             activeEngine: null,
             isAiLabSpectator: false,
             gauntletId: null,
@@ -449,9 +563,39 @@ export const useGameStore = create<GameState>()(
           if (gameLaunchInFlight === launchGeneration) gameLaunchInFlight = null;
         }
       },
+      restartGame: async () => {
+        const { singlePlayerSetup, isRestartingGame } = get();
+        const purpose = get().gamePurpose ?? "match";
+        if (!singlePlayerSetup || isRestartingGame || gameLaunchInFlight !== null) return false;
+        set({ isRestartingGame: true });
+        chainNextOfflineGame(true);
+        try {
+          await get().endGame();
+          const player = singlePlayerSetup.seats[0]?.deck;
+          if (!player) return false;
+          selectGameRuntime(
+            singlePlayerSetup.runtimeKind ??
+              (singlePlayerSetup.engine === "Ironsmith" ? "ironsmith" : "manabrew"),
+          );
+          return await get().startGame(
+            purpose,
+            player.sourceDeck,
+            singlePlayerSetup.formatId,
+            player.commanderName,
+            singlePlayerSetup.seats.slice(1).map((seat) => seat.deck.sourceDeck),
+            singlePlayerSetup.engine,
+            undefined,
+            singlePlayerSetup,
+          );
+        } finally {
+          chainNextOfflineGame(false);
+          set({ isRestartingGame: false });
+        }
+      },
       startManualTabletopGame: async (deck, formatId, commanderName) => {
         selectGameRuntime("manual-tabletop");
         const started = await get().startGame(
+          "manual",
           deck,
           formatId ?? deck.format ?? "standard",
           commanderName,
@@ -493,6 +637,7 @@ export const useGameStore = create<GameState>()(
         }
         set({
           isMultiplayer: true,
+          singlePlayerSetup: null,
           activeEngine: null,
           isHost: true,
           myPlayerSlot: localPlayerSlot,
@@ -529,8 +674,12 @@ export const useGameStore = create<GameState>()(
         }
         set({
           isGameActive: true,
+          gamePurpose: "manual",
+          gameLaunchReady: false,
+          gameLaunchHandle: null,
           activeEngine: null,
           isMultiplayer: true,
+          singlePlayerSetup: null,
           isHost: false,
           myPlayerSlot: localPlayerSlot,
           debugInfo: "Manual room client connected. Waiting for table state...",
@@ -551,18 +700,20 @@ export const useGameStore = create<GameState>()(
         hostPlayerSlot,
         botPlayerSlots,
       ) => {
+        if (gameTeardownInFlight) await gameTeardownInFlight;
         // Guard against re-entry — a second start while one is already in
         // flight would tear down the first session's response channels in
         // the engine (game_manager.rs sees a takeover and drops the txs),
         // causing every recv_action in game 1 to return Concede and any
         // user clicks made between the two starts to queue in game 2's
         // channel where they'll be misrouted by `await_display_ack`.
-        if (get().isGameActive || gameLaunchInFlight !== null) {
+        if (get().isGameActive || gameLaunchInFlight !== null || pendingGameCleanup.size > 0) {
           console.warn(
             "[store] startMultiplayerGame called while a game is already active — ignoring duplicate.",
           );
           return false;
         }
+        const isSpectator = enginePlayerIndex < 0;
         const launchGeneration = ++gameLaunchGeneration;
         gameLaunchInFlight = launchGeneration;
         const gameDecks: Record<string, Deck> = {};
@@ -571,17 +722,25 @@ export const useGameStore = create<GameState>()(
         });
         const server = useServerStore.getState();
         const session = peekActiveGameSession();
+        if (server.currentRoom?.status === "Finished") localIsHost = false;
         const gauntletId =
           session?.roomId === server.currentRoom?.room_id && session?.gameId === server.gameId
             ? (session?.gauntletId ?? null)
             : null;
         set({ gauntletId });
+        trackClientMatchRequested(clientMultiplayerSource(server.currentRoom, server.username));
+        set({
+          gamePurpose: "match",
+          gameLaunchReady: false,
+          gameLaunchHandle: relayUsername(),
+        });
         if (server.currentRoom) {
           armActiveGameSession({
             roomId: server.currentRoom.room_id,
             gameId: server.gameId,
             gauntletId: gauntletId ?? undefined,
             isHost: localIsHost,
+            spectator: isSpectator,
             username: server.username ?? "",
           });
         }
@@ -589,10 +748,15 @@ export const useGameStore = create<GameState>()(
           set({
             isGameActive: true,
             activeEngine: engine ?? server.currentRoom?.engine ?? null,
+            fatalError: null,
             isAiLabSpectator: false,
             isMultiplayer: true,
+            singlePlayerSetup: null,
+            isRestartingGame: false,
+            gameInstanceId: server.gameId || crypto.randomUUID(),
+            isSpectator,
             isHost: localIsHost,
-            myPlayerSlot: `player-${enginePlayerIndex}`,
+            myPlayerSlot: isSpectator ? null : `player-${enginePlayerIndex}`,
             ironsmithDeckError: null,
             engineCrash: null,
             gameView: null,
@@ -612,6 +776,11 @@ export const useGameStore = create<GameState>()(
             isRenderingCards: false,
             gameDecks,
           });
+          if (isSpectator) {
+            resetSelectedGameRuntime();
+            set({ debugInfo: "Watching live game." });
+            return true;
+          }
           const limited = useMultiplayerLimitedStore.getState();
           if (limited.matchReturn && limited.matchReturn.roomId === server.currentRoom?.room_id) {
             useMultiplayerLimitedStore.setState({
@@ -646,15 +815,17 @@ export const useGameStore = create<GameState>()(
             await runtime.api.endGame();
             return false;
           }
-          set({ debugInfo: "Multiplayer game started." });
+          set({ gameLaunchReady: true, debugInfo: "Multiplayer game started." });
           return true;
         } catch (e) {
           if (launchGeneration !== gameLaunchGeneration) return false;
           setErrorReportingEngine(null);
           set({
             isGameActive: false,
+            gameLaunchReady: false,
             activeEngine: null,
             isMultiplayer: false,
+            isSpectator: false,
             isHost: false,
             myPlayerSlot: null,
             debugInfo: `Multiplayer start failed: ${e}`,
@@ -674,6 +845,7 @@ export const useGameStore = create<GameState>()(
         }
       },
       respond: async (output) => {
+        if (get().isSpectator) return;
         if (get().isMultiplayer && useServerStore.getState().reconnect.phase !== "idle") {
           console.warn(`[store] respond(${output.type}) ignored — reconnecting`);
           return;
@@ -723,6 +895,7 @@ export const useGameStore = create<GameState>()(
         }
       },
       concede: async () => {
+        if (get().isSpectator) return;
         const runtime = getSelectedGameRuntime();
         if (runtime.capabilities.concedeBehavior === "end-session") {
           await get().endGame();
@@ -741,92 +914,128 @@ export const useGameStore = create<GameState>()(
           throw e;
         }
       },
-      endGame: async () => {
-        gameLaunchGeneration += 1;
-        const activeSession = peekActiveGameSession();
-        clearActiveGameSession();
-        const runtime = getSelectedGameRuntime();
-        const wasMultiplayer = get().isMultiplayer;
-        if (peekGauntletMatch() && !get().gameView?.gameOver) await clearGauntletMatch();
-        // Before the state is cleared: how the engine performed. A game the
-        // relay knows about is reported to it; anything else goes to the hub.
-        // Never throws, never blocks the teardown.
-        reportEngineStats({
-          multiplayer: wasMultiplayer,
-          seats: Object.keys(get().gameDecks).length || 2,
-          format: get().gameConfig?.formatId ?? null,
-          endReason: get().engineCrash ? "error" : get().gameView?.gameOver ? "gameOver" : "left",
-          gameId: engineReportGameId(
-            wasMultiplayer && !activeSession?.relayHost,
-            useServerStore.getState().gameId,
-            currentOfflineGameId(),
-          ),
-          send: wasMultiplayer
-            ? async (stats, gameId) => {
-                await getPlatform().server?.reportEngineStats(stats, gameId);
-              }
-            : undefined,
-        });
-        setErrorReportingEngine(null);
-        set({
-          isGameActive: false,
-          activeEngine: null,
-          isAiLabSpectator: false,
-          gauntletId: null,
-          gameView: null,
-          currentPrompt: null,
-          protocolError: null,
-          deferredQueue: [],
-          isFlashing: false,
-          isWaitingForResponse: false,
-          seatAddressedStates: false,
-          relinquishedPriority: false,
-          recording: { type: "off" },
-          repeatVote: null,
-          selfConceded: false,
-          engineCrash: null,
-          isMultiplayer: false,
-          isHost: false,
-          myPlayerSlot: null,
-          gameDecks: {},
-          hiddenPlaymats: new Set<string>(),
-        });
-        stopActiveManualRoomSync();
-        resetSelectedGameRuntime();
-        const withTimeout = <T>(promise: Promise<T>, label: string): Promise<T | void> => {
-          let clearTimer: () => void = () => undefined;
-          const timeout = new Promise<void>((resolve) => {
-            const timer = setTimeout(() => {
-              console.warn(`${label} timed out after 2s`);
-              resolve();
-            }, 2000);
-            clearTimer = () => clearTimeout(timer);
+      endGame: (options) => {
+        if (gameTeardownInFlight) return gameTeardownInFlight;
+        const teardown = (async () => {
+          gameLaunchGeneration += 1;
+          set({ gameLaunchReady: false });
+          const activeSession = peekActiveGameSession();
+          closeOfflineGame(get(), !!activeSession?.relayHost);
+          if (!options?.preserveRoom) clearActiveGameSession();
+          const runtime = getSelectedGameRuntime();
+          const wasMultiplayer = get().isMultiplayer || (get().isRestartingGame && !!activeSession);
+          const wasSpectator = get().isSpectator;
+          if (peekGauntletMatch() && !get().gameView?.gameOver) await clearGauntletMatch();
+          // Before the state is cleared: how the engine performed. A game the
+          // relay knows about is reported to it; anything else goes to the hub.
+          // Never throws, never blocks the teardown.
+          if (!wasSpectator)
+            reportEngineStats({
+              multiplayer: wasMultiplayer,
+              seats: Object.keys(get().gameDecks).length || 2,
+              format: get().gameConfig?.formatId ?? null,
+              endReason: get().engineCrash
+                ? "error"
+                : get().gameView?.gameOver
+                  ? "gameOver"
+                  : "left",
+              gameId: engineReportGameId(
+                wasMultiplayer && !activeSession?.relayHost,
+                useServerStore.getState().gameId,
+                currentOfflineGameId(),
+              ),
+              send: wasMultiplayer
+                ? async (stats, gameId) => {
+                    await getPlatform().server?.reportEngineStats(stats, gameId);
+                  }
+                : undefined,
+            });
+          setErrorReportingEngine(null);
+          set({
+            isGameActive: false,
+            gamePurpose: null,
+            gameLaunchReady: false,
+            gameLaunchHandle: null,
+            isAiLabSpectator: false,
+            singlePlayerSetup: options?.preserveRoom ? get().singlePlayerSetup : null,
+            isRestartingGame:
+              options?.preserveRoom || (get().isRestartingGame && get().isGameActive),
+            activeEngine: null,
+            gauntletId: null,
+            gameView: null,
+            currentPrompt: null,
+            protocolError: null,
+            deferredQueue: [],
+            isFlashing: false,
+            isWaitingForResponse: false,
+            seatAddressedStates: false,
+            relinquishedPriority: false,
+            recording: { type: "off" },
+            repeatVote: null,
+            selfConceded: false,
+            engineCrash: null,
+            isMultiplayer: false,
+            isSpectator: false,
+            isHost: false,
+            myPlayerSlot: null,
+            gameDecks: {},
+            hiddenPlaymats: new Set<string>(),
+            ignoredCardIds: new Set<string>(),
           });
-          return Promise.race([promise, timeout]).finally(clearTimer);
+          stopActiveManualRoomSync();
+          resetSelectedGameRuntime();
+          const withTimeout = <T>(promise: Promise<T>, label: string): Promise<T | void> => {
+            pendingGameCleanup.add(promise);
+            const clearPending = () => {
+              pendingGameCleanup.delete(promise);
+            };
+            void promise.then(clearPending, clearPending);
+            if (get().isRestartingGame) return promise;
+            let clearTimer: () => void = () => undefined;
+            const timeout = new Promise<void>((resolve) => {
+              const timer = setTimeout(() => {
+                console.warn(`${label} timed out after 2s`);
+                resolve();
+              }, 2000);
+              clearTimer = () => clearTimeout(timer);
+            });
+            return Promise.race([promise, timeout]).finally(clearTimer);
+          };
+          if (
+            wasMultiplayer &&
+            !options?.preserveRoom &&
+            !useMultiplayerLimitedStore.getState().matchReturn
+          ) {
+            try {
+              await withTimeout(useServerStore.getState().leaveRoom(), "leaveRoom()");
+            } catch (e) {
+              console.warn("Failed to leave multiplayer room after game end:", e);
+            }
+          }
+          try {
+            if (!wasSpectator) await withTimeout(runtime.api.endGame(), "runtime.endGame()");
+          } catch (e) {
+            console.warn("runtime.endGame() failed:", e);
+          }
+          if (activeSession?.relayHost && !options?.preserveRoom) {
+            try {
+              await stopLocalHostedAiRelay();
+            } catch (e) {
+              console.warn("stopLocalHostedAiRelay() failed:", e);
+            }
+          }
+        })();
+        gameTeardownInFlight = teardown;
+        const clearTeardown = () => {
+          if (gameTeardownInFlight === teardown) gameTeardownInFlight = null;
         };
-        if (wasMultiplayer && !useMultiplayerLimitedStore.getState().matchReturn) {
-          try {
-            await withTimeout(useServerStore.getState().leaveRoom(), "leaveRoom()");
-          } catch (e) {
-            console.warn("Failed to leave multiplayer room after game end:", e);
-          }
-        }
-        try {
-          await withTimeout(runtime.api.endGame(), "runtime.endGame()");
-        } catch (e) {
-          console.warn("runtime.endGame() failed:", e);
-        }
-        if (activeSession?.relayHost) {
-          try {
-            await stopLocalHostedAiRelay();
-          } catch (e) {
-            console.warn("stopLocalHostedAiRelay() failed:", e);
-          }
-        }
+        void teardown.then(clearTeardown, clearTeardown);
+        return teardown;
       },
       setMultiplayerState: (isMultiplayer, isHost, myPlayerSlot) => {
         set({
           isMultiplayer,
+          ...(isMultiplayer && gameLaunchInFlight === null ? { singlePlayerSetup: null } : {}),
           isHost,
           myPlayerSlot,
           activeEngine: isMultiplayer

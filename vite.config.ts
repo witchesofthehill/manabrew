@@ -1,5 +1,5 @@
 import path from "path";
-import { existsSync, readFileSync } from "fs";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -49,7 +49,7 @@ function privateSourceMaps(): Plugin {
     configResolved(config) {
       outputDirectory = path.resolve(config.root, config.build.outDir);
     },
-    writeBundle() {
+    closeBundle() {
       execFileSync(
         process.execPath,
         [
@@ -110,6 +110,46 @@ function cardGlintAssets(): Plugin {
   };
 }
 
+function publicAssets(): Plugin {
+  let publicDir: string;
+  let scannerEnabled: boolean;
+  return {
+    name: "public-assets",
+    apply: (_config, { isPreview }) => !isPreview,
+    configResolved(config) {
+      publicDir = config.publicDir;
+      scannerEnabled = config.env.VITE_COLLECTION_SCANNER_PACK !== "disabled";
+      if (scannerEnabled) {
+        execFileSync(
+          process.execPath,
+          [path.resolve(__dirname, "scripts/stage-collection-scanner.mjs")],
+          { stdio: "inherit" },
+        );
+      }
+    },
+    writeBundle({ dir }) {
+      if (!dir || !publicDir) return;
+      if (!scannerEnabled)
+        rmSync(path.join(dir, "collection-scanner"), { recursive: true, force: true });
+      const packDir = path.join(publicDir, "collection-scanner");
+      const activePack = new Set<string>();
+      if (scannerEnabled) {
+        const { version } = JSON.parse(readFileSync(path.join(packDir, "manifest.json"), "utf8"));
+        activePack.add(path.join(packDir, "manifest.json"));
+        activePack.add(path.join(packDir, version));
+      }
+      cpSync(publicDir, dir, {
+        recursive: true,
+        dereference: true,
+        force: false,
+        filter: (source) =>
+          (source !== packDir || scannerEnabled) &&
+          (path.dirname(source) !== packDir || activePack.has(source)),
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -125,6 +165,7 @@ export default defineConfig({
     crossOriginIsolation(),
     cardGlintAssets(),
     privateSourceMaps(),
+    publicAssets(),
   ],
   resolve: {
     alias: {
@@ -216,10 +257,11 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    exclude: ["@/wasm/wasm", "ironsmith-wasm", "card-glint"],
+    exclude: ["@/wasm/wasm", "ironsmith-wasm", "card-glint", "@jsquash/webp"],
   },
   assetsInclude: ["**/*.wasm"],
   build: {
+    copyPublicDir: false,
     target: "esnext",
     sourcemap: "hidden",
     rollupOptions: {

@@ -9,12 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { useCardSearch } from "@/hooks/useCards";
+import { useLongPressPreview } from "@/hooks/useLongPressPreview";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { Input } from "@/components/ui/input";
 import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { ManaSymbols } from "@/components/game/ManaSymbols";
 import { CardBrowsePanel } from "@/components/deck/CardBrowsePanel";
 import {
+  ArrowLeft,
   ArrowRightLeft,
   Loader2,
   LayoutGrid,
@@ -733,6 +735,7 @@ type PrintingResult = {
   owned?: number;
   printing: string;
   label: string;
+  previewIndex?: number;
   add: ReactNode;
 };
 
@@ -798,10 +801,13 @@ function DraggableCardGrid({
           type="button"
           aria-label={printingResult.label}
           aria-haspopup="dialog"
+          data-collection-preview-index={printingResult.previewIndex}
           onClick={onMoreInfo}
-          onFocus={() => onHover?.(card)}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) onHover?.(card);
+          }}
           title={`Inspect ${displayName}`}
-          className="block w-full cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="block w-full cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:select-none touch:[-webkit-touch-callout:none]"
         >
           <CardThumbnail card={card} loading="lazy" />
         </button>
@@ -812,7 +818,7 @@ function DraggableCardGrid({
         className={cn(
           "pointer-events-none absolute inset-0 flex flex-col gap-1.5 rounded-lg",
           printingResult
-            ? "items-end justify-end p-1.5 transition-colors group-hover:bg-overlay/60 group-focus-within:bg-overlay/60"
+            ? "items-end justify-end p-1.5 transition-colors group-hover:bg-overlay/60 group-has-[:focus-visible]:bg-overlay/60"
             : "items-center justify-center bg-overlay/60 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:opacity-100 touch:pointer-events-auto touch:opacity-100",
         )}
       >
@@ -911,10 +917,13 @@ function DraggableCardRow({
       {printingResult ? (
         <Button
           variant="ghost"
-          className="h-auto min-h-8 min-w-0 flex-1 cursor-pointer justify-start p-0 text-left hover:bg-transparent"
+          className="h-auto min-h-8 min-w-0 flex-1 cursor-pointer justify-start p-0 text-left hover:bg-transparent touch:select-none touch:[-webkit-touch-callout:none]"
           aria-haspopup="dialog"
+          data-collection-preview-index={printingResult.previewIndex}
           onClick={onMoreInfo}
-          onFocus={() => onHover?.(card)}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) onHover?.(card);
+          }}
         >
           {cardLabel}
         </Button>
@@ -967,6 +976,7 @@ interface CardSearchProps {
   onCancelReplacement?: () => void;
   collection?: NonNullable<ComponentProps<typeof CardDetailModal>["collection"]> & {
     ownedCount: (name: string) => number;
+    onPreview?: (card: DeckCard, anchor: DOMRect) => void;
   };
   printingSelection?: NonNullable<ComponentProps<typeof CardDetailModal>["printingSelection"]> & {
     initialQuery: string;
@@ -1209,6 +1219,20 @@ export function CardSearch({
       }),
     [locale, paperOnly, preserveSearchLanguage, rawCards],
   );
+  const longPress = useLongPressPreview({
+    resolve: (event) => {
+      const anchor = (event.target as Element).closest<HTMLElement>(
+        "[data-collection-preview-index]",
+      );
+      const card = anchor
+        ? searchResults[Number(anchor.dataset.collectionPreviewIndex)]?.card
+        : null;
+      return card && anchor ? { item: card, anchor } : null;
+    },
+    show: (card, anchor) => collection?.onPreview?.(card, anchor),
+    hide: preview.dismiss,
+    hideOnRelease: false,
+  });
   function printingResultAt(index: number): PrintingResult | undefined {
     if (!collection && !printingSelection) return;
     const printing = rawCards[index];
@@ -1221,6 +1245,7 @@ export function CardSearch({
       edition,
       owned,
       printing: summary,
+      previewIndex: collection?.onPreview ? index : undefined,
       label: `Inspect ${displayName}, ${summary}`,
       add: (
         <Button
@@ -1234,7 +1259,15 @@ export function CardSearch({
               : `Add one copy of ${displayName}, ${edition}`
           }
           aria-disabled={collection?.disabled}
-          onFocus={collection ? (card ? () => previewResult?.(card) : preview.dismiss) : undefined}
+          onFocus={
+            collection
+              ? (event) => {
+                  if (!event.currentTarget.matches(":focus-visible")) return;
+                  if (card) previewResult?.(card);
+                  else preview.dismiss();
+                }
+              : undefined
+          }
           onClick={() => {
             if (printingSelection) printingSelection.onSelect(printing);
             else if (collection && !collection.disabled)
@@ -1319,7 +1352,7 @@ export function CardSearch({
         standalone={standalone}
         className={cn(standalone && "border-b-0", landing && "max-h-full")}
       >
-        {onClose && (
+        {onClose && !collection && (
           <div className="flex items-center gap-2 xl:@deck-browse-dock/deck-panes:hidden">
             <Button
               type="button"
@@ -1431,15 +1464,29 @@ export function CardSearch({
             <div
               className={cn(
                 "flex items-start gap-2",
+                paperOnly && "flex-wrap",
                 standalone && "w-full justify-center",
                 standalone &&
                   !landing &&
                   "@4xl/card-search:col-start-2 @4xl/card-search:row-start-1",
               )}
             >
+              {collection && onClose && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 xl:@deck-browse-dock/deck-panes:hidden"
+                  aria-label="Back to My Collection"
+                  title="Back to My Collection"
+                  onClick={onClose}
+                >
+                  <ArrowLeft aria-hidden="true" />
+                </Button>
+              )}
               <div
                 className={cn(
                   "relative min-w-0 flex-1",
+                  paperOnly && "@max-[28rem]/card-search:basis-[calc(100%-3.25rem)]",
                   standalone && !landing && "max-w-md",
                   replacement && "hidden",
                 )}
@@ -1453,11 +1500,12 @@ export function CardSearch({
                         ? "Search cards"
                         : "Search for cards to add"
                   }
-                  placeholderText="Search cards…"
+                  placeholderText={collection ? "Search cards to add…" : "Search cards…"}
                   value={text}
                   onChange={setText}
                   className={cn(
                     standalone && "border-foreground/50 [--query-padding-start:2.25rem]",
+                    paperOnly && "touch:resize-none",
                   )}
                 />
                 {standalone && (
@@ -1469,8 +1517,16 @@ export function CardSearch({
               </div>
               {!standalone && (
                 <>
-                  {filtersToggle}
-                  {viewToggle}
+                  <div
+                    className={cn(
+                      "contents",
+                      paperOnly &&
+                        "@max-[28rem]/card-search:flex @max-[28rem]/card-search:w-full @max-[28rem]/card-search:items-center @max-[28rem]/card-search:justify-between @max-[28rem]/card-search:gap-2",
+                    )}
+                  >
+                    {filtersToggle}
+                    {viewToggle}
+                  </div>
                   {replacement && (
                     <label className="flex min-h-9 touch:min-h-11 flex-1 items-center gap-2 text-ui-label">
                       <input
@@ -1908,7 +1964,12 @@ export function CardSearch({
             </div>
           )}
           {!standalone && !effectiveQuery && (
-            <p className="text-center text-ui-body text-muted-foreground py-12">
+            <p
+              className={cn(
+                "text-center text-ui-body text-muted-foreground",
+                collection ? "py-6" : "py-12",
+              )}
+            >
               {replacement
                 ? "Enter a card name or Scryfall query to find a replacement."
                 : printingSelection
@@ -1949,13 +2010,14 @@ export function CardSearch({
             ))}
 
           <div
+            {...(collection?.onPreview ? longPress : undefined)}
             className={cn(
               "pb-4",
               viewMode === "grid" && "gap-3",
               viewMode === "grid" &&
                 (standalone
                   ? "flex flex-wrap justify-center sm:justify-start"
-                  : "grid grid-cols-3"),
+                  : cn("grid grid-cols-3", paperOnly && "@max-[24rem]/card-search:grid-cols-2")),
             )}
           >
             {searchResults.map(({ card, displayName }, i) => {
@@ -1965,7 +2027,10 @@ export function CardSearch({
                 <SearchResult
                   card={card}
                   displayName={displayName}
-                  onMoreInfo={() => setDetailCard(raw)}
+                  onMoreInfo={() => {
+                    if (collection) preview.dismiss();
+                    setDetailCard(raw);
+                  }}
                   onAdd={standalone || paperOnly ? undefined : () => applySearchResult(card)}
                   replacing={!!replacement}
                   standalone={standalone}

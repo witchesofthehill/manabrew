@@ -33,8 +33,13 @@ import { CollectionSyncNotice } from "@/components/collection/CollectionSyncNoti
 import { CardBrowseDock } from "@/components/deck/CardBrowseDock";
 import { CardBrowsePanel } from "@/components/deck/CardBrowsePanel";
 import { CardSizeSlider } from "@/components/editor/CardSizeSlider";
+import { CardDetailModal } from "@/components/editor/CardDetailModal";
 import { CardSearch } from "@/components/editor/CardSearch";
 import { CARD_WIDTH_MAP, DEFAULT_CARD_SIZE } from "@/components/editor/deckBuilder.utils";
+import {
+  ScryfallQueryEditor,
+  type ScryfallQueryEditorHandle,
+} from "@/components/editor/ScryfallQueryEditor";
 import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,7 +54,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,7 +68,7 @@ import { HoverCardPreview } from "@/components/game/HoverCardPreview";
 import { isCollectionRecognitionAvailable } from "@/featureFlags";
 import { useCardCollection } from "@/hooks/useCardCollection";
 import { useCardPreview } from "@/hooks/useCardPreview";
-import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { useIsDesktop, useIsShortTouchScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ROUTES } from "@/lib/constants";
@@ -84,6 +88,7 @@ import { deckCardToPreviewDto, scryfallDisplayName } from "@/lib/scryfall.utils"
 import { useAuthStore } from "@/stores/useAuthStore";
 import { PendingCollectionSyncError, useCollectionStore } from "@/stores/useCollectionStore";
 import { useSignInDialog } from "@/stores/useSignInDialogStore";
+import type { DeckCard } from "@/protocol/deck";
 import type { ScryfallCard } from "@/types/scryfall";
 
 const CollectionScanner = lazy(() => import("@/components/collection/CollectionScanner"));
@@ -185,6 +190,7 @@ export default function MyCollection() {
 }
 
 const EMPTY_COLLECTION: Record<string, number> = {};
+const COMPACT_COLLECTION_CARD_SIZE = 3;
 
 function CollectionInventory({
   accountId,
@@ -199,9 +205,9 @@ function CollectionInventory({
   reviewSyncOpen: boolean;
   setReviewSyncOpen: (open: boolean) => void;
 }) {
-  const shortScreen = useIsShortScreen();
+  const shortTouch = useIsShortTouchScreen();
   const isTouch = useIsTouch();
-  const shortTouch = shortScreen && isTouch;
+  const desktop = useIsDesktop();
   const quantities = useCollectionStore((state) =>
     !sessionExpired && state.accountId === accountId ? state.quantities : EMPTY_COLLECTION,
   );
@@ -224,10 +230,15 @@ function CollectionInventory({
   const showSignIn = useSignInDialog((state) => state.show);
   const [writeFailed, setWriteFailed] = useState(false);
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
-  const queryInputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState(() => (searchParams.get("q") ?? "").replace(/\r\n?|\n/g, " "));
+  const queryInputRef = useRef<ScryfallQueryEditorHandle>(null);
   const browseId = useId();
-  const [browser, setBrowser] = useState({ open: false, focusSignal: 0, fromLanding: false });
+  const [browser, setBrowser] = useState({
+    open: false,
+    focusSignal: 0,
+    focusSearch: false,
+    fromLanding: false,
+  });
   const [adding, setAdding] = useState(false);
   const addingRef = useRef(false);
   const browseTrigger = useRef<HTMLButtonElement>(null);
@@ -241,18 +252,25 @@ function CollectionInventory({
   const editTrigger = useRef<HTMLButtonElement>(null);
   const restoreEntryFocus = useRef(false);
   const [editing, setEditing] = useState<{ cardKey: string; quantity: number }>();
+  const [detailCard, setDetailCard] = useState<ScryfallCard | null>(null);
   const [savingEntry, setSavingEntry] = useState(false);
   const [deleteVersion, setDeleteVersion] = useState<number | null>(null);
   const syncReviewReturnFocus = useRef<{ trigger: HTMLElement; dialog: HTMLElement | null }>(null);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [view, setView] = useState<"list" | "grid">("grid");
-  const [cardSize, setCardSize] = useState(DEFAULT_CARD_SIZE);
+  const [preferredCardSize, setCardSize] = useState<number>();
+  const cardSize =
+    preferredCardSize ?? (desktop ? DEFAULT_CARD_SIZE : COMPACT_COLLECTION_CARD_SIZE);
   const cardWidth = CARD_WIDTH_MAP[cardSize];
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [visibleRowCount, setVisibleRowCount] = useState(100);
-  const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY);
+  const widePreview = useMediaQuery(DECK_EDITOR_PREVIEW_QUERY) && !isTouch;
   const preview = useCardPreview([query, view, widePreview], { subscribe: !widePreview });
-  const { dismiss, getSnapshot, handleMouseEnter, handleMouseLeave } = preview;
+  const { dismiss, getSnapshot, handleMouseEnter, handleMouseLeave, showSticky } = preview;
+  const showTouchPreview = isTouch
+    ? (card: DeckCard, anchor: DOMRect) =>
+        showSticky(deckCardToPreviewDto(card), undefined, undefined, anchor)
+    : undefined;
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const collectionRows = useMemo(
     () =>
@@ -278,7 +296,7 @@ function CollectionInventory({
     (syncError !== "storage" || pending);
   const canReplace = canEdit && !pending && !syncError;
   const firstUse = canReplace && collectionRows.length === 0 && !writeFailed;
-  const showLanding = firstUse && browser.focusSignal === 0;
+  const showLanding = firstUse && !browser.open;
   const browseOpen = canBrowse && browser.open;
   const showPreviewRail = canBrowse && widePreview && !showLanding;
   const {
@@ -375,16 +393,20 @@ function CollectionInventory({
     previewPaneRef,
     showPreviewRail,
   ]);
-  const openBrowse = useCallback(() => {
-    if (!canEdit) return false;
-    if (!browseOpen) dismiss();
-    restoreBrowseFocus.current = false;
-    setBrowser((current) => ({
-      open: true,
-      focusSignal: current.focusSignal + 1,
-      fromLanding: showLanding,
-    }));
-  }, [browseOpen, canEdit, dismiss, showLanding]);
+  const openBrowse = useCallback(
+    (focusSearch = true) => {
+      if (!canEdit) return false;
+      if (!browseOpen) dismiss();
+      restoreBrowseFocus.current = false;
+      setBrowser((current) => ({
+        open: true,
+        focusSignal: current.focusSignal + 1,
+        focusSearch,
+        fromLanding: showLanding,
+      }));
+    },
+    [browseOpen, canEdit, dismiss, showLanding],
+  );
   const closeBrowse = useCallback(() => {
     restoreBrowseFocus.current = true;
     setBrowser((current) => ({ ...current, open: false }));
@@ -394,7 +416,7 @@ function CollectionInventory({
     if (browseVisible || !restoreBrowseFocus.current) return;
     restoreBrowseFocus.current = false;
     const trigger = browseTrigger.current;
-    (trigger && !trigger.disabled ? trigger : queryInputRef.current)?.focus({
+    (trigger && !trigger.disabled ? trigger : queryInputRef.current?.element)?.focus({
       preventScroll: true,
     });
   }, [browseVisible]);
@@ -420,20 +442,27 @@ function CollectionInventory({
   const addAction = (
     <Button
       ref={browseTrigger}
-      variant={browseOpen ? "selected" : recognitionAvailable ? "ghost" : "primary"}
+      variant={browseOpen ? "selected" : recognitionAvailable ? "outline" : "primary"}
       size={showLanding ? "lg" : "sm"}
-      className={cn(!showLanding && "min-h-9 shrink-0 @max-sm/collection:px-2")}
+      className={
+        showLanding
+          ? undefined
+          : "min-h-9 shrink-0 @max-[36rem]/collection:w-11 @max-[36rem]/collection:px-0"
+      }
       title={browseOpen ? "Close search" : "Add cards"}
       disabled={!canEdit && !browseOpen}
       aria-expanded={browseOpen}
       aria-controls={browser.focusSignal > 0 ? browseId : undefined}
-      onClick={toggleBrowse}
+      onClick={(event) => {
+        if (browseOpen) closeBrowse();
+        else openBrowse(!isTouch || event.detail === 0);
+      }}
     >
       <Plus
         aria-hidden="true"
         className={cn("size-4 motion-safe:transition-transform", browseOpen && "rotate-45")}
       />
-      <span className={cn(!showLanding && "@max-sm/collection:sr-only")}>
+      <span className={showLanding ? undefined : "@max-[36rem]/collection:sr-only"}>
         {browseOpen ? "Close search" : "Add cards"}
       </span>
     </Button>
@@ -443,11 +472,17 @@ function CollectionInventory({
       <Button
         variant="primary"
         size={showLanding ? "lg" : "sm"}
-        className={cn(!showLanding && "min-h-9 @max-[28rem]/collection:px-2")}
+        className={
+          showLanding
+            ? undefined
+            : "min-h-9 shrink-0 @max-[36rem]/collection:w-11 @max-[36rem]/collection:px-0"
+        }
         title="Scan cards"
       >
         <ScanLine aria-hidden="true" />
-        <span className={cn(!showLanding && "@max-[28rem]/collection:sr-only")}>Scan cards</span>
+        <span className={showLanding ? undefined : "@max-[36rem]/collection:sr-only"}>
+          Scan cards
+        </span>
       </Button>
     </DialogTrigger>
   );
@@ -471,7 +506,7 @@ function CollectionInventory({
     const target = trigger?.isConnected
       ? trigger
       : (inventoryRef.current?.querySelector<HTMLButtonElement>("[data-collection-count]") ??
-        queryInputRef.current ??
+        queryInputRef.current?.element ??
         browseTrigger.current);
     target?.focus({ preventScroll: true });
   }, [editing, savingEntry]);
@@ -640,21 +675,50 @@ function CollectionInventory({
                   standalone
                   className={cn("w-full max-h-none border-b-0", shortTouch && "space-y-1 py-1")}
                 >
-                  <header className="flex items-center justify-between gap-2">
-                    <CollectionSummary rows={collectionRows} />
-                    <div className="flex shrink-0 items-center gap-1.5">
+                  <header className="flex items-center gap-2">
+                    {!firstUse && (
+                      <div className="relative min-w-0 max-w-md flex-1">
+                        <Search
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <ScryfallQueryEditor
+                          ref={queryInputRef}
+                          plainText
+                          className={cn(
+                            "border-transparent bg-muted pl-8 shadow-none [--query-padding-start:0px]",
+                            query && "pr-9 touch:pr-11",
+                          )}
+                          label="Search your collection"
+                          value={query}
+                          placeholderText="Search cards"
+                          onChange={(text) => {
+                            setQuery(text);
+                            setVisibleRowCount(100);
+                          }}
+                        />
+                        {query && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="absolute right-0 top-1/2 -translate-y-1/2"
+                            aria-label="Clear collection search"
+                            onClick={() => {
+                              setQuery("");
+                              setVisibleRowCount(100);
+                              queryInputRef.current?.element?.focus();
+                            }}
+                          >
+                            <X aria-hidden="true" className="size-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    <div className="flex shrink-0 items-center gap-2">
                       {scanAction}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="min-h-9 @max-[28rem]/collection:px-2"
-                        title="Import"
-                        disabled={!canEdit}
-                        onClick={() => setImportOpen(true)}
-                      >
-                        <Upload aria-hidden="true" />
-                        <span className="@max-[28rem]/collection:sr-only">Import</span>
-                      </Button>
+                      {addAction}
+                    </div>
+                    <div className="ml-auto flex shrink-0 items-center gap-1.5">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
@@ -667,6 +731,12 @@ function CollectionInventory({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            disabled={!canEdit}
+                            onSelect={() => setImportOpen(true)}
+                          >
+                            <Upload aria-hidden="true" /> Import a list
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             disabled={collectionRows.length === 0}
                             onSelect={exportCollection}
@@ -685,91 +755,57 @@ function CollectionInventory({
                       </DropdownMenu>
                     </div>
                   </header>
-                  <div className="flex items-center gap-2">
-                    <div className="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-0.5">
-                      {!firstUse && (
-                        <>
-                          <div className="relative min-w-24 max-w-[min(28rem,45cqw)] flex-1">
-                            <Search
-                              aria-hidden="true"
-                              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                            />
-                            <Input
-                              ref={queryInputRef}
-                              className="border-transparent bg-muted pl-8 pr-9 shadow-none touch:pr-11"
-                              aria-label="Search your collection"
-                              value={query}
-                              placeholder="Search your collection…"
-                              onChange={(event) => {
-                                setQuery(event.target.value);
-                                setVisibleRowCount(100);
-                              }}
-                            />
-                            {query && (
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="absolute right-0 top-1/2 -translate-y-1/2"
-                                aria-label="Clear collection search"
-                                onClick={() => {
-                                  setQuery("");
-                                  setVisibleRowCount(100);
-                                  queryInputRef.current?.focus();
-                                }}
-                              >
-                                <X aria-hidden="true" className="size-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                          <div
-                            role="group"
-                            aria-label="Collection view"
-                            className="flex shrink-0 items-center gap-1"
-                          >
-                            <Button
-                              variant={view === "grid" ? "selected" : "ghost"}
-                              size="icon"
-                              title="Grid view"
-                              aria-label="Grid view"
-                              aria-pressed={view === "grid"}
-                              onClick={() => {
-                                setView("grid");
-                                setVisibleRowCount(100);
-                              }}
-                            >
-                              <LayoutGrid aria-hidden="true" />
-                            </Button>
-                            <Button
-                              variant={view === "list" ? "selected" : "ghost"}
-                              size="icon"
-                              title="List view"
-                              aria-label="List view"
-                              aria-pressed={view === "list"}
-                              onClick={() => {
-                                setView("list");
-                                setVisibleRowCount(100);
-                              }}
-                            >
-                              <List aria-hidden="true" />
-                            </Button>
-                          </div>
-                          {view === "grid" && (
-                            <div className="shrink-0 whitespace-nowrap">
-                              <CardSizeSlider value={cardSize} onChange={setCardSize} />
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {query.trim() && rows.length > 0 && (
-                        <span
-                          role="status"
-                          className="shrink-0 whitespace-nowrap text-ui-meta text-muted-foreground tabular-nums"
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!firstUse && (
+                      <>
+                        <div
+                          role="group"
+                          aria-label="Collection view"
+                          className="flex shrink-0 items-center gap-1"
                         >
-                          {rows.length} {rows.length === 1 ? "match" : "matches"}
-                        </span>
-                      )}
-                    </div>
-                    {addAction}
+                          <Button
+                            variant={view === "grid" ? "selected" : "ghost"}
+                            size="icon"
+                            title="Grid view"
+                            aria-label="Grid view"
+                            aria-pressed={view === "grid"}
+                            onClick={() => {
+                              setView("grid");
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            <LayoutGrid aria-hidden="true" />
+                          </Button>
+                          <Button
+                            variant={view === "list" ? "selected" : "ghost"}
+                            size="icon"
+                            title="List view"
+                            aria-label="List view"
+                            aria-pressed={view === "list"}
+                            onClick={() => {
+                              setView("list");
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            <List aria-hidden="true" />
+                          </Button>
+                        </div>
+                        {view === "grid" && (
+                          <div className="shrink-0 whitespace-nowrap">
+                            <CardSizeSlider value={cardSize} onChange={setCardSize} />
+                          </div>
+                        )}
+                      </>
+                    )}
+                    <CollectionSummary rows={collectionRows} />
+                    {query.trim() && rows.length > 0 && (
+                      <span
+                        role="status"
+                        className="shrink-0 whitespace-nowrap text-ui-meta text-muted-foreground tabular-nums"
+                      >
+                        {rows.length} {rows.length === 1 ? "match" : "matches"}
+                      </span>
+                    )}
                   </div>
                 </CardBrowsePanel.Toolbar>
               </div>
@@ -833,7 +869,7 @@ function CollectionInventory({
                     onClick={() => {
                       setQuery("");
                       setVisibleRowCount(100);
-                      queryInputRef.current?.focus();
+                      queryInputRef.current?.element?.focus();
                     }}
                   >
                     Clear search
@@ -871,6 +907,12 @@ function CollectionInventory({
                           cardWidth={cardWidth}
                           editorId={cardKey === editedRow?.cardKey ? editId : undefined}
                           saving={savingEntry}
+                          onInspect={(card) => {
+                            dismiss();
+                            setDetailCard(card);
+                          }}
+                          onPreview={showTouchPreview}
+                          onCancelPreview={dismiss}
                           onEdit={(trigger) => {
                             if (cardKey === editedRow?.cardKey) {
                               closeEntry();
@@ -947,12 +989,13 @@ function CollectionInventory({
           >
             <CardSearch
               onClose={closeBrowse}
-              focusSignal={browser.focusSignal}
+              focusSignal={browser.focusSearch ? browser.focusSignal : undefined}
               previewController={preview}
               collection={{
                 disabled: !canEdit || adding,
                 ownedCount: (name) => collectionQuantityForName(quantities, name),
                 onAdd: addCopies,
+                onPreview: showTouchPreview,
               }}
             />
           </CardBrowseDock>
@@ -976,7 +1019,12 @@ function CollectionInventory({
           />
         </div>
       )}
-      {!widePreview && <HoverCardPreview preview={preview} imageSize="normal" />}
+      {!widePreview && (
+        <HoverCardPreview preview={preview} centerSticky={isTouch} imageSize="normal" />
+      )}
+      {detailCard && (
+        <CardDetailModal card={detailCard} readOnly onClose={() => setDetailCard(null)} />
+      )}
       <CollectionImportDialog
         accountId={accountId}
         sessionExpired={sessionExpired}
@@ -1025,7 +1073,7 @@ function CollectionInventory({
             syncReviewReturnFocus.current = null;
             const target = previous?.trigger.isConnected
               ? previous.trigger
-              : (previous?.dialog ?? queryInputRef.current ?? browseTrigger.current);
+              : (previous?.dialog ?? queryInputRef.current?.element ?? browseTrigger.current);
             target?.focus({ preventScroll: true });
           }}
         >

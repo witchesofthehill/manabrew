@@ -1181,6 +1181,11 @@ jobs:
   deploy-sidestore:
     name: Publish SideStore source
     needs: [deploy, ios-ipa, release-mobile]
+    if: >-
+      ${{ !cancelled() &&
+          needs.deploy.result == 'success' &&
+          needs.ios-ipa.result == 'success' &&
+          needs.release-mobile.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:

@@ -54,6 +54,35 @@ export function isTwoFaceLayout(layout: string | undefined): boolean {
   return !!layout && TWO_FACE_LAYOUTS.has(layout);
 }
 
+const REALISTIC_ONLY_SETS = new Set(["TRK", "TRC"]);
+
+export function isRealisticOnlySet(setCode: string): boolean {
+  return REALISTIC_ONLY_SETS.has(setCode.toUpperCase());
+}
+
+const UNSUPPORTED_FRAME_EFFECTS = new Set([
+  "showcase",
+  "extendedart",
+  "inverted",
+  "etched",
+  "shatteredglass",
+  "textless",
+]);
+
+export function hasUnsupportedTreatment(card: {
+  full_art?: boolean;
+  textless?: boolean;
+  border_color?: string;
+  frame_effects?: readonly string[];
+}): boolean {
+  return Boolean(
+    card.full_art ||
+    card.textless ||
+    card.border_color === "borderless" ||
+    card.frame_effects?.some((effect) => UNSUPPORTED_FRAME_EFFECTS.has(effect)),
+  );
+}
+
 export function aspectRatioForLayout(layout: string | undefined): number {
   return isHorizontalLayout(layout) ? 7 / 5 : 5 / 7;
 }

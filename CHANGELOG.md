@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.102.1](https://github.com/witchesofthehill/manabrew/compare/v3.102.0...v3.102.1) (2026-12-09)
+
+### Fixes
+
+* default printing always ([#1322](https://github.com/witchesofthehill/manabrew/issues/1322)) ([2a08528](https://github.com/witchesofthehill/manabrew/commit/2a08528f71a8423664fc868156c94b8db54d0da4))
+
 ## [3.102.0](https://github.com/witchesofthehill/manabrew/compare/v3.101.0...v3.102.0) (2026-12-06)
 
 ### Features

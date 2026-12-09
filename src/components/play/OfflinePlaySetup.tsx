@@ -10,6 +10,8 @@ interface OfflinePlaySetupProps {
   preSelectedDeck?: SelectedDeck;
   singlePlayerSetup?: SinglePlayerSetup;
   leadingControl?: ReactNode;
+  spectator?: boolean;
+  onSimulate?: (decks: Deck[], formatId: string, games: number) => Promise<boolean>;
   onStart: (
     playerDeck: Deck,
     opponentDecks: Deck[],
@@ -25,6 +27,8 @@ export function OfflinePlaySetup({
   preSelectedDeck,
   singlePlayerSetup,
   leadingControl,
+  spectator = false,
+  onSimulate,
   onStart,
 }: OfflinePlaySetupProps) {
   return (
@@ -35,6 +39,8 @@ export function OfflinePlaySetup({
         preSelectedDeck={preSelectedDeck}
         singlePlayerSetup={singlePlayerSetup}
         leadingControl={leadingControl}
+        spectator={spectator}
+        onSimulate={onSimulate}
         onStart={onStart}
       />
     </div>

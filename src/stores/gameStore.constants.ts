@@ -158,8 +158,15 @@ function route(
   set: (partial: Partial<GameState>) => void,
   get: () => GameState,
 ) {
-  const queueLen = get().deferredQueue.length;
-  if (snapshot.transitions.some(flashItemOf) || queueLen > 0 || get().isFlashing) {
+  const state = get();
+  const queueLen = state.deferredQueue.length;
+  // AI Lab already paces bot decisions in the worker. Holding its board
+  // updates behind flashes makes the visible game lag behind Pause and Speed.
+  const isAiLabBoardUpdate = state.isAiLabSpectator && snapshot.gameView !== null;
+  if (
+    !isAiLabBoardUpdate &&
+    (snapshot.transitions.some(flashItemOf) || queueLen > 0 || state.isFlashing)
+  ) {
     set({
       deferredQueue: [...get().deferredQueue, snapshot],
       debugInfo: `${source} (queued #${queueLen + 1})`,

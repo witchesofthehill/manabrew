@@ -6,7 +6,7 @@ import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { FormatBadge } from "@/components/game/FormatBadge";
 import { TablePickerDialog } from "@/components/lobby/TablePickerDialog";
 import { DeckSelectionCard } from "./DeckSelectionCard";
-import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
+import { useIsMobileGame, useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useTheme } from "@/hooks/useTheme";
 import { cn, pickRandom } from "@/lib/utils";
 import { toast } from "sonner";
@@ -49,6 +49,8 @@ interface DeckVsSelectorProps {
   preSelectedDeck?: SelectedDeck;
   singlePlayerSetup?: SinglePlayerSetup;
   leadingControl?: ReactNode;
+  spectator?: boolean;
+  onSimulate?: (decks: Deck[], formatId: string, games: number) => Promise<boolean>;
   onStart: (
     playerDeck: Deck,
     opponentDecks: Deck[],
@@ -64,11 +66,14 @@ export function DeckVsSelector({
   preSelectedDeck,
   singlePlayerSetup,
   leadingControl,
+  spectator = false,
+  onSimulate,
   onStart,
 }: DeckVsSelectorProps) {
   const denseDecks = useIsShortScreen();
   const isTouch = useIsTouch();
-  const shortTouch = isTouch;
+  const phoneLayout = useIsMobileGame();
+  const shortTouch = isTouch && (denseDecks || phoneLayout);
   const currentDeck = useDeckStore((state) => state.currentDeck);
   const savedDecks = useOwnedDecks();
   const preSelectedSavedDeck = savedDecks.find((saved) => saved.id === preSelectedDeckId);
@@ -112,7 +117,7 @@ export function DeckVsSelector({
   const suggestedOpponent = roster.seats.find((seat) => seat.id === FIRST_BOT_SEAT_ID);
   const assignments: DeckAssignment[] = roster.seats.map((seat, index) => ({
     id: seat.id,
-    label: index === 0 ? "You" : `Bot ${index}`,
+    label: spectator ? `AI ${index + 1}` : index === 0 ? "You" : `Bot ${index}`,
     color: seatColors[index],
   }));
   const assignmentsForDeck = (id: string) =>
@@ -124,6 +129,8 @@ export function DeckVsSelector({
     selectedFormat === null ? null : (getFormat(selectedFormat)?.deckFormat ?? selectedFormat);
   const [deckSearch, setDeckSearch] = useState("");
   const [starting, setStarting] = useState(false);
+  // Start with a smaller batch on phones to reduce peak WebAssembly memory use.
+  const [simulationGames, setSimulationGames] = useState(phoneLayout ? 3 : 10);
   const [tableDialogOpen, setTableDialogOpen] = useState(false);
   const [loadingHubDeckId, setLoadingHubDeckId] = useState<string | null>(null);
   const [loadingSeatId, setLoadingSeatId] = useState<string | null>(null);
@@ -433,34 +440,56 @@ export function DeckVsSelector({
   async function startFight() {
     if (!launch || !opponentDeck || !isReady || starting) return;
     setStarting(true);
-    const started = await onStart(
-      launch.playerDeck.sourceDeck,
-      launch.opponentDecks,
-      selectedFormat ?? undefined,
-      launch.playerDeck.commanderName,
-      {
-        seats: roster.seats.map((seat) => ({ id: seat.id, deck: seat.deck! })),
-        formatId: selectedFormat!,
-        engine: offlineEngine,
-        aiController,
-      },
-    );
-    if (!started) {
+    try {
+      const started = await onStart(
+        launch.playerDeck.sourceDeck,
+        launch.opponentDecks,
+        selectedFormat ?? undefined,
+        launch.playerDeck.commanderName,
+        {
+          seats: roster.seats.map((seat) => ({ id: seat.id, deck: seat.deck! })),
+          formatId: selectedFormat!,
+          engine: offlineEngine,
+          aiController,
+        },
+      );
+      if (!started) return;
+      if (!spectator) {
+        if (launch.playerDeck.source === "hub" || launch.playerDeck.source === "preset") {
+          void reportPublishedDeckPlay(launch.playerDeck.sourceId, launch.playerDeck.sourceDeck);
+        }
+      }
+      const prefs = usePreferencesStore.getState();
+      if (selectedFormat) prefs.setLastOfflineFormatId(selectedFormat);
+      if (!spectator) {
+        if (launch.playerDeck.source === "local" && launch.playerDeck.sourceId !== "current") {
+          prefs.setLastPlayedDeckId(launch.playerDeck.sourceId);
+        }
+        if (opponentDeck.source === "preset") {
+          prefs.setLastAiOpponent({ kind: "preset", id: opponentDeck.sourceId });
+        } else if (opponentDeck.source === "local" && opponentDeck.sourceId !== "current") {
+          prefs.setLastAiOpponent({ kind: "saved", id: opponentDeck.sourceId });
+        }
+      }
+    } finally {
       setStarting(false);
-      return;
     }
-    if (launch.playerDeck.source === "hub" || launch.playerDeck.source === "preset") {
-      void reportPublishedDeckPlay(launch.playerDeck.sourceId, launch.playerDeck.sourceDeck);
-    }
-    const prefs = usePreferencesStore.getState();
-    if (selectedFormat) prefs.setLastOfflineFormatId(selectedFormat);
-    if (launch.playerDeck.source === "local" && launch.playerDeck.sourceId !== "current") {
-      prefs.setLastPlayedDeckId(launch.playerDeck.sourceId);
-    }
-    if (opponentDeck.source === "preset") {
-      prefs.setLastAiOpponent({ kind: "preset", id: opponentDeck.sourceId });
-    } else if (opponentDeck.source === "local" && opponentDeck.sourceId !== "current") {
-      prefs.setLastAiOpponent({ kind: "saved", id: opponentDeck.sourceId });
+  }
+  async function startSimulation() {
+    if (!launch || !isReady || starting || !spectator || !onSimulate) return;
+    setStarting(true);
+    try {
+      await onSimulate(
+        [launch.playerDeck.sourceDeck, ...launch.opponentDecks],
+        selectedFormat ?? launch.playerDeck.formatId ?? "standard",
+        simulationGames,
+      );
+      const formatId = selectedFormat ?? launch.playerDeck.formatId;
+      if (formatId) usePreferencesStore.getState().setLastOfflineFormatId(formatId);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not start simulation.");
+    } finally {
+      setStarting(false);
     }
   }
   const { errors: seatErrors, launch } = prepareOfflineGame(roster, deckFormat, cardPool);
@@ -486,24 +515,26 @@ export function DeckVsSelector({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-[max(0px,calc(100dvh-var(--visual-viewport-height)-var(--visual-viewport-top)))]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {shortTouch ? (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/5 px-4 py-1.5">
-          {leadingControl}
-          <AppSelect
-            aria-label="Filter decks by format"
-            value={selectedFormat ?? ""}
-            onValueChange={(value) => changeFormat(value || null)}
-            className="min-h-11 max-w-44 shrink-0 text-ui-label font-medium"
-          >
-            <AppSelectOption value="">All formats</AppSelectOption>
-            {GAME_FORMATS.map((format) => (
-              <AppSelectOption key={format.id} value={format.id}>
-                <FormatBadge formatId={format.id} />
-                <span className="truncate">{format.name}</span>
-              </AppSelectOption>
-            ))}
-          </AppSelect>
+        <div className="flex shrink-0 flex-col gap-2 border-b bg-muted/5 px-3 py-2 sm:flex-row sm:items-center sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            {leadingControl}
+            <AppSelect
+              aria-label="Filter decks by format"
+              value={selectedFormat ?? ""}
+              onValueChange={(value) => changeFormat(value || null)}
+              className="min-h-11 min-w-0 flex-1 text-ui-label font-medium"
+            >
+              <AppSelectOption value="">All formats</AppSelectOption>
+              {GAME_FORMATS.map((format) => (
+                <AppSelectOption key={format.id} value={format.id}>
+                  <FormatBadge formatId={format.id} />
+                  <span className="truncate">{format.name}</span>
+                </AppSelectOption>
+              ))}
+            </AppSelect>
+          </div>
           {searchControl}
         </div>
       ) : (
@@ -544,8 +575,8 @@ export function DeckVsSelector({
 
       <div
         className={cn(
-          "min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-4 sm:px-6 lg:px-8",
-          shortTouch && "space-y-3 pb-2",
+          "min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 lg:px-8",
+          shortTouch && "space-y-3 px-3 pb-3",
         )}
       >
         <div>
@@ -735,9 +766,11 @@ export function DeckVsSelector({
 
       <div
         className={cn(
-          "grid shrink-0 gap-2 border-t bg-muted/10 px-4 py-2 xl:flex xl:items-center xl:justify-between sm:gap-3 sm:px-6 sm:py-3 lg:px-8",
-          shortTouch && "sm:px-4 sm:py-1.5",
-          denseDecks && "flex items-center",
+          // Keep the action buttons on their own row: a wide AI roster must
+          // never squeeze or cover "Simulate" on desktop.
+          "flex shrink-0 flex-col gap-3 border-t bg-background/95 px-4 py-3 sm:px-6 lg:px-8",
+          shortTouch &&
+            "max-h-[min(53dvh,22rem)] overflow-y-auto overscroll-contain px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_22px_-14px_rgba(0,0,0,0.35)]",
         )}
       >
         <OfflineRoster
@@ -745,8 +778,9 @@ export function DeckVsSelector({
           assignments={assignments}
           errors={seatErrors}
           loadingSeatId={loadingSeatId}
-          multiplayer={isCommander}
-          compact={denseDecks}
+          multiplayer={isCommander || spectator}
+          spectator={spectator}
+          compact={denseDecks || phoneLayout}
           disabled={starting}
           randomAvailable={!!selectedFormat}
           onSelect={(seatId) => {
@@ -771,17 +805,54 @@ export function DeckVsSelector({
             dispatchRoster({ type: "add" });
           }}
         />
-        <Button
-          variant="primary"
-          size="lg"
-          onClick={handleFight}
-          disabled={!isReady || starting}
-          aria-busy={starting}
-          className="min-h-14 w-full shrink-0 gap-2 px-10 text-ui-body font-bold sm:w-auto sm:min-w-48 sm:justify-self-end"
-        >
-          {starting ? <Loader2 className="size-5 animate-spin" /> : <Swords className="size-5" />}
-          {starting ? `Starting\u2026` : `Fight!`}
-        </Button>
+        <div className="flex w-full min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          {spectator && onSimulate && (
+            <div className="grid w-full min-w-0 grid-cols-[auto_5.5rem_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto sm:flex-none">
+              <label htmlFor="ai-simulation-games" className="text-ui-meta text-muted-foreground">
+                Games
+              </label>
+              <select
+                id="ai-simulation-games"
+                aria-label="Number of simulation games"
+                value={simulationGames}
+                onChange={(event) => setSimulationGames(Number(event.target.value))}
+                disabled={starting}
+                className="min-h-11 rounded-md border bg-background px-2 text-ui-label"
+              >
+                {[1, 3, 5, 10, 25, 50, 100].map((count) => (
+                  <option key={count} value={count}>
+                    {count}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() => void startSimulation()}
+                disabled={!isReady || starting}
+                className="min-h-12 w-full min-w-0 gap-2 px-3 text-ui-body font-semibold sm:min-h-14 sm:w-auto sm:shrink-0 sm:px-4"
+              >
+                Simulate
+              </Button>
+            </div>
+          )}
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={handleFight}
+            disabled={!isReady || starting}
+            aria-busy={starting}
+            className="min-h-12 w-full gap-2 px-4 text-ui-body font-bold sm:min-h-14 sm:w-auto sm:min-w-48 sm:shrink-0 sm:px-10"
+          >
+            {starting ? <Loader2 className="size-5 animate-spin" /> : <Swords className="size-5" />}
+            {starting ? `Starting\u2026` : spectator ? `Watch AI game` : `Fight!`}
+          </Button>
+          {spectator && onSimulate && !isReady && (
+            <p className="text-ui-meta text-muted-foreground" role="status">
+              Select a valid deck for each AI player to enable simulation.
+            </p>
+          )}
+        </div>
       </div>
       <TablePickerDialog
         open={tableDialogOpen}
@@ -798,7 +869,7 @@ export function DeckVsSelector({
         maxPlayers={roster.seats.length}
         players={roster.seats.map((seat, index) => ({
           username: assignments[index].label,
-          is_bot: index > 0,
+          is_bot: spectator || index > 0,
           selected_deck_name: seat.deck?.name,
           ready: true,
           connected: true,

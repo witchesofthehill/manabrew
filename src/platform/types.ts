@@ -15,6 +15,8 @@ import type {
 import type { Deck } from "@/protocol/deck";
 import type { DirectiveInput, Prompt, PromptOutput, ResumeRoomRequest } from "@/protocol";
 
+export type AiLabPlaybackSpeed = 0.5 | 1 | 2;
+
 export interface StartGameParams {
   deck: Deck;
   startingLife: number;
@@ -22,6 +24,8 @@ export interface StartGameParams {
   opponentDecks: Deck[] | null;
   engine?: EngineKind;
   aiController?: AiController;
+  /** Run every seat as an AI while keeping the game board visible. */
+  watchOnly?: boolean;
 }
 
 export interface StartMultiplayerGameParams {
@@ -144,6 +148,12 @@ export interface IGameApi {
   sendHostDirective(directive: DirectiveInput): Promise<void>;
 
   endGame(): Promise<void>;
+
+  /** Pause or resume an AI Lab spectator game when the runtime supports it. */
+  setSpectatorPaused?(paused: boolean): Promise<void>;
+
+  /** Set the AI Lab decision playback speed. */
+  setSpectatorSpeed?(speed: AiLabPlaybackSpeed): Promise<void>;
 
   getPrompt(): Promise<Prompt | null>;
 }

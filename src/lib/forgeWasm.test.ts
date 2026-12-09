@@ -20,6 +20,7 @@ describe("forge wasm trial verdict", () => {
   beforeEach(() => {
     localStorage.clear();
     Object.defineProperty(window, "crossOriginIsolated", { value: true, configurable: true });
+    Object.assign(window, { __MANABREW_RUNTIME__: { featureFlags: { forgeWasm: true } } });
     (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer ??= ArrayBuffer;
   });
 
@@ -86,12 +87,81 @@ describe("forge wasm trial verdict", () => {
     expect(mod.forgeWasmNeedsValidation()).toBe(true);
   });
 
+  it("blocks local Forge startup on iOS and points to hosted play", async () => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)",
+      configurable: true,
+    });
+
+    const mod = await load();
+
+    expect(mod.forgeWasmGate()).toBe("ios");
+    expect(mod.forgeWasmStartError()).toMatch(/hosted Forge/i);
+    expect(mod.resolveWebForgeLaunchRoute(true)).toBe("hosted");
+    expect(mod.resolveWebForgeLaunchRoute(false)).toBe("unsupported");
+    expect(() => mod.assertForgeWasmCanStart("Forge")).toThrow(/hosted Forge/i);
+    expect(() => mod.assertForgeWasmCanStart("Ironsmith")).not.toThrow();
+    expect(() => mod.assertForgeWasmCanStart(undefined)).not.toThrow();
+  });
+
+  it("allows local Forge startup on a supported browser", async () => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36",
+      configurable: true,
+    });
+
+    const mod = await load();
+
+    expect(mod.forgeWasmGate()).toBe("in_browser");
+    expect(mod.forgeWasmStartError()).toBeNull();
+    expect(mod.resolveWebForgeLaunchRoute(true)).toBe("local");
+    expect(() => mod.assertForgeWasmCanStart("Forge")).not.toThrow();
+  });
+
   it("counts attempts across successive timeouts", async () => {
     const mod = await load();
     mod.recordForgeWasmVerdict(false, "timeout", "engine did not start in time");
     mod.recordForgeWasmVerdict(false, "timeout", "engine did not start in time");
     const raw = localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION) ?? "{}";
     expect(JSON.parse(raw).attempts).toBe(2);
+  });
+
+  it("retries a cached timeout for an explicit AI Lab launch", async () => {
+    const mod = await load();
+    mod.recordForgeWasmVerdict(false, "timeout", "first spectator state did not arrive");
+
+    expect(mod.retryTimedOutForgeWasmForSpectator()).toBe(true);
+    expect(mod.hasForgeWasmVerdict()).toBe(false);
+    expect(localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION)).toBeNull();
+  });
+
+  it("does not retry or clear a cached engine failure for AI Lab", async () => {
+    const mod = await load();
+    mod.recordForgeWasmVerdict(false, "engine", "WASM engine failed");
+    const raw = localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION);
+
+    expect(mod.retryTimedOutForgeWasmForSpectator()).toBe(false);
+    expect(mod.hasForgeWasmVerdict()).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION)).toBe(raw);
+  });
+
+  it("retries a cached timeout for an explicit AI Lab launch", async () => {
+    const mod = await load();
+    mod.recordForgeWasmVerdict(false, "timeout", "first spectator state did not arrive");
+
+    expect(mod.retryTimedOutForgeWasmForSpectator()).toBe(true);
+    expect(mod.hasForgeWasmVerdict()).toBe(false);
+    expect(localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION)).toBeNull();
+  });
+
+  it("does not clear a cached engine failure for AI Lab", async () => {
+    const mod = await load();
+    mod.recordForgeWasmVerdict(false, "engine", "WASM engine failed");
+    const raw = localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION);
+
+    expect(mod.retryTimedOutForgeWasmForSpectator()).toBe(false);
+    expect(mod.hasForgeWasmVerdict()).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEYS.FORGE_WASM_VALIDATION)).toBe(raw);
   });
 
   it("clears the failure once a trial succeeds", async () => {

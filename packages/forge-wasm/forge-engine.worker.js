@@ -286,10 +286,13 @@ async function startGame(requestId, args) {
   }
 
   const forgeAi = args && args.forgeAi === true;
-  const seatBuffers = (forgeAi ? [humanDeck] : [humanDeck, ...aiDecks]).map(
+  const watchOnly = args && args.watchOnly === true;
+  const seatBuffers = (forgeAi && !watchOnly ? [humanDeck] : [humanDeck, ...aiDecks]).map(
     () => new SharedArrayBuffer(SAB_SIZE),
   );
-  self.__forgeSeatSabs = forgeAi ? null : seatBuffers;
+  // AI Lab needs an observer state lane for every seat, including games that
+  // would otherwise use Forge's built-in AI controller.
+  self.__forgeSeatSabs = forgeAi && !watchOnly ? null : seatBuffers;
   self.__forgeSab = seatBuffers[0];
   gameRunning = true;
 
@@ -313,8 +316,9 @@ async function startGame(requestId, args) {
     forgeAiPolicy: args?.forgeAiPolicy,
     players: [
       {
-        name: "You",
+        name: watchOnly ? "Manabot 1" : "You",
         ai: false,
+        bot: watchOnly,
         deck: flatten(humanDeck),
         sideboard: identities(humanDeck.sideboard || []),
         attractions: identities(humanDeck.attractions || []),

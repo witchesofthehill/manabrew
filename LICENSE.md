@@ -1,6 +1,7 @@
 # License
 
-This project is licensed under **AGPL-3.0-or-later**. The full legal text is in
+This project is licensed under **AGPL-3.0-or-later**, except for the components
+listed below. The full legal text is in
 [`LICENSE-AGPL-3.0-or-later`](./LICENSE-AGPL-3.0-or-later).
 
 ## Engine and project — AGPL-3.0-or-later
@@ -49,10 +50,34 @@ parties may describe or implement against the same wire format without
 depending on this repository. The license is declared in the overview page's
 header.
 
+## Deck-code specification — CC-BY-4.0
+
+[`docs/DECK_PLAY_LINKS.md`](./docs/DECK_PLAY_LINKS.md), including its wire-format
+specification and examples, is licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+Attribution: Manabrew contributors.
+
+## Standalone deck codec, registry and vectors — MIT
+
+The following files are licensed under the [MIT License](./LICENSE-DECK-CODE-MIT):
+
+- `src/lib/deckCode.ts`
+- `src/lib/deckCodeBinary.ts`
+- `src/lib/deckCodeSetRegistry.ts`
+- `src/lib/deckCodeSets.json`
+- `docs/deck-code-vectors.json`
+
+Partners may copy, adapt and redistribute these files under MIT, including in
+applications with other licenses. Include the MIT copyright and permission notice.
+The codec has no imports from Manabrew's app or generated protocol types.
+The app adapter, UI, routing and gameplay integration retain the project's AGPL
+license. Combining the MIT codec into Manabrew does not remove its MIT grant.
+
 ## Contributing
 
 Contributors are asked to add a `Signed-off-by:` trailer to every commit (the
 [Developer Certificate of Origin](https://developercertificate.org/)
 convention). All contributions to this repository are offered under
-AGPL-3.0-or-later, except changes to the protocol specification under
-`website/src/content/docs/protocol/`, which are offered under CC-BY-4.0.
+AGPL-3.0-or-later, except changes to the protocol and deck-code specifications
+listed above, which are offered under CC-BY-4.0, and changes to the standalone
+deck-code files listed above, which are offered under MIT.

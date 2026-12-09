@@ -27,6 +27,7 @@ export const ANALYTICS_ACQUISITIONS = [
   "github",
   "moxfield",
   "archidekt",
+  "arcanemetrix",
   "edhrec",
   "mtggoldfish",
   "scryfall",
@@ -241,6 +242,7 @@ const UTM_ACQUISITIONS: Record<
   google: "search",
   moxfield: "moxfield",
   archidekt: "archidekt",
+  arcanemetrix: "arcanemetrix",
   edhrec: "edhrec",
   mtggoldfish: "mtggoldfish",
   scryfall: "scryfall",
@@ -263,6 +265,7 @@ const REFERRER_ACQUISITIONS: Array<
   ],
   [/(^|\.)moxfield\.com$/, "moxfield"],
   [/(^|\.)archidekt\.com$/, "archidekt"],
+  [/(^|\.)arcanemetrix\.com$/, "arcanemetrix"],
   [/(^|\.)edhrec\.com$/, "edhrec"],
   [/(^|\.)mtggoldfish\.com$/, "mtggoldfish"],
   [/(^|\.)scryfall\.com$/, "scryfall"],
@@ -288,6 +291,7 @@ export function analyticsAcquisition(
 }
 
 const STATIC_PATH_SEGMENTS = new Set([
+  "shared",
   "multiplayer",
   "top",
   "offline",

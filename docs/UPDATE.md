@@ -37,6 +37,8 @@ Put the exact linux/amd64 manifest digests in `deploy/compose.yml`. Record both 
 
 Use the toolchain required by the new checkout. Review `.nvmrc`, `rust-toolchain.toml`, `package.json`, and the README before installing or building anything.
 
+Before a Hub update, back up the `hub-data` volume, including `hub.db` and `jwt-ed25519.pkcs8`. Verify email sign-in, account-deck loading, and a second-device deck check. Do not run an older Hub image against a newer database until migration compatibility is confirmed.
+
 Run the relevant build and lint checks, then:
 
 ```bash

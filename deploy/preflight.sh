@@ -28,6 +28,12 @@ case "${PRIVATE_ACCESS_BCRYPT_HASH:-}" in
   '$2'*) ;;
   *) echo "preflight: bcrypt access hash is missing" >&2; exit 1 ;;
 esac
+[ "${#HUB_SECRET_KEY}" -ge 48 ] || { echo "preflight: Hub secret is missing or too short" >&2; exit 1; }
+[ "${#RESEND_API_KEY}" -ge 20 ] || { echo "preflight: Resend API key is missing or too short" >&2; exit 1; }
+case "${AUTH_EMAIL_FROM:-}" in
+  *"<"*"@"*">"*) ;;
+  *) echo "preflight: AUTH_EMAIL_FROM must be Name <address@domain>" >&2; exit 1 ;;
+esac
 
 docker compose --env-file .env -f compose.yml config --quiet
 printf '%s\n' "preflight: configuration valid; secrets not displayed"

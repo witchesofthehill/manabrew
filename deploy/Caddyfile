@@ -13,6 +13,15 @@
 		Cross-Origin-Resource-Policy "same-origin"
 	}
 
+	@hub path /api/*
+	handle @hub {
+		reverse_proxy hub:9500 {
+			health_uri /health
+			health_interval 15s
+			health_timeout 3s
+		}
+	}
+
 	@config path /config.js
 	handle @config {
 		header Cache-Control "no-store"

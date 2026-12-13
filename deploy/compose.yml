@@ -37,11 +37,12 @@ services:
       RELAY_HOST: "${RELAY_DOMAIN:?set RELAY_DOMAIN in deploy/.env}"
       RELAY_PORT: "443"
       RELAY_PASSWORD: "${MANABREW_SERVER_KEY:?set MANABREW_SERVER_KEY}"
+      HUB_API_URL: "https://${APP_DOMAIN}"
       HOSTED_AI_ENABLED: "true"
       FORGE_WASM: "1"
-      ACCOUNTS: "0"
+      ACCOUNTS: "1"
       DECK_HUB: "0"
-      EMAIL_SIGN_IN: "0"
+      EMAIL_SIGN_IN: "1"
       FARO_ENABLED: "false"
       DESIGN_SYSTEM: ""
     depends_on:
@@ -63,6 +64,10 @@ services:
       FORGE_HEALTH_PORT: "9444"
       FORGE_MAX_ROOMS: "1"
       MANABREW_SERVER_KEY: "${MANABREW_SERVER_KEY:?set MANABREW_SERVER_KEY}"
+      MANABREW_HUB_DECK_PLAYS_URL: "http://hub:9500"
+      MANABREW_HUB_JWKS_URL: "http://hub:9500/api/auth/jwks"
+      MANABREW_HUB_DECK_PLAYS_TOKEN: "${MANABREW_SERVER_KEY}"
+      SECRET_MANABREW_KEY: "${HUB_SECRET_KEY:?set HUB_SECRET_KEY}"
       DECK_HUB: "0"
       RUST_LOG: "manabrew_server=info"
     healthcheck:
@@ -73,6 +78,38 @@ services:
       start_period: 10s
     stop_grace_period: 30s
     mem_limit: 192m
+    cpus: 0.5
+
+  hub:
+    image: ghcr.io/witchesofthehill/manabrew-hub:3.102.1@sha256:6799e35cb3d732114246e934af7c87603db6c0de372ef2248f942ddd6626eb2c
+    platform: linux/amd64
+    restart: unless-stopped
+    expose:
+      - "9500"
+    environment:
+      HUB_HOST: "0.0.0.0"
+      HUB_PORT: "9500"
+      HUB_DB_PATH: "/var/manabrew/hub/hub.db"
+      HUB_PUBLIC_URL: "https://${APP_DOMAIN}"
+      WEB_APP_URL: "https://${APP_DOMAIN}"
+      HUB_RELAY_DECK_PLAYS_TOKEN: "${MANABREW_SERVER_KEY}"
+      SECRET_MANABREW_KEY: "${HUB_SECRET_KEY}"
+      DECK_HUB: "0"
+      RESEND_API_KEY: "${RESEND_API_KEY:?set RESEND_API_KEY}"
+      AUTH_EMAIL_FROM: "${AUTH_EMAIL_FROM:?set AUTH_EMAIL_FROM}"
+      HUB_AUTH_EMAILS_PER_HOUR: "10"
+      HUB_AUTH_ATTEMPTS_PER_HOUR: "30"
+      RUST_LOG: "manabrew_hub=info"
+    volumes:
+      - hub-data:/var/manabrew/hub
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9500/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 45s
+    stop_grace_period: 30s
+    mem_limit: 256m
     cpus: 0.5
 
   forge-node:
@@ -98,3 +135,4 @@ services:
 volumes:
   caddy-data:
   caddy-config:
+  hub-data:

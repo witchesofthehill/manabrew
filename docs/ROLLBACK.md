@@ -2,6 +2,8 @@
 
 A rollback restores a previously recorded Compose file, Caddyfile, version lock, protected `.env`, and their pinned image references. It does not delete volumes, images, repositories, or release records.
 
+The release rollback does not reverse Hub database migrations. Back up `hub-data` before upgrades, and do not start an older Hub image against a newer `hub.db` until compatibility is confirmed. Restore a matching database backup only through a separately verified recovery procedure.
+
 ## 1. Select a recorded release
 
 On the server:

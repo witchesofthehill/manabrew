@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.102.5](https://github.com/witchesofthehill/manabrew/compare/v3.102.4...v3.102.5) (2026-12-13)
+
+### Fixes
+
+* clara oswald ([#1334](https://github.com/witchesofthehill/manabrew/issues/1334)) ([9c96d49](https://github.com/witchesofthehill/manabrew/commit/9c96d49f4aa364ed1bf2902c003c3d0d4f195fc9))
+
 ## [3.102.4](https://github.com/witchesofthehill/manabrew/compare/v3.102.3...v3.102.4) (2026-12-13)
 
 ### Fixes

@@ -13,6 +13,7 @@ import com.google.gson.JsonParser;
 import forge.StaticData;
 import forge.card.CardDb;
 import forge.card.CardEdition;
+import forge.card.MagicColor;
 import forge.deck.CardPool;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
@@ -383,6 +384,37 @@ public final class ManaBrewEngineAdapter {
             }
         }
         return deck;
+    }
+
+    // The pre-game color of a commander like Clara Oswald is its color identity
+    // They are basically RuleBreakers so they do require their little edge case
+    static byte chosenCommanderColor(final Deck deck) {
+        int commanders = 0;
+        for (final Map.Entry<PaperCard, Integer> entry : deck.get(DeckSection.Commander)) {
+            commanders |= entry.getKey().getRules().getColorIdentity().getColor();
+        }
+        int extra = 0;
+        for (final Map.Entry<PaperCard, Integer> entry : deck.getMain()) {
+            extra |= entry.getKey().getRules().getColorIdentity().getColor() & ~commanders;
+        }
+        byte best = MagicColor.WHITE;
+        int bestCount = -1;
+        for (final byte color : MagicColor.WUBRG) {
+            if (extra != 0 && (extra & color) == 0) {
+                continue;
+            }
+            int count = 0;
+            for (final Map.Entry<PaperCard, Integer> entry : deck.getMain()) {
+                if ((entry.getKey().getRules().getColorIdentity().getColor() & color) != 0) {
+                    count += entry.getValue();
+                }
+            }
+            if (count > bestCount) {
+                best = color;
+                bestCount = count;
+            }
+        }
+        return best;
     }
 
     private static boolean matchesCardName(final String name, final String requestedName) {

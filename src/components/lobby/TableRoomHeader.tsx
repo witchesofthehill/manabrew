@@ -27,6 +27,7 @@ const HOST_SELECTABLE_FORMATS: GameFormat[] = [
   "Commander",
   "DuelCommander",
   "PauperCommander",
+  "Centurion",
   "Brawl",
   "Oathbreaker",
   "Draft",

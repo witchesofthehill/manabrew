@@ -65,6 +65,20 @@ docker stats --no-stream
 
 不要执行会打印完整环境的 `docker compose config`。不要查看或上传 `.env` 内容。
 
+## 首次迁移到 Git origin
+
+当前 `/opt/my_mtg/repo` 是没有 `.git` 的源代码归档，这是早期服务器克隆停滞时的临时方案。运行中的容器不依赖 Mac，但后续部署应改为个人 origin 的审核提交。
+
+迁移原则：
+
+1. 先提交、推送并合并部署配置和本文档。
+2. 记录合并后的 `origin/main` commit，部署时写死这个 commit，不追随浮动分支。
+3. 在服务器克隆到新目录，核对配置和私密 `.env` 后才切换。
+4. 旧归档完整保留在 `/opt/my_mtg/state/`，不删除。
+5. 仅重建一次 Caddy 以重新绑定配置文件；Web、Relay、Forge node 不重启。
+
+完整命令见文末“Git-backed 迁移附录”。迁移完成后，日常使用下面的标准更新和回滚流程。
+
 ## 更新流程
 
 1. 按 `docs/UPDATE.md` 从 upstream 创建更新分支，不直接升级生产 `main`。
@@ -74,7 +88,7 @@ docker stats --no-stream
 5. 由维护者提交、推送并打标签。不要推送 `v*` 标签，以免触发上游发布工作流。
 6. 先部署隔离测试环境，通过后再更新生产。
 
-对于正常的 Git-backed 服务器目录：
+Git-backed 服务器目录使用：
 
 ```bash
 cd /opt/my_mtg/repo/deploy
@@ -82,18 +96,16 @@ cd /opt/my_mtg/repo/deploy
 ./deploy.sh RELEASE_ID
 ```
 
-当前服务器目录来自固定提交的源代码归档，没有 `.git` 元数据，因此本次使用了下方归档兼容命令。后续更新应优先恢复 Git-backed 工作副本，不要直接覆盖现有目录。
+部署必须来自个人 origin 的审核 commit，不再从 Mac 上传源代码归档或配置副本。
 
 ## 回滚
-
-Git-backed 环境：
 
 ```bash
 cd /opt/my_mtg/repo/deploy
 ./rollback.sh RELEASE_ID
 ```
 
-当前归档环境的本次回滚命令见下方折叠附录。完整原则见 `docs/ROLLBACK.md`。回滚不得删除卷、镜像、发布记录或牌组数据。
+完整原则见 `docs/ROLLBACK.md`。回滚不得删除卷、镜像、发布记录或牌组数据。首次 Git 迁移本身的回滚见附录。
 
 ## 验收清单
 
@@ -117,68 +129,90 @@ cd /opt/my_mtg/repo/deploy
 - 保留 Manabrew AGPL、Forge GPL 和第三方许可；公开提供修改后的网络服务时保留对应源码获取方式。
 
 <details>
-<summary><strong>附录：本次私人 Web 更新的完整归档兼容命令（已执行，不要重复运行）</strong></summary>
+<summary><strong>Git-backed 迁移附录：从临时归档切换到个人 origin（待审核合并后执行）</strong></summary>
 
-本次只将 Web 更新为 `ghcr.io/xuchengvcc/manabrew-web@sha256:301e2c2e3a05f666c8b1ca163d1dac532e5068f5f5ff5d2efcda75ce3db7dea3`。Caddy、Relay 和 Forge node 不变。
+这些命令只用于首次迁移。执行前必须将 `REVIEWED_ORIGIN_COMMIT` 替换为合并后的个人 `origin/main` 的完整 40 位 commit，并核对它包含当前私人 Web digest 和本文档。
 
-### 1. 本地预检、拉取镜像并上传配置
+### 1. 固定审核提交并检查路径
 
 ```bash
-export LOCAL_REPO="$HOME/MTG_projects/MTG_Games/my_MTG"
+export REVIEWED_ORIGIN_COMMIT='替换为合并后的40位commit'
 ssh "${SSH_OPTS[@]}" "$SERVER" 'set -eu
-cd /opt/my_mtg/repo/deploy
-./preflight.sh
 for path in \
-  /opt/my_mtg/state/compose.v3.102.1-private.1.upload \
-  /opt/my_mtg/state/VERSIONS.v3.102.1-private.1.upload \
-  /opt/my_mtg/state/compose.before-v3.102.1-private.1.yml \
-  /opt/my_mtg/state/VERSIONS.before-v3.102.1-private.1.lock \
-  /opt/my_mtg/state/releases/v3.102.1-private.1
+  /opt/my_mtg/repo-origin \
+  /opt/my_mtg/repo-failed-git \
+  /opt/my_mtg/state/archive-pre-origin-v3.102.1-private.1
 do
   [ ! -e "$path" ] || { printf "refusing to overwrite %s\n" "$path" >&2; exit 1; }
 done
-image=ghcr.io/xuchengvcc/manabrew-web@sha256:301e2c2e3a05f666c8b1ca163d1dac532e5068f5f5ff5d2efcda75ce3db7dea3
-docker pull "$image"
-docker image inspect --format "{{.Id}} {{json .RepoDigests}}" "$image"'
-scp "${SSH_OPTS[@]}" "$LOCAL_REPO/deploy/compose.yml" \
-  "$SERVER:/opt/my_mtg/state/compose.v3.102.1-private.1.upload"
-scp "${SSH_OPTS[@]}" "$LOCAL_REPO/deploy/VERSIONS.lock" \
-  "$SERVER:/opt/my_mtg/state/VERSIONS.v3.102.1-private.1.upload"
+[ ! -d /opt/my_mtg/repo/.git ]
+df -h /'
 ```
 
-### 2. 备份、记录发布并仅重建 Web
+### 2. 从 origin 克隆到新目录
+
+低速度超时用于识别再次停滞的连接。失败时保留现有运行环境，不上传 Mac 归档。
 
 ```bash
 ssh "${SSH_OPTS[@]}" "$SERVER" 'set -eu
-cd /opt/my_mtg/repo/deploy
-cp compose.yml /opt/my_mtg/state/compose.before-v3.102.1-private.1.yml
-cp VERSIONS.lock /opt/my_mtg/state/VERSIONS.before-v3.102.1-private.1.lock
-cp /opt/my_mtg/state/compose.v3.102.1-private.1.upload compose.yml
-cp /opt/my_mtg/state/VERSIONS.v3.102.1-private.1.upload VERSIONS.lock
+GIT_TERMINAL_PROMPT=0 timeout 240 git \
+  -c http.lowSpeedLimit=1024 \
+  -c http.lowSpeedTime=60 \
+  clone --filter=blob:none --single-branch --branch main \
+  https://github.com/xuchengvcc/my_MTG.git \
+  /opt/my_mtg/repo-origin'
+```
+
+### 3. 核对提交、Forge、配置和私密环境
+
+```bash
+ssh "${SSH_OPTS[@]}" "$SERVER" "REVIEWED_COMMIT='$REVIEWED_ORIGIN_COMMIT' bash -s" <<'REMOTE'
+set -euo pipefail
+actual=$(git -C /opt/my_mtg/repo-origin rev-parse HEAD)
+[ "$actual" = "$REVIEWED_COMMIT" ]
+[ "$(git -C /opt/my_mtg/repo-origin remote get-url origin)" = "https://github.com/xuchengvcc/my_MTG.git" ]
+[ "$(git -C /opt/my_mtg/repo-origin ls-tree HEAD forge | awk '{print $3}')" = "9e2a4032f7bbdaf2d5fa50b4d323534d1da45bec" ]
+git -C /opt/my_mtg/repo-origin remote add upstream https://github.com/witchesofthehill/manabrew.git
+git -C /opt/my_mtg/repo-origin status --short
+[ ! -e /opt/my_mtg/repo-origin/deploy/.env ]
+install -m 600 /opt/my_mtg/repo/deploy/.env /opt/my_mtg/repo-origin/deploy/.env
+cmp -s /opt/my_mtg/repo/deploy/.env /opt/my_mtg/repo-origin/deploy/.env
+diff -u /opt/my_mtg/repo/deploy/compose.yml /opt/my_mtg/repo-origin/deploy/compose.yml
+diff -u /opt/my_mtg/repo/deploy/Caddyfile /opt/my_mtg/repo-origin/deploy/Caddyfile
+diff -u /opt/my_mtg/repo/deploy/VERSIONS.lock /opt/my_mtg/repo-origin/deploy/VERSIONS.lock
+active_web=$(docker inspect --format '{{.Config.Image}}' my-mtg-web-1)
+new_web=$(awk '/^  web:/{found=1;next} found && /image:/{print $2;exit}' /opt/my_mtg/repo-origin/deploy/compose.yml)
+[ "$active_web" = "$new_web" ]
+cd /opt/my_mtg/repo-origin/deploy
 ./preflight.sh
-umask 077
-record_dir=/opt/my_mtg/state/releases/v3.102.1-private.1
-mkdir "$record_dir"
-cp compose.yml Caddyfile VERSIONS.lock "$record_dir/"
-cp .env "$record_dir/env"
-printf "%s\n" d186dc2fc57711a5c4284abb7a52090801867d69 > "$record_dir/manabrew-commit"
-printf "%s\n" "9e2a4032f7bbdaf2d5fa50b4d323534d1da45bec forge" > "$record_dir/forge-submodule"
-date -u +%Y-%m-%dT%H:%M:%SZ > "$record_dir/recorded-at"
-: > "$record_dir/images"
-awk "/^[[:space:]]+image:/ {print \$2}" compose.yml | while IFS= read -r image; do
-  docker image inspect --format "{{json .RepoDigests}}" "$image" >> "$record_dir/images"
-done
-printf "%s\n" v3.102.1-private.1 > /opt/my_mtg/state/pending-release
-docker compose --env-file .env -f compose.yml up -d --no-deps web
+printf 'origin_commit=%s\nforge_submodule=verified\nenvironment=matched\nconfiguration=matched\n' "$actual"
+REMOTE
+```
+
+### 4. 切换目录并仅重建 Caddy
+
+此步骤有短暂 HTTPS 中断。Docker 命名卷不变，证书数据保留。
+
+```bash
+ssh "${SSH_OPTS[@]}" "$SERVER" 'set -eu
+mv /opt/my_mtg/repo /opt/my_mtg/state/archive-pre-origin-v3.102.1-private.1
+mv /opt/my_mtg/repo-origin /opt/my_mtg/repo
+cd /opt/my_mtg/repo/deploy
+./preflight.sh
+docker compose --env-file .env -f compose.yml up -d --force-recreate --no-deps caddy
 docker compose --env-file .env -f compose.yml ps'
 ```
 
-### 3. 验证后标记当前版本
+### 5. 验证迁移结果
 
 ```bash
-ssh "${SSH_OPTS[@]}" "$SERVER" 'set -eu
+ssh "${SSH_OPTS[@]}" "$SERVER" "REVIEWED_COMMIT='$REVIEWED_ORIGIN_COMMIT' bash -s" <<'REMOTE'
+set -euo pipefail
+[ "$(git -C /opt/my_mtg/repo rev-parse HEAD)" = "$REVIEWED_COMMIT" ]
+[ "$(tr -d '\n' < /opt/my_mtg/state/current-release)" = "v3.102.1-private.1" ]
 app=$(curl --silent --show-error --noproxy "*" --resolve play.mymtg.asia:443:127.0.0.1 \
-  --output /dev/null --write-out "%{http_code} %{ssl_verify_result}" https://play.mymtg.asia/)
+  --retry 3 --retry-delay 2 --retry-all-errors --max-time 20 --output /dev/null \
+  --write-out "%{http_code} %{ssl_verify_result}" https://play.mymtg.asia/)
 config=$(curl --silent --show-error --noproxy "*" --resolve play.mymtg.asia:443:127.0.0.1 \
   --output /dev/null --write-out "%{http_code} %{ssl_verify_result}" https://play.mymtg.asia/config.js)
 symbol=$(curl --silent --show-error --noproxy "*" --resolve play.mymtg.asia:443:127.0.0.1 \
@@ -190,27 +224,32 @@ printf "app=%s\nconfig=%s\nsymbol=%s\n" "$app" "$config" "$symbol"
 [ "$symbol" = "200 0 image/svg+xml" ]
 docker exec my-mtg-relay-1 curl -fsS http://localhost:9444/health
 printf "\n"
-docker exec my-mtg-web-1 sh -c "ls /srv/manabrew/assets/forgeharness*.wasm >/dev/null"
-printf "%s\n" v3.102.1-private.1 > /opt/my_mtg/state/current-release'
+printf "%s\n" "$REVIEWED_COMMIT" > /opt/my_mtg/state/git-origin-commit
+date -u +%Y-%m-%dT%H:%M:%SZ > /opt/my_mtg/state/git-migrated-at
+git -C /opt/my_mtg/repo status --short
+printf '%s\n' 'git_backed_migration=complete'
+REMOTE
 ```
 
-登录检查使用交互式密码提示，不把密码写进命令：
+最后在浏览器重新检查登录、隔离、五色图标、牌组和实际对局。基础命令通过不等于浏览器验收通过。
 
-```bash
-curl --user owner -I "https://play.mymtg.asia/"
-```
+### 6. 迁移失败时恢复旧归档
 
-### 4. 本次归档兼容回滚
+克隆或预检失败且尚未切换目录时，不需要回滚。只有新目录已经切换且必须撤回时才执行：
 
 ```bash
 ssh "${SSH_OPTS[@]}" "$SERVER" 'set -eu
+[ -d /opt/my_mtg/state/archive-pre-origin-v3.102.1-private.1 ]
+[ -d /opt/my_mtg/repo/.git ]
+[ ! -e /opt/my_mtg/repo-failed-git ]
+mv /opt/my_mtg/repo /opt/my_mtg/repo-failed-git
+mv /opt/my_mtg/state/archive-pre-origin-v3.102.1-private.1 /opt/my_mtg/repo
 cd /opt/my_mtg/repo/deploy
-cp /opt/my_mtg/state/compose.before-v3.102.1-private.1.yml compose.yml
-cp /opt/my_mtg/state/VERSIONS.before-v3.102.1-private.1.lock VERSIONS.lock
 ./preflight.sh
-docker compose --env-file .env -f compose.yml up -d --no-deps web
-printf "%s\n" v3.102.1-public-symbols > /opt/my_mtg/state/current-release
+docker compose --env-file .env -f compose.yml up -d --force-recreate --no-deps caddy
 docker compose --env-file .env -f compose.yml ps'
 ```
+
+失败的新 Git 目录也会保留，不删除。恢复后重新验证 HTTPS、Basic Auth、五色符号和 Relay。
 
 </details>

@@ -536,6 +536,8 @@ export function BoardOverlayCanvasSurface({
               onToggleCollapsed: () => cbRef.current.onToggleStack?.(),
               onRenderRequested: () => scheduler?.request(),
               onLongPressCard: showLongPressCard,
+              isCardOnBattlefield: (cardId) =>
+                sceneRef.current?.hasBattlefieldCard(cardId) ?? false,
             },
             compactStack,
           );

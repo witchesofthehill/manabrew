@@ -4,6 +4,7 @@ import type { HandActionOption } from "@/stores/useGameUIStore";
 import type { PreviewPointerInput } from "@/lib/cardPreview";
 import type { HandCardControlsSpec } from "../HandCardControls";
 import { CardSprite, isRealisticOnlyCard } from "../CardSprite";
+import { animationsEnabled } from "../effects/enabled";
 import { getTheme } from "@/hooks/useTheme";
 import type { HandState, ScreenBounds, ScreenPos } from "../types";
 import { hexToNum } from "../colorUtils";
@@ -35,16 +36,51 @@ import {
   Z_HAND_HOVERED,
 } from "../constants";
 import { lerp, safeDestroy } from "./pixiHelpers";
-import type { BlockingRect, HandHitZone, HandHost, HandTarget } from "./types";
+import type { BlockingRect, HandHitZone, HandHost, HandTarget, LibraryOrigin } from "./types";
 
 const HAND_SELECTION_DROP_PX = 30;
 const HAND_IGNORED_DROP_PX = 24;
+const SINGLE_DRAW_RISE_MS = 320;
+const SINGLE_DRAW_HOLD_MS = 280;
+const SINGLE_DRAW_TUCK_MS = 320;
+const MULTI_DRAW_DURATION_MS = 440;
+const MULTI_DRAW_MAX_STAGGER_MS = 90;
+const MULTI_DRAW_MAX_BATCH_STAGGER_MS = 360;
+
+type DrawFlight =
+  | {
+      kind: "showcase";
+      startX: number;
+      startY: number;
+      startScale: number;
+      startRot: number;
+      midX: number;
+      midY: number;
+      midScale: number;
+      riseArcLift: number;
+      waitMs: number;
+      elapsedMs: number;
+    }
+  | {
+      kind: "sweep";
+      startX: number;
+      startY: number;
+      startScale: number;
+      startRot: number;
+      arcLift: number;
+      delayMs: number;
+      waitMs: number;
+      elapsedMs: number;
+      durationMs: number;
+    };
 
 export class HandController {
   private host: HandHost;
   readonly container: Container;
   private sprites = new Map<string, CardSprite>();
   private targets = new Map<string, HandTarget>();
+  private drawFlights = new Map<string, DrawFlight>();
+  private seeded = false;
   private hitZones: HandHitZone[] = [];
   private hoveredIndex: number | null = null;
   private hoveredCardId: string | null = null;
@@ -204,6 +240,17 @@ export class HandController {
     const bottomY = this.getBottomY();
     const hitZones: HandHitZone[] = [];
     let reorderIndicatorShown = false;
+    let newCardCount = 0;
+    for (let i = 0; i < cards.length; i++) {
+      if (!this.sprites.has(cards[i]!.id)) newCardCount++;
+    }
+    const animateDraws = this.seeded && animationsEnabled();
+    const drawStaggerMs =
+      newCardCount > 1
+        ? Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / newCardCount)
+        : 0;
+    const libraryOrigin = animateDraws && newCardCount > 0 ? this.host.getLibraryOrigin() : null;
+    let newCardIndex = 0;
 
     for (let i = 0; i < cards.length; i++) {
       const card = cards[i]!;
@@ -222,9 +269,36 @@ export class HandController {
       let sprite = this.sprites.get(card.id);
       if (!sprite) {
         sprite = this.createSprite(card);
-        sprite.x = centerX + l.x;
-        sprite.y = bottomY + l.y - l.scaleH / 2;
-        sprite.scale.set(l.scaleW / CARD_W, l.scaleH / CARD_H);
+        const destX = centerX + l.x;
+        const destY = bottomY + l.y - l.scaleH / 2 + drop;
+        const targetScaleX = l.scaleW / CARD_W;
+        const targetScaleY = l.scaleH / CARD_H;
+        if (libraryOrigin) {
+          if (newCardCount === 1) {
+            this.startShowcaseDraw(
+              card.id,
+              sprite,
+              destY,
+              targetScaleX,
+              targetScaleY,
+              libraryOrigin,
+            );
+          } else {
+            this.startSweepDraw(
+              card.id,
+              sprite,
+              destX,
+              destY,
+              libraryOrigin,
+              newCardIndex * drawStaggerMs,
+            );
+          }
+        } else {
+          sprite.x = destX;
+          sprite.y = destY;
+          sprite.scale.set(targetScaleX, targetScaleY);
+        }
+        newCardIndex++;
       } else {
         sprite.updateCardContent(card);
       }
@@ -237,7 +311,11 @@ export class HandController {
 
       const isHidden =
         !selectionMode && (card.id === state.castingCardId || isCastingSpell || isReordering);
-      sprite.alpha = isHidden ? 0 : 1;
+      if (!this.drawFlights.has(card.id)) {
+        sprite.alpha = isHidden ? 0 : 1;
+      } else if (isHidden) {
+        sprite.alpha = 0;
+      }
       sprite.cursor = selectionMode ? "pointer" : "grab";
 
       const verticalInHand = sprite.horizontalFrame && !isHovered;
@@ -289,15 +367,100 @@ export class HandController {
       this.applyHighlight(sprite, card, selectionMode, isSelected);
     }
     if (!reorderIndicatorShown) this.reorderIndicator.hide();
+    if (cards.length > 0) this.seeded = true;
     this.hitZones = hitZones;
     this.drawHoverDebug();
   }
 
-  animate(): void {
+  animate(deltaMs = 16.67): void {
     const positionLerp = this.reorderIndex === null ? HAND_LERP : HAND_REORDER_LERP;
+    const motion = animationsEnabled();
     for (const [id, target] of this.targets) {
       const sprite = this.sprites.get(id);
       if (!sprite) continue;
+      const flight = this.drawFlights.get(id);
+      if (flight) {
+        if (
+          !motion ||
+          id === this.hoveredCardId ||
+          this.lastState?.draggingCardId === id ||
+          this.lastState?.castingCardId === id
+        ) {
+          this.finishDrawFlight(id, sprite, target);
+        } else {
+          if (!sprite.renderable && flight.waitMs < 350) {
+            flight.waitMs += deltaMs;
+            continue;
+          }
+          flight.elapsedMs += deltaMs;
+          if (flight.kind === "showcase") {
+            const riseEnd = SINGLE_DRAW_RISE_MS;
+            const holdEnd = riseEnd + SINGLE_DRAW_HOLD_MS;
+            const totalMs = holdEnd + SINGLE_DRAW_TUCK_MS;
+            sprite.visible = true;
+            if (flight.elapsedMs < riseEnd) {
+              const t = flight.elapsedMs / SINGLE_DRAW_RISE_MS;
+              const e = 1 - Math.pow(1 - t, 3);
+              const arc = 4 * e * (1 - e) * flight.riseArcLift;
+              const s = flight.startScale + (flight.midScale - flight.startScale) * e;
+              sprite.alpha = Math.min(1, t / 0.18);
+              sprite.position.set(
+                flight.startX + (flight.midX - flight.startX) * e,
+                flight.startY + (flight.midY - flight.startY) * e - arc,
+              );
+              sprite.rotation = flight.startRot * (1 - e);
+              sprite.scale.set(s, s);
+              sprite.setChromeScale(1 / Math.max(0.01, s));
+              sprite.zIndex = Z_HAND_HOVERED + 5;
+            } else if (flight.elapsedMs < holdEnd) {
+              const t = (flight.elapsedMs - riseEnd) / SINGLE_DRAW_HOLD_MS;
+              const driftY = -Math.sin(t * Math.PI) * 4;
+              sprite.alpha = 1;
+              sprite.position.set(flight.midX, flight.midY + driftY);
+              sprite.rotation = 0;
+              sprite.scale.set(flight.midScale, flight.midScale);
+              sprite.setChromeScale(1 / Math.max(0.01, flight.midScale));
+              sprite.zIndex = Z_HAND_HOVERED + 5;
+            } else {
+              const t = Math.min(1, (flight.elapsedMs - holdEnd) / SINGLE_DRAW_TUCK_MS);
+              const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+              const sx = flight.midScale + (target.scaleX - flight.midScale) * e;
+              const sy = flight.midScale + (target.scaleY - flight.midScale) * e;
+              sprite.alpha = 1;
+              sprite.position.set(
+                flight.midX + (target.x - flight.midX) * e,
+                flight.midY + (target.y - flight.midY) * e,
+              );
+              sprite.rotation = target.rot * e;
+              sprite.scale.set(sx, sy);
+              sprite.setChromeScale(1 / Math.max(0.01, sx, sy));
+              sprite.zIndex = t < 0.85 ? Z_HAND_HOVERED + 5 : target.zIndex;
+            }
+            if (flight.elapsedMs >= totalMs) this.finishDrawFlight(id, sprite, target);
+            continue;
+          }
+          if (flight.elapsedMs < flight.delayMs) {
+            sprite.visible = false;
+            continue;
+          }
+          const u = Math.min(1, (flight.elapsedMs - flight.delayMs) / flight.durationMs);
+          const e = 1 - Math.pow(1 - u, 3);
+          const arc = 4 * e * (1 - e) * flight.arcLift;
+          const x = flight.startX + (target.x - flight.startX) * e;
+          const y = flight.startY + (target.y - flight.startY) * e - arc;
+          const sx = flight.startScale + (target.scaleX - flight.startScale) * e;
+          const sy = flight.startScale + (target.scaleY - flight.startScale) * e;
+          sprite.visible = true;
+          sprite.alpha = Math.min(1, u / 0.16);
+          sprite.position.set(x, y);
+          sprite.rotation = flight.startRot + (target.rot - flight.startRot) * e;
+          sprite.scale.set(sx, sy);
+          sprite.setChromeScale(1 / Math.max(0.01, sx, sy));
+          sprite.zIndex = target.zIndex;
+          if (u >= 1) this.finishDrawFlight(id, sprite, target);
+          continue;
+        }
+      }
       sprite.x = lerp(sprite.x, target.x, positionLerp, SNAP_PX);
       sprite.y = lerp(sprite.y, target.y, positionLerp, SNAP_PX);
       sprite.rotation = lerp(sprite.rotation, target.rot, positionLerp, SNAP_ROT);
@@ -310,6 +473,105 @@ export class HandController {
       sprite.zIndex = target.zIndex;
     }
     this.reorderIndicator.animate();
+  }
+
+  private startShowcaseDraw(
+    cardId: string,
+    sprite: CardSprite,
+    destY: number,
+    targetScaleX: number,
+    targetScaleY: number,
+    origin: LibraryOrigin,
+  ): void {
+    const zone = this.host.getPlayZone();
+    const midX = zone.x + zone.width * 0.5;
+    const midScale = Math.max(targetScaleX * 1.25, Math.min(2.05, (zone.height * 0.34) / CARD_H));
+    const minY = zone.y + (CARD_H * midScale) / 2 + 12;
+    const midY = Math.max(minY, destY - CARD_H * Math.max(targetScaleY, midScale) * 0.95);
+    const dist = Math.hypot(midX - origin.x, midY - origin.y);
+    const dir = midX >= origin.x ? 1 : -1;
+    const startRot = -dir * 0.12;
+    sprite.x = origin.x;
+    sprite.y = origin.y;
+    sprite.rotation = startRot;
+    sprite.scale.set(origin.scale, origin.scale);
+    sprite.alpha = 0;
+    sprite.visible = true;
+    this.drawFlights.set(cardId, {
+      kind: "showcase",
+      startX: origin.x,
+      startY: origin.y,
+      startScale: origin.scale,
+      startRot,
+      midX,
+      midY,
+      midScale,
+      riseArcLift: Math.max(14, Math.min(34, dist * 0.08)),
+      waitMs: 0,
+      elapsedMs: 0,
+    });
+  }
+
+  private startSweepDraw(
+    cardId: string,
+    sprite: CardSprite,
+    destX: number,
+    destY: number,
+    origin: LibraryOrigin,
+    delayMs: number,
+  ): void {
+    const dist = Math.hypot(destX - origin.x, destY - origin.y);
+    const dir = destX >= origin.x ? 1 : -1;
+    const startRot = -dir * 0.14;
+    sprite.x = origin.x;
+    sprite.y = origin.y;
+    sprite.rotation = startRot;
+    sprite.scale.set(origin.scale, origin.scale);
+    sprite.alpha = 0;
+    sprite.visible = delayMs <= 0;
+    this.drawFlights.set(cardId, {
+      kind: "sweep",
+      startX: origin.x,
+      startY: origin.y,
+      startScale: origin.scale,
+      startRot,
+      arcLift: Math.max(18, Math.min(42, dist * 0.1)),
+      delayMs,
+      waitMs: 0,
+      elapsedMs: 0,
+      durationMs: MULTI_DRAW_DURATION_MS,
+    });
+  }
+
+  replayDraw(origin: LibraryOrigin, count = 1): void {
+    const cards = this.lastState?.cards;
+    if (!cards || cards.length === 0) return;
+    const slice = cards.slice(-Math.max(1, count));
+    const staggerMs =
+      slice.length > 1
+        ? Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / slice.length)
+        : 0;
+    for (let i = 0; i < slice.length; i++) {
+      const card = slice[i]!;
+      const sprite = this.sprites.get(card.id);
+      const target = this.targets.get(card.id);
+      if (!sprite || !target) continue;
+      if (card.id === this.hoveredCardId) this.clearHover();
+      if (slice.length === 1) {
+        this.startShowcaseDraw(card.id, sprite, target.y, target.scaleX, target.scaleY, origin);
+      } else {
+        this.startSweepDraw(card.id, sprite, target.x, target.y, origin, i * staggerMs);
+      }
+    }
+  }
+
+  private finishDrawFlight(id: string, sprite: CardSprite, target?: HandTarget): void {
+    if (!this.drawFlights.delete(id)) return;
+    sprite.visible = true;
+    sprite.alpha = 1;
+    if (target) {
+      sprite.zIndex = target.zIndex;
+    }
   }
 
   getCardPosition(cardId: string): ScreenPos | null {
@@ -595,6 +857,7 @@ export class HandController {
 
   destroy(): void {
     this.cancelHoverHoldTimer();
+    this.drawFlights.clear();
     for (const sprite of this.sprites.values()) safeDestroy(sprite);
     this.sprites.clear();
     this.targets.clear();
@@ -621,6 +884,7 @@ export class HandController {
   private pruneRemovedSprites(currentIds: Set<string>): void {
     for (const [id, sprite] of this.sprites) {
       if (currentIds.has(id)) continue;
+      this.finishDrawFlight(id, sprite);
       this.container.removeChild(sprite);
       safeDestroy(sprite);
       this.sprites.delete(id);

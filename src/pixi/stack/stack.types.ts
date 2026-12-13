@@ -32,11 +32,13 @@ export interface StackCallbacks {
   onToggleCollapsed: () => void;
   onRenderRequested?: () => void;
   onLongPressCard?: (card: CardDto, bounds: ScreenBounds) => void;
+  isCardOnBattlefield?: (cardId: string) => boolean;
 }
 
 export interface StackAnchorProvider {
   getAnchor(stackObjectId: string, toward?: ScreenPos): ScreenPos | null;
   getCastingAnchor(sourceCardId: string, toward?: ScreenPos): ScreenPos | null;
   getSeeds(): Array<{ cardId: string; x: number; y: number; scale: number }>;
+  getDefaultSeed(): { x: number; y: number; scale: number } | null;
   hitTest(x: number, y: number): boolean;
 }

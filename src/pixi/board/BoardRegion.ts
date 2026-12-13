@@ -633,6 +633,12 @@ export class BoardRegion {
     return center ? this.localToCanvas(center.x, center.y) : null;
   }
 
+  getZoneTileRootTransform(key: string): { x: number; y: number; scale: number } | null {
+    const center = this.zoneTiles.getTileCenter(key);
+    if (!center) return null;
+    return { x: center.x, y: center.y, scale: this.zoneTiles.getTileScale() };
+  }
+
   isCollapsed(): boolean {
     return this.clipWidth !== null && this.clipWidth <= COLLAPSED_OPPONENT_WIDTH_PX + 4;
   }
@@ -647,6 +653,11 @@ export class BoardRegion {
 
   getLastState(): BattlefieldState | null {
     return this.lastState;
+  }
+
+  hasCard(cardId: string): boolean {
+    const entry = this.entries.get(cardId);
+    return !!entry && !entry.exiting;
   }
 
   hasLastState(): boolean {
@@ -697,6 +708,56 @@ export class BoardRegion {
       s.tickEffects(now);
       const dragTilt = this.host.getDragTilt(id);
       const dragging = dragTilt !== null;
+      const stackFlight = entry.stackFlight;
+      if (stackFlight) {
+        if (!motionEnabled || dragging) {
+          entry.stackFlight = undefined;
+          entry.gliding = false;
+          s.setElevation(0);
+        } else {
+          const gl = this.host.getCombatGuestLayer();
+          if (s.parent !== gl) gl.addChild(s);
+          if (stackFlight.elapsedMs === 0) {
+            const dist = Math.hypot(
+              entry.targetX - stackFlight.startX,
+              entry.targetY - stackFlight.startY,
+            );
+            stackFlight.arcLift = Math.max(24, Math.min(54, dist * 0.14));
+            stackFlight.bankDir = entry.targetX >= stackFlight.startX ? 1 : -1;
+          }
+          stackFlight.elapsedMs += deltaMs;
+          const u = Math.min(1, stackFlight.elapsedMs / stackFlight.durationMs);
+          const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const hump = 4 * e * (1 - e);
+          const arc = hump * stackFlight.arcLift;
+          const baseScale = stackFlight.startScale + (this.cardScale - stackFlight.startScale) * e;
+          const curScale = baseScale * (1 + hump * 0.08);
+          s.position.set(
+            stackFlight.startX + (entry.targetX - stackFlight.startX) * e,
+            stackFlight.startY + (entry.targetY - stackFlight.startY) * e - arc,
+          );
+          s.rotation = entry.targetRotation * e + stackFlight.bankDir * hump * 0.075;
+          entry.scaleBase = curScale;
+          s.scale.set(curScale, curScale);
+          s.setElevation(Math.min(1, (1 - u) * 0.35 + hump * 0.65));
+          s.alpha = 1;
+          s.tint = (255 << 16) | (255 << 8) | 255;
+          s.zIndex = 1200;
+          if (u >= 1) {
+            entry.stackFlight = undefined;
+            entry.gliding = false;
+            s.position.set(entry.targetX, entry.targetY);
+            s.rotation = entry.targetRotation;
+            entry.scaleBase = this.cardScale;
+            s.scale.set(this.cardScale, this.cardScale);
+            s.setElevation(0);
+            entry.etbGlowAlpha = 1;
+            this.playEntranceFx(entry, s.card);
+            entered = true;
+          }
+          continue;
+        }
+      }
       const poseY = dragging ? 0 : entry.pose.y;
       const targetY = entry.targetY + poseY;
       const prevX = s.x;
@@ -1004,7 +1065,7 @@ export class BoardRegion {
           const guest =
             this.combatRowAttackerIds.has(card.id) ||
             this.combatRowAttackerIds.has(effectiveParent.get(card.id) ?? "");
-          if (!guest && !entry.gliding) {
+          if (!guest && !entry.gliding && !entry.stackFlight) {
             entry.etbGlowAlpha = 1;
             entry.pendingEntrance = true;
           }
@@ -1565,6 +1626,7 @@ export class BoardRegion {
     for (const [id, entry] of this.entries) {
       if (currentIds.has(id) || entry.exiting) continue;
       entry.exiting = true;
+      entry.stackFlight = undefined;
       gsap.killTweensOf(entry.pose);
       entry.exitDirection = id.charCodeAt(id.length - 1) % 2 === 0 ? 1 : -1;
       const c = this.localToCanvas(entry.sprite.x, entry.sprite.y);
@@ -1677,6 +1739,8 @@ export class BoardRegion {
       scaleY: sprite.scale.y * this.container.worldTransform.d,
     });
 
+    const isCreature = card.types?.some((t) => t.toLowerCase() === "creature") ?? false;
+    const useStackFlight = !!seed.fromStack && this.lastState !== null && animationsEnabled();
     this.entries.set(card.id, {
       sprite,
       targetX: sprite.x,
@@ -1689,7 +1753,18 @@ export class BoardRegion {
       pose: { y: 0, rotation: 0, scale: 1 },
       exitDirection: 1,
       pendingEntrance: false,
-      gliding: seed.glide ?? false,
+      gliding: useStackFlight || (seed.glide ?? false),
+      stackFlight: useStackFlight
+        ? {
+            startX: sprite.x,
+            startY: sprite.y,
+            startScale: sprite.scale.x,
+            arcLift: 0,
+            bankDir: 1,
+            elapsedMs: 0,
+            durationMs: isCreature ? 480 : 420,
+          }
+        : undefined,
       overlay: null,
     });
   }
@@ -1845,6 +1920,37 @@ export class BoardRegion {
       entry.etbGlowAlpha = 1;
       this.playEntranceFx(entry, entry.sprite.card);
     }
+  }
+
+  replayLastCardStackEntry(seed: { x: number; y: number; scale: number }): boolean {
+    let last: SpriteEntry | null = null;
+    for (const entry of this.entries.values()) {
+      if (!entry.exiting) last = entry;
+    }
+    if (!last) return false;
+    const local = this.canvasToLocal(seed.x, seed.y);
+    const startScale = seed.scale / Math.max(0.01, this.container.worldTransform.a);
+    const isCreature = last.sprite.card.types?.some((t) => t.toLowerCase() === "creature") ?? false;
+    gsap.killTweensOf(last.pose);
+    last.pose.y = 0;
+    last.pose.rotation = 0;
+    last.pose.scale = 1;
+    last.pendingEntrance = false;
+    last.etbGlowAlpha = 0;
+    last.gliding = true;
+    last.sprite.position.set(local.x, local.y);
+    last.sprite.scale.set(startScale, startScale);
+    last.scaleBase = startScale;
+    last.stackFlight = {
+      startX: local.x,
+      startY: local.y,
+      startScale,
+      arcLift: 0,
+      bankDir: 1,
+      elapsedMs: 0,
+      durationMs: isCreature ? 480 : 420,
+    };
+    return true;
   }
 
   private playEntranceFx(entry: SpriteEntry, card: CardDto): void {

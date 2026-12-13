@@ -247,7 +247,7 @@ export class StackLayer implements StackAnchorProvider {
       this.sprites.delete(id);
       this.faceOverrides.delete(id);
       this.rulesViewOverrides.delete(id);
-      if (!animationsEnabled()) {
+      if (!animationsEnabled() || this.callbacks.isCardOnBattlefield?.(sprite.sourceId)) {
         sprite.destroy();
         continue;
       }
@@ -324,11 +324,52 @@ export class StackLayer implements StackAnchorProvider {
 
   getSeeds(): Array<{ cardId: string; x: number; y: number; scale: number }> {
     const seeds: Array<{ cardId: string; x: number; y: number; scale: number }> = [];
+    const collapsed = this.effectiveCollapsed();
+    const anchor = collapsed ? this.buttonAnchor() : null;
+    const scale = collapsed ? this.faceScale() * 0.45 : this.faceScale();
     for (const sprite of this.sprites.values()) {
-      const c = sprite.getCenter();
-      seeds.push({ cardId: sprite.sourceId, x: c.x, y: c.y, scale: this.faceScale() });
+      const c = anchor ?? sprite.getCenter();
+      seeds.push({ cardId: sprite.sourceId, x: c.x, y: c.y, scale });
+    }
+    if (
+      this.flashSprite &&
+      !this.flashSprite.destroyed &&
+      (this.flashSprite.x !== 0 || this.flashSprite.y !== 0)
+    ) {
+      seeds.push({
+        cardId: this.flashSprite.card.id,
+        x: this.flashSprite.x,
+        y: this.flashSprite.y,
+        scale: this.faceScale(),
+      });
     }
     return seeds;
+  }
+
+  getDefaultSeed(): { x: number; y: number; scale: number } | null {
+    if (this.viewW === 0 || this.viewH === 0) return null;
+    const first = this.sprites.values().next().value;
+    if (first && !this.effectiveCollapsed()) {
+      const c = first.getCenter();
+      return { x: c.x, y: c.y, scale: this.faceScale() };
+    }
+    const layout = computeStackLayout({
+      viewWidth: this.viewW,
+      viewHeight: this.viewH,
+      cards: [{ width: this.cardWidth(), height: this.cardHeight() }],
+      fallbackWidth: this.cardWidth(),
+      fallbackHeight: this.cardHeight(),
+      flash: null,
+      fanOut: true,
+      hoveredIndex: -1,
+      hoverScale: HOVER_SCALE,
+      buttonWidth: this.buttonHitWidth(),
+      buttonGap: BTN_GAP,
+      compact: this.compact,
+    });
+    const pos = layout.cards[0];
+    if (!pos) return null;
+    return { x: pos.x, y: pos.y, scale: this.faceScale() };
   }
 
   hitTest(x: number, y: number): boolean {

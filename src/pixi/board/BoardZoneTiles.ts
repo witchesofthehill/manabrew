@@ -199,10 +199,7 @@ export class BoardZoneTiles {
     const seen = new Set(specs.map((s) => s.key));
     for (const [key, tile] of [...this.tiles]) {
       if (seen.has(key)) continue;
-      gsap.killTweensOf(tile.hoverGlow);
-      gsap.killTweensOf(tile.ambient);
-      gsap.killTweensOf(tile.countText.scale);
-      gsap.killTweensOf(tile.outline);
+      this.killTileTweens(tile);
       if (tile.spec.previewCards?.length) this.host.onPreviewCards(null);
       this.container.removeChild(tile.container);
       tile.container.destroy({ children: true });
@@ -222,6 +219,16 @@ export class BoardZoneTiles {
     for (const tile of changed) this.animateCountChange(tile);
   }
 
+  private killTileTweens(tile: Tile): void {
+    gsap.killTweensOf(tile.hoverGlow);
+    gsap.killTweensOf(tile.ambient);
+    gsap.killTweensOf(tile.countText.scale);
+    gsap.killTweensOf(tile.outline);
+    gsap.killTweensOf(tile.stack);
+    if (tile.back) gsap.killTweensOf(tile.back);
+    if (tile.face) gsap.killTweensOf(tile.face);
+  }
+
   private animateCountChange(tile: Tile): void {
     if (!animationsEnabled()) return;
     gsap.killTweensOf(tile.countText.scale);
@@ -237,6 +244,10 @@ export class BoardZoneTiles {
     const p = this.placements.get(key);
     if (!p) return null;
     return { x: p.x + this.cardW / 2, y: p.y + this.cardH / 2 };
+  }
+
+  getTileScale(): number {
+    return this.cardW > 0 ? this.cardW / CARD_W : 1;
   }
 
   setGeometry(
@@ -633,6 +644,7 @@ export class BoardZoneTiles {
     const { spec } = tile;
     if (spec.back) {
       if (tile.face) {
+        gsap.killTweensOf(tile.face);
         tile.container.removeChild(tile.face);
         tile.face.destroy();
         tile.renderedTopCard = null;
@@ -646,12 +658,14 @@ export class BoardZoneTiles {
       return;
     }
     if (tile.back) {
+      gsap.killTweensOf(tile.back);
       tile.container.removeChild(tile.back);
       tile.back.destroy();
       tile.back = null;
     }
     if (!spec.topCard) {
       if (tile.face) {
+        gsap.killTweensOf(tile.face);
         tile.container.removeChild(tile.face);
         tile.face.destroy();
         tile.face = null;
@@ -839,10 +853,7 @@ export class BoardZoneTiles {
     this.longPress.cancel();
     this.host.onPreviewCards(null);
     for (const tile of this.tiles.values()) {
-      gsap.killTweensOf(tile.hoverGlow);
-      gsap.killTweensOf(tile.ambient);
-      gsap.killTweensOf(tile.countText.scale);
-      gsap.killTweensOf(tile.outline);
+      this.killTileTweens(tile);
       tile.container.destroy({ children: true });
     }
     this.tiles.clear();

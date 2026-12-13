@@ -660,6 +660,13 @@ export function BoardCanvasSurface({
     if (etbPreviewVersion > 0) scene?.previewEtb();
   }, [scene, etbPreviewVersion]);
 
+  const devAnimation = useGameDevStore((s) => s.devAnimation);
+  useEffect(() => {
+    if (devAnimation && devAnimation.version > 0) {
+      scene?.previewAnimation(devAnimation.kind);
+    }
+  }, [scene, devAnimation]);
+
   const toggleHandFlip = useCallback(() => {
     setHandFlipBack((prev) => {
       const next = !prev;

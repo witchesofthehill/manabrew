@@ -1,5 +1,6 @@
 import { UI_FONT_FAMILY } from "@/themes/typography";
 import { Application, Container, Graphics, Point, Text, type FederatedPointerEvent } from "pixi.js";
+import { ZONE_TILE_KEY } from "@/components/game/game.constants";
 import { isCardPreviewTarget } from "@/lib/cardPreviewEvents";
 import type { CardDto, PlaymatSettings } from "@/protocol/game";
 import type { AttackTargetDto, TargetRef } from "@/protocol/prompts/common";
@@ -40,7 +41,7 @@ import {
   Z_STAGED_REGION,
   Z_COMBAT_GUEST,
 } from "../constants";
-import { useGameDevStore } from "@/stores/useGameDevStore";
+import { type DevAnimationKind, useGameDevStore } from "@/stores/useGameDevStore";
 import type {
   ArrowEndpoint,
   ArrowSpec,
@@ -1286,6 +1287,31 @@ export class BoardScene {
     for (const rec of this.regions.values()) rec.region.previewEtb();
   }
 
+  hasBattlefieldCard(cardId: string): boolean {
+    for (const rec of this.regions.values()) {
+      if (rec.region.hasCard(cardId)) return true;
+    }
+    return false;
+  }
+
+  previewAnimation(kind: DevAnimationKind): void {
+    if (this.destroyed) return;
+    if (kind === "stackToBattlefield") {
+      const seed = this.stackProvider?.getDefaultSeed();
+      if (!seed) return;
+      const local = this.localRegion();
+      if (local?.replayLastCardStackEntry(seed)) return;
+      for (const rec of this.regions.values()) {
+        if (rec.region.replayLastCardStackEntry(seed)) return;
+      }
+      return;
+    }
+    if (!this.hand) return;
+    const tile = this.localRegion()?.getZoneTileRootTransform(ZONE_TILE_KEY.library);
+    if (!tile) return;
+    this.hand.replayDraw(tile, kind === "drawSelfMulti" ? 3 : 1);
+  }
+
   setCardStyle(style: BattlefieldCardStyle): void {
     if (this.destroyed) return;
     setCardSpriteStyle(style);
@@ -1512,7 +1538,28 @@ export class BoardScene {
     playerId: string,
     isLocal: boolean,
     cardId: string,
-  ): { x: number; y: number; scaleX: number; scaleY: number; glide?: boolean } {
+  ): {
+    x: number;
+    y: number;
+    scaleX: number;
+    scaleY: number;
+    glide?: boolean;
+    fromStack?: boolean;
+  } {
+    const remembered = this.lastCardPositions.get(cardId);
+    if (remembered) return { ...remembered, glide: true };
+    const stack = this.stackCardSeeds.get(cardId);
+    if (stack) {
+      this.stackCardSeeds.delete(cardId);
+      return {
+        x: stack.x,
+        y: stack.y,
+        scaleX: stack.scale,
+        scaleY: stack.scale,
+        glide: true,
+        fromStack: true,
+      };
+    }
     if (isLocal && this.hand) {
       const live = this.hand.getLiveSpriteTransform(cardId);
       if (live) {
@@ -1525,10 +1572,6 @@ export class BoardScene {
         };
       }
     }
-    const remembered = this.lastCardPositions.get(cardId);
-    if (remembered) return { ...remembered, glide: true };
-    const stack = this.stackCardSeeds.get(cardId);
-    if (stack) return { x: stack.x, y: stack.y, scaleX: stack.scale, scaleY: stack.scale };
     if (isLocal && this.hand) {
       const origin = this.hand.getOriginSeed();
       const point = this.root.toGlobal(origin);
@@ -1589,6 +1632,8 @@ export class BoardScene {
         this.presentation.setHandExclusion(this.dragHandler, rect, this.handPeek);
         this.localRegion()?.redrawBackground();
       },
+      getLibraryOrigin: () =>
+        this.localRegion()?.getZoneTileRootTransform(ZONE_TILE_KEY.library) ?? null,
     };
   }
 
@@ -2114,9 +2159,10 @@ export class BoardScene {
     const delimitersWereSettling = this.delimitersSettling();
     this.easeDelimiters();
     if (delimitersWereSettling && this.arrowSpecs.length > 0) this.overlayInvalidation?.();
-    for (const rec of this.regions.values()) rec.region.animate(this.app.ticker.deltaMS);
-    this.dragHandler.dampenTilt(this.app.ticker.deltaMS);
-    this.hand?.animate();
+    const deltaMs = this.app.ticker.deltaMS;
+    for (const rec of this.regions.values()) rec.region.animate(deltaMs);
+    this.dragHandler.dampenTilt(deltaMs);
+    this.hand?.animate(deltaMs);
     for (const fan of this.opponentHands.values()) fan.animate();
     this.playerBars.tick();
     this.animateFloaters(frameRatio);

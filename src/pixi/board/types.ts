@@ -55,6 +55,12 @@ export interface HandHitZone {
   height: number;
 }
 
+export interface LibraryOrigin {
+  x: number;
+  y: number;
+  scale: number;
+}
+
 export interface SpriteEntry {
   sprite: CardSprite;
   targetX: number;
@@ -75,6 +81,15 @@ export interface SpriteEntry {
   /** True while a cross-region arrival is still travelling to its home cell;
    *  the sprite renders in the unclipped guest layer until it lands. */
   gliding?: boolean;
+  stackFlight?: {
+    startX: number;
+    startY: number;
+    startScale: number;
+    arcLift: number;
+    bankDir: number;
+    elapsedMs: number;
+    durationMs: number;
+  };
   overlay: Container | null;
   /** False fades the overlay out instead of hiding it instantly — a state
    *  update that transiently drops the card's actions (prompt round-trips)
@@ -120,6 +135,7 @@ export interface RegionHost {
     scaleX: number;
     scaleY: number;
     glide?: boolean;
+    fromStack?: boolean;
   };
   /** Unclipped scene layer for combat-row attackers that travelled in from
    *  another field, so they glide across the board (past accordion masks)
@@ -168,4 +184,5 @@ export interface HandHost {
   showsHand(): boolean;
   isDestroyed(): boolean;
   setHandExclusion(rect: BlockingRect | null): void;
+  getLibraryOrigin(): LibraryOrigin | null;
 }

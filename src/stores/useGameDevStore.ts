@@ -254,6 +254,8 @@ export const DEFAULT_DEV_CARD_OVERRIDES: DevCardOverrides = {
   damage: null,
 };
 
+export type DevAnimationKind = "drawSelf" | "drawSelfMulti" | "stackToBattlefield";
+
 interface GameDevState {
   allowIllegalDecks: boolean;
   setAllowIllegalDecks: (value: boolean) => void;
@@ -264,6 +266,7 @@ interface GameDevState {
   cardOverrides: DevCardOverrides;
   gameStateOverrides: DevGameStateOverrides;
   etbGlowVersion: number;
+  devAnimation: { kind: DevAnimationKind; version: number } | null;
   debugArrowType: ArrowType | null;
   debugBattlefieldKeywords: string[];
   debugCardChoices: CardChoiceDto[];
@@ -303,6 +306,7 @@ interface GameDevState {
   resetGameStateOverrides: () => void;
   resetCardOverrides: () => void;
   triggerEtbGlow: () => void;
+  triggerDevAnimation: (kind: DevAnimationKind) => void;
   setDebugArrowType: (type: ArrowType | null) => void;
   toggleDebugBattlefieldKeyword: (keyword: string) => void;
   clearDebugBattlefieldKeywords: () => void;
@@ -334,6 +338,7 @@ export const useGameDevStore = create<GameDevState>()(
       cardOverrides: DEFAULT_DEV_CARD_OVERRIDES,
       gameStateOverrides: DEFAULT_DEV_GAME_STATE_OVERRIDES,
       etbGlowVersion: 0,
+      devAnimation: null,
       debugArrowType: null,
       debugBattlefieldKeywords: [],
       debugCardChoices: [],
@@ -376,6 +381,10 @@ export const useGameDevStore = create<GameDevState>()(
         })),
       resetGameStateOverrides: () => set({ gameStateOverrides: DEFAULT_DEV_GAME_STATE_OVERRIDES }),
       triggerEtbGlow: () => set((s) => ({ etbGlowVersion: s.etbGlowVersion + 1 })),
+      triggerDevAnimation: (kind) =>
+        set((s) => ({
+          devAnimation: { kind, version: (s.devAnimation?.version ?? 0) + 1 },
+        })),
       setDebugArrowType: (type) => set({ debugArrowType: type }),
       toggleDebugBattlefieldKeyword: (keyword) =>
         set((state) => {

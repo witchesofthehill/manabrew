@@ -36,6 +36,7 @@ import { CardFoil } from "./effects/CardFoil";
 import { CardLiveHighlight } from "./effects/CardLiveHighlight";
 import { peekCard, useScryfallStore } from "@/stores/useScryfallStore";
 import { isEtchedOnlyPrinting } from "@/lib/cardFinish";
+import { isRealisticOnlySet } from "@/lib/cardLayout";
 import { useGameStore } from "@/stores/useGameStore";
 import { usePreferencesStore, type BattlefieldCardStyle } from "@/stores/usePreferencesStore";
 import { battlefieldKeywords } from "@/lib/battlefieldKeywords";
@@ -155,9 +156,8 @@ export function setCardSpriteTheme(theme: Theme): void {
   }
   CardSprite.refreshTheme();
 }
-const REALISTIC_ONLY_SETS = new Set(["TRK", "TRC"]);
 export function isRealisticOnlyCard(card: CardDto): boolean {
-  return REALISTIC_ONLY_SETS.has(card.identity.setCode.toUpperCase());
+  return isRealisticOnlySet(card.identity.setCode);
 }
 let activeStyle: BattlefieldCardStyle = usePreferencesStore.getState().battlefieldCardStyle;
 export function setCardSpriteStyle(style: BattlefieldCardStyle): void {

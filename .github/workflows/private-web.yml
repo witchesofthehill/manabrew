@@ -1,0 +1,188 @@
+name: Build private Web image
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact reviewed Manabrew commit
+        required: true
+        default: d186dc2fc57711a5c4284abb7a52090801867d69
+        type: string
+      image_tag:
+        description: New immutable candidate tag
+        required: true
+        default: 3.102.1-private.1
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  GRAALVM_EA_TAG: jdk-25i3-25.0.4.1-ea.03
+  BINARYEN_VERSION: "123"
+  IMAGE_REPOSITORY: ghcr.io/xuchengvcc/manabrew-web
+  SMOKE_CONTAINER: private-web-smoke-${{ github.run_id }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Validate inputs
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$IMAGE_TAG" =~ ^[0-9A-Za-z_.-]+$ ]]
+          [[ "$IMAGE_TAG" != "latest" ]]
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_commit }}
+          submodules: recursive
+
+      - name: Verify source and Forge revisions
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
+          [[ "$(git -C forge rev-parse HEAD)" == "9e2a4032f7bbdaf2d5fa50b4d323534d1da45bec" ]]
+          printf 'Manabrew %s\nForge %s\n' "$SOURCE_COMMIT" "$(git -C forge rev-parse HEAD)"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache the Web Image toolchain
+        id: webimage-toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/webimage
+          key: webimage-${{ env.GRAALVM_EA_TAG }}-binaryen-${{ env.BINARYEN_VERSION }}
+
+      - name: Install the Web Image toolchain
+        if: steps.webimage-toolchain.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/webimage" && cd "$HOME/.local/webimage"
+          curl -fsSL -o graalvm.tar.gz \
+            "https://github.com/graalvm/oracle-graalvm-ea-builds/releases/download/${GRAALVM_EA_TAG}/graalvm-jdk-${GRAALVM_EA_TAG#jdk-}_linux-x64_bin.tar.gz"
+          tar xzf graalvm.tar.gz && rm graalvm.tar.gz
+          curl -fsSL -o binaryen.tar.gz \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/binaryen-version_${BINARYEN_VERSION}-x86_64-linux.tar.gz"
+          tar xzf binaryen.tar.gz && rm binaryen.tar.gz
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build the Forge WebAssembly engine
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/webimage/binaryen-version_${BINARYEN_VERSION}/bin:$PATH"
+          WEBIMAGE_GRAALVM_HOME="$(echo "$HOME"/.local/webimage/graalvm-*)"
+          export WEBIMAGE_GRAALVM_HOME
+          wasm-as --version
+          corepack enable
+          yarn install --frozen-lockfile
+          scripts/build-forge-wasm.sh
+          ls -la packages/forge-wasm/forgeharness*
+
+      - name: Build and push the candidate
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --file Dockerfile.web \
+            --build-arg VITE_SCRYFALL_SYMBOL_BASE=/scryfall-symbols/ \
+            --build-arg VITE_SCRYFALL_ASSET_BASE= \
+            --build-arg APP_BUILD_COMMIT="${{ inputs.source_commit }}" \
+            --build-arg APP_BUILD_TARGET=web \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.revision="${{ inputs.source_commit }}" \
+            --provenance=false \
+            --metadata-file "$RUNNER_TEMP/private-web-metadata.json" \
+            --tag "$IMAGE_REPOSITORY:$IMAGE_TAG" \
+            --push .
+          image_digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' \
+            "$RUNNER_TEMP/private-web-metadata.json")
+          image_ref="$IMAGE_REPOSITORY@$image_digest"
+          printf 'IMAGE_REF=%s\n' "$image_ref" >> "$GITHUB_ENV"
+          jq -n \
+            --arg source_commit "${{ inputs.source_commit }}" \
+            --arg forge_commit "$(git -C forge rev-parse HEAD)" \
+            --arg image_repository "$IMAGE_REPOSITORY" \
+            --arg image_tag "$IMAGE_TAG" \
+            --arg image_digest "$image_digest" \
+            '{
+              source_commit: $source_commit,
+              forge_submodule_commit: $forge_commit,
+              image_repository: $image_repository,
+              image_tag: $image_tag,
+              image_digest: $image_digest,
+              build_args: {
+                VITE_SCRYFALL_SYMBOL_BASE: "/scryfall-symbols/",
+                VITE_SCRYFALL_ASSET_BASE: ""
+              }
+            }' > "$RUNNER_TEMP/private-web-build.json"
+          printf 'Candidate `%s`\n' "$image_ref" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect "$image_ref"
+
+      - name: Verify the candidate image
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE_REF"
+          docker run --rm --entrypoint sh "$IMAGE_REF" -c '
+            set -eu
+            if grep -l -E "https://pub-[a-zA-Z0-9.-]+[.]r2[.]dev/__assets/" /srv/manabrew/assets/*.js; then
+              echo "Candidate still contains the upstream R2 asset base" >&2
+              exit 1
+            fi
+            ls /srv/manabrew/assets/forgeharness*.wasm >/dev/null
+          '
+          docker run -d --name "$SMOKE_CONTAINER" \
+            -e RELAY_HOST=relay.mymtg.asia \
+            -e RELAY_PORT=443 \
+            -e RELAY_PASSWORD=ci-smoke-not-a-secret \
+            "$IMAGE_REF"
+          for attempt in 1 2 3 4 5; do
+            if docker exec "$SMOKE_CONTAINER" wget -q -O /tmp/private-web-config.js http://127.0.0.1/config.js; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec "$SMOKE_CONTAINER" grep -F 'host: "relay.mymtg.asia"' /tmp/private-web-config.js
+          docker exec "$SMOKE_CONTAINER" grep -F 'password: "ci-smoke-not-a-secret"' /tmp/private-web-config.js
+          jq '.verification = {
+            upstream_r2_asset_base_absent: true,
+            forge_wasm_present: true,
+            runtime_config_smoke: true
+          }' "$RUNNER_TEMP/private-web-build.json" > "$RUNNER_TEMP/private-web-verified.json"
+          mv "$RUNNER_TEMP/private-web-verified.json" "$RUNNER_TEMP/private-web-build.json"
+          printf '%s\n' 'Container checks passed. Browser gameplay and icon acceptance remain required.' \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the build record
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-web-${{ inputs.image_tag }}
+          path: ${{ runner.temp }}/private-web-build.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove the smoke container
+        if: always()
+        run: docker rm -f "$SMOKE_CONTAINER" 2>/dev/null || true

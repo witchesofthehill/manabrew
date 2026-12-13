@@ -894,19 +894,25 @@ public final class ManaBrewInteractiveSession {
     private void publishFirstPlayerRollPrompt(
             final int playerId,
             final List<Player> players,
-            final Map<Player, Integer> rolls,
+            final List<Map<Player, Integer>> rounds,
             final Player winner,
             final int sides
     ) {
         final List<DiceRollEntry> rollEntries = new java.util.ArrayList<>();
-        for (final Player p : players) {
-            if (!rolls.containsKey(p)) {
-                continue;
+        final int lastRound = rounds.size() - 1;
+        for (int roundIndex = 0; roundIndex < rounds.size(); roundIndex++) {
+            final Map<Player, Integer> roundRolls = rounds.get(roundIndex);
+            final boolean isFinalRound = roundIndex == lastRound;
+            for (final Player p : players) {
+                if (!roundRolls.containsKey(p)) {
+                    continue;
+                }
+                final int roll = roundRolls.get(p);
+                rollEntries.add(new DiceRollEntry(
+                        p.getName(), "player-" + SnapshotExtractor.playerIndex(game, p), roundIndex,
+                        java.util.List.of(roll), java.util.List.of(roll), java.util.List.of(),
+                        isFinalRound && p == winner));
             }
-            final int roll = rolls.get(p);
-            rollEntries.add(new DiceRollEntry(
-                    p.getName(), "player-" + SnapshotExtractor.playerIndex(game, p), 0,
-                    java.util.List.of(roll), java.util.List.of(roll), java.util.List.of(), p == winner));
         }
         publishAgentPrompt("player-" + playerId, null,
                 new DiceRolledInput(presentation("Roll for first player", null), sides, rollEntries));
@@ -1043,10 +1049,9 @@ public final class ManaBrewInteractiveSession {
         requireAttached();
         final Random rng = forge.util.MyRandom.getRandom();
         final int sides = 20;
-        final Map<Player, Integer> openingRolls = new LinkedHashMap<Player, Integer>();
+        final List<Map<Player, Integer>> allRounds = new ArrayList<>();
         List<Player> contenders = new ArrayList<Player>(players);
         Player winner;
-        boolean firstRound = true;
         while (true) {
             final Map<Player, Integer> roundRolls = new LinkedHashMap<Player, Integer>();
             int highest = 0;
@@ -1055,10 +1060,7 @@ public final class ManaBrewInteractiveSession {
                 roundRolls.put(contender, value);
                 highest = Math.max(highest, value);
             }
-            if (firstRound) {
-                openingRolls.putAll(roundRolls);
-                firstRound = false;
-            }
+            allRounds.add(roundRolls);
             final List<Player> top = new ArrayList<Player>();
             for (final Player contender : contenders) {
                 if (roundRolls.get(contender) == highest) {
@@ -1071,7 +1073,7 @@ public final class ManaBrewInteractiveSession {
             }
             contenders = top;
         }
-        publishFirstPlayerRollPrompt(playerId, players, openingRolls, winner, sides);
+        publishFirstPlayerRollPrompt(playerId, players, allRounds, winner, sides);
         awaitFirstPlayerRollAcknowledgement();
         return winner;
     }

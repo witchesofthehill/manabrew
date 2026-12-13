@@ -441,9 +441,16 @@ export class PromptLayer extends PromptModalLayer {
     this.reorderPreview = null;
     if (this.rollHighlightText) gsap.killTweensOf(this.rollHighlightText);
     this.stopRollAnimation();
+    this.rollAccentBar = null;
+    this.rollWinnerColor = null;
+    this.rollOnConfirm = null;
     this.rollVisuals = [];
     this.rollHighlightText = null;
+    this.rollAccentBar = null;
+    this.rollWinnerColor = null;
+    this.rollCardWidth = 0;
     this.rollConfirm = null;
+    this.rollOnConfirm = null;
     this.rollSettled = false;
     this.rollElapsedMs = 0;
     this.modalScrollOffset = 0;
@@ -483,6 +490,9 @@ export class PromptLayer extends PromptModalLayer {
     this.selectionFilterView = null;
     if (this.rollHighlightText) gsap.killTweensOf(this.rollHighlightText);
     this.stopRollAnimation();
+    this.rollAccentBar = null;
+    this.rollWinnerColor = null;
+    this.rollOnConfirm = null;
     this.dropZones = [];
     this.clearScryCardTiles();
     this.clearReorderCardVisuals();
@@ -3065,9 +3075,9 @@ export class PromptLayer extends PromptModalLayer {
         this.spec.damageOrder.onConfirm();
         return true;
       }
-    } else if (input.type === "diceRolled" && this.rollElapsedMs >= this.rollDurationMs) {
+    } else if (input.type === "diceRolled") {
       event.preventDefault();
-      this.spec.respond({ type: "diceRolledAcknowledged" });
+      this.handleRollStagePress();
       return true;
     } else if (input.type === "chooseCombatDamageAssignment") {
       const assignees = [...input.blockerIds, ...(input.defenderId ? [input.defenderId] : [])];
@@ -3097,7 +3107,7 @@ export class PromptLayer extends PromptModalLayer {
     if (
       this.modalOpen &&
       this.spec?.currentPrompt?.input.type === "diceRolled" &&
-      !this.rollSettled
+      (!this.rollSettled || this.rollRevealTimeline != null)
     ) {
       return true;
     }

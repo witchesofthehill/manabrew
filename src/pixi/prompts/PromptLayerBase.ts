@@ -139,6 +139,7 @@ interface DragState {
 
 interface RollVisual {
   token: RollTokenVisual;
+  shadow: Graphics;
   finalValue: number | string;
   sides: number;
   seed: number;
@@ -148,6 +149,8 @@ interface RollVisual {
   startX: number;
   startY: number;
   restingRotation: number;
+  highlighted: boolean;
+  mutedOnSettle: boolean;
   ignored: boolean;
   ignoredMark: Graphics | null;
 }
@@ -650,8 +653,13 @@ export abstract class PromptLayerBase {
   protected autopassRemainingMs: number | null = null;
   protected rollVisuals: RollVisual[] = [];
   protected rollHighlightText: Text | null = null;
+  protected rollAccentBar: Graphics | null = null;
+  protected rollWinnerColor: string | null = null;
+  protected rollCardWidth = 0;
   protected rollConfirm: PromptButton | null = null;
+  protected rollOnConfirm: (() => void) | null = null;
   protected rollTimeline: gsap.core.Timeline | null = null;
+  protected rollRevealTimeline: gsap.core.Timeline | null = null;
   protected rollSettled = false;
   protected autopassTotalMs = 0;
   protected autopassFill: Graphics | null = null;

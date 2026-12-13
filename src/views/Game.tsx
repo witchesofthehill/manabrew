@@ -286,14 +286,14 @@ export default function Game({ exitTo }: GameProps = {}) {
   const gameView = useMemo(() => {
     if (!rawGameView || !selfConceded || !myPlayerSlot) return rawGameView;
     const self = rawGameView.players.find((p) => p.id === myPlayerSlot);
-    if (!self || self.status !== "playing") return rawGameView;
+    if (!self) return rawGameView;
     return {
       ...rawGameView,
       players: rawGameView.players.map((p) =>
         p.id === myPlayerSlot
           ? {
               ...p,
-              status: "conceded" as const,
+              status: self.status === "playing" ? ("conceded" as const) : self.status,
               hand: [],
               graveyard: [],
               exile: [],

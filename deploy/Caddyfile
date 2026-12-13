@@ -1,7 +1,9 @@
 {$APP_DOMAIN} {
 	encode zstd gzip
 
-	basic_auth {
+	@protected not path /scryfall-symbols/*.svg
+
+	basic_auth @protected {
 		{$PRIVATE_ACCESS_USERNAME} {$PRIVATE_ACCESS_BCRYPT_HASH}
 	}
 
@@ -14,11 +16,19 @@
 	@config path /config.js
 	handle @config {
 		header Cache-Control "no-store"
-		reverse_proxy web:80
+		reverse_proxy web:80 {
+			header_down -Cross-Origin-Opener-Policy
+			header_down -Cross-Origin-Embedder-Policy
+			header_down -Cross-Origin-Resource-Policy
+		}
 	}
 
 	handle {
-		reverse_proxy web:80
+		reverse_proxy web:80 {
+			header_down -Cross-Origin-Opener-Policy
+			header_down -Cross-Origin-Embedder-Policy
+			header_down -Cross-Origin-Resource-Policy
+		}
 	}
 }
 

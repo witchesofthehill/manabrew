@@ -1587,6 +1587,12 @@ public final class ManaBrewInteractiveController extends PlayerController implem
 
     @Override
     public byte chooseColor(final String message, final SpellAbility sa, final ColorSet colors) {
+        final Card host = sa == null ? null : sa.getHostCard();
+        // Player.initCommanderColor asks before the commander has a zone; the deck fixes this color.
+        if (host != null && host.getZone() == null && host.getRules() != null
+                && host.getRules().getAddsWildCardColor()) {
+            return ManaBrewEngineAdapter.chosenCommanderColor(player.getRegisteredPlayer().getDeck());
+        }
         final int cntColors = colors == null ? 0 : colors.countColors();
         switch (cntColors) {
             case 0:

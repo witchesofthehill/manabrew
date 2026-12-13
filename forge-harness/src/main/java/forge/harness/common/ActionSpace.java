@@ -214,8 +214,11 @@ public final class ActionSpace {
     ) {
         final Set<Card> reservedSacrifices = getFixedReservedSacrifices(sa);
         final Card host = sa.getHostCard();
+        final SpellAbility castSaBackup = host.getCastSA();
         if (probeHost != null) {
             sa.setHostCard(probeHost);
+        } else if (sa.isSpell()) {
+            host.setCastSA(sa);
         }
         try {
             if (canPayCurrentManaCost(sa, player, lifePaymentFallback, reservedSacrifices)
@@ -236,6 +239,7 @@ public final class ActionSpace {
             if (probeHost != null) {
                 sa.setHostCard(host);
             }
+            host.setCastSA(castSaBackup);
         }
     }
 

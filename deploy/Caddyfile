@@ -1,0 +1,30 @@
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	basic_auth {
+		{$PRIVATE_ACCESS_USERNAME} {$PRIVATE_ACCESS_BCRYPT_HASH}
+	}
+
+	header {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+		Cross-Origin-Resource-Policy "same-origin"
+	}
+
+	@config path /config.js
+	handle @config {
+		header Cache-Control "no-store"
+		reverse_proxy web:80
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+}
+
+{$RELAY_DOMAIN} {
+	reverse_proxy relay:9443 {
+		health_uri /health
+		health_port 9444
+	}
+}

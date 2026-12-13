@@ -1,0 +1,98 @@
+name: my-mtg
+
+services:
+  caddy:
+    image: docker.io/library/caddy:2.10-alpine@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:?set APP_DOMAIN in deploy/.env}"
+      RELAY_DOMAIN: "${RELAY_DOMAIN:?set RELAY_DOMAIN in deploy/.env}"
+      PRIVATE_ACCESS_USERNAME: "${PRIVATE_ACCESS_USERNAME:?set PRIVATE_ACCESS_USERNAME}"
+      PRIVATE_ACCESS_BCRYPT_HASH: "${PRIVATE_ACCESS_BCRYPT_HASH:?set PRIVATE_ACCESS_BCRYPT_HASH}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_started
+      relay:
+        condition: service_healthy
+    mem_limit: 128m
+    cpus: 0.25
+
+  web:
+    image: ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3
+    platform: linux/amd64
+    restart: unless-stopped
+    expose:
+      - "80"
+    environment:
+      RELAY_HOST: "${RELAY_DOMAIN:?set RELAY_DOMAIN in deploy/.env}"
+      RELAY_PORT: "443"
+      RELAY_PASSWORD: "${MANABREW_SERVER_KEY:?set MANABREW_SERVER_KEY}"
+      HOSTED_AI_ENABLED: "true"
+      FORGE_WASM: "1"
+      ACCOUNTS: "0"
+      DECK_HUB: "0"
+      EMAIL_SIGN_IN: "0"
+      FARO_ENABLED: "false"
+      DESIGN_SYSTEM: ""
+    depends_on:
+      relay:
+        condition: service_healthy
+    mem_limit: 160m
+    cpus: 0.25
+
+  relay:
+    image: ghcr.io/witchesofthehill/manabrew-server:3.102.1@sha256:c7a3cb4876b2bd965b799595fb3aeca4cdc3d150a523cdde2faf3a347612d05c
+    platform: linux/amd64
+    restart: unless-stopped
+    expose:
+      - "9443"
+      - "9444"
+    environment:
+      FORGE_HOST: "0.0.0.0"
+      FORGE_PORT: "9443"
+      FORGE_HEALTH_PORT: "9444"
+      FORGE_MAX_ROOMS: "1"
+      MANABREW_SERVER_KEY: "${MANABREW_SERVER_KEY:?set MANABREW_SERVER_KEY}"
+      DECK_HUB: "0"
+      RUST_LOG: "manabrew_server=info"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9444/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 10s
+    stop_grace_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+
+  forge-node:
+    image: ghcr.io/witchesofthehill/manabrew-node:3.102.1@sha256:8c7d06ef48e7c9e7b9bfce7906049113a0931a95e3e7c732ed114b3905bc1e21
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      SELF_HOSTED_NODE_RELAY_URL: "ws://relay:9443"
+      SELF_HOSTED_NODE_SERVER_KEY: "${MANABREW_SERVER_KEY:?set MANABREW_SERVER_KEY}"
+      SELF_HOSTED_NODE_ENGINE_BACKEND: "forge"
+      SELF_HOSTED_NODE_ROOM_NAME: "hosted"
+      SELF_HOSTED_NODE_FORMAT: "any"
+      SELF_HOSTED_NODE_MAX_PLAYERS: "2"
+      SELF_HOSTED_NODE_MAX_GAMES: "1"
+      RUST_LOG: "self_hosted_node=info"
+    depends_on:
+      relay:
+        condition: service_healthy
+    stop_grace_period: 60s
+    mem_limit: 2560m
+    cpus: 1.5
+
+volumes:
+  caddy-data:
+  caddy-config:

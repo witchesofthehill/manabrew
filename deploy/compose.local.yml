@@ -1,0 +1,65 @@
+name: my-mtg-local
+
+services:
+  web:
+    image: ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3
+    platform: linux/amd64
+    restart: "no"
+    environment:
+      RELAY_HOST: "localhost"
+      RELAY_PORT: "19443"
+      RELAY_PASSWORD: "${LOCAL_RELAY_KEY:?set LOCAL_RELAY_KEY}"
+      HOSTED_AI_ENABLED: "true"
+      FORGE_WASM: "1"
+      ACCOUNTS: "0"
+      DECK_HUB: "0"
+      EMAIL_SIGN_IN: "0"
+      FARO_ENABLED: "false"
+      DESIGN_SYSTEM: ""
+    ports:
+      - "127.0.0.1:18080:80"
+    depends_on:
+      relay:
+        condition: service_healthy
+    mem_limit: 512m
+
+  relay:
+    image: ghcr.io/witchesofthehill/manabrew-server:3.102.1@sha256:c7a3cb4876b2bd965b799595fb3aeca4cdc3d150a523cdde2faf3a347612d05c
+    platform: linux/amd64
+    restart: "no"
+    environment:
+      FORGE_HOST: "0.0.0.0"
+      FORGE_PORT: "9443"
+      FORGE_HEALTH_PORT: "9444"
+      FORGE_MAX_ROOMS: "1"
+      MANABREW_SERVER_KEY: "${LOCAL_RELAY_KEY:?set LOCAL_RELAY_KEY}"
+      DECK_HUB: "0"
+      RUST_LOG: "manabrew_server=info"
+    ports:
+      - "127.0.0.1:19443:9443"
+      - "127.0.0.1:19444:9444"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9444/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    mem_limit: 256m
+
+  forge-node:
+    image: ghcr.io/witchesofthehill/manabrew-node:3.102.1@sha256:8c7d06ef48e7c9e7b9bfce7906049113a0931a95e3e7c732ed114b3905bc1e21
+    platform: linux/amd64
+    restart: "no"
+    environment:
+      SELF_HOSTED_NODE_RELAY_URL: "ws://relay:9443"
+      SELF_HOSTED_NODE_SERVER_KEY: "${LOCAL_RELAY_KEY:?set LOCAL_RELAY_KEY}"
+      SELF_HOSTED_NODE_ENGINE_BACKEND: "forge"
+      SELF_HOSTED_NODE_ROOM_NAME: "hosted"
+      SELF_HOSTED_NODE_FORMAT: "any"
+      SELF_HOSTED_NODE_MAX_PLAYERS: "2"
+      SELF_HOSTED_NODE_MAX_GAMES: "1"
+      RUST_LOG: "self_hosted_node=info"
+    depends_on:
+      relay:
+        condition: service_healthy
+    mem_limit: 2560m

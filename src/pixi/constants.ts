@@ -57,6 +57,9 @@ export const STACK_SEED_TTL_MS = 1000;
 export const HAND_ACTIONS_GAP_PX = 15;
 export const FPS_SAMPLE_INTERVAL_MS = 500;
 export const PIXI_MAX_FPS = 60;
+// Pixi v8 Ticker truncates elapsed ms with `| 0` before checking `< 1000 / maxFPS`,
+// dropping 16.67ms frames to 30fps at 60Hz when set to 60.
+export const PIXI_TICKER_MAX_FPS = 63;
 
 export const BATTLEFIELD_LERP = 0.15;
 export const HAND_LERP = 0.18;

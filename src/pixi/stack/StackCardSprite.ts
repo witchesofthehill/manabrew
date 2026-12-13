@@ -94,7 +94,7 @@ export class StackCardSprite {
     this.width = (horiz ? CARD_H : CARD_W) * this.faceScale;
     this.height = (horiz ? CARD_W : CARD_H) * this.faceScale;
 
-    this.container.eventMode = "dynamic";
+    this.container.eventMode = "static";
     this.container.cursor = spec.isValidTarget ? "pointer" : "default";
     this.container.hitArea = new Rectangle(
       -this.width / 2,
@@ -214,6 +214,7 @@ export class StackCardSprite {
   }
 
   setPromptReference(color: number | null): void {
+    if (this.promptReferenceColor === color) return;
     this.promptReferenceColor = color;
     this.promptReferenceTween?.kill();
     this.promptReferenceTween = null;
@@ -317,13 +318,14 @@ export class StackCardSprite {
 
   isAnimating(): boolean {
     return (
-      this.face.usesHandRulesView ||
-      !this.face.imageSettled ||
+      !this.face.previewPresentationReady ||
       gsap.isTweening(this.face.scale) ||
       gsap.isTweening(this.container) ||
       gsap.isTweening(this.container.position) ||
       gsap.isTweening(this.container.scale) ||
-      gsap.isTweening(this.ring)
+      gsap.isTweening(this.ring) ||
+      this.promptReferenceTween?.isActive() === true ||
+      this.castingTween?.isActive() === true
     );
   }
 
@@ -400,13 +402,15 @@ export class StackCardSprite {
       this.ring
         .roundRect(-hw, -hh, this.width, this.height, r)
         .stroke({ color: c, width: 3, alpha: 0.9 });
-      this.castingTween = gsap.to(this.ring, {
-        alpha: 0.45,
-        duration: CASTING_PULSE_MS,
-        ease: "sine.inOut",
-        yoyo: true,
-        repeat: -1,
-      });
+      if (animationsEnabled()) {
+        this.castingTween = gsap.to(this.ring, {
+          alpha: 0.45,
+          duration: CASTING_PULSE_MS,
+          ease: "sine.inOut",
+          yoyo: true,
+          repeat: -1,
+        });
+      }
     } else if (this.spec.isTopOfStack) {
       const c = hexToNum(this.theme.gameTheme.activeAction.active);
       this.ring

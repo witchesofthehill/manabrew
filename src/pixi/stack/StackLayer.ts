@@ -70,6 +70,9 @@ export class StackLayer implements StackAnchorProvider {
   private btnHovered = false;
   private btnVisible = false;
   private btnTargetX = 0;
+  private btnDrawKey = "";
+  private btnHitW = 0;
+  private btnHitH = 0;
   private prevHoveredIndex = -1;
 
   private peeking = false;
@@ -579,7 +582,11 @@ export class StackLayer implements StackAnchorProvider {
     this.btn.position.y = centerY;
     const hitW = this.buttonHitWidth();
     const hitH = Math.max(BTN_H + 12, getUiControlFloor() / BTN_PRESS_SCALE);
-    this.btn.hitArea = new Rectangle(-hitW / 2, -hitH / 2, hitW, hitH);
+    if (hitW !== this.btnHitW || hitH !== this.btnHitH || !this.btn.hitArea) {
+      this.btnHitW = hitW;
+      this.btnHitH = hitH;
+      this.btn.hitArea = new Rectangle(-hitW / 2, -hitH / 2, hitW, hitH);
+    }
     const justAppeared = !this.btnVisible;
     this.btnVisible = true;
     const targetMoved = Math.abs(targetX - this.btnTargetX) > 0.5;
@@ -604,12 +611,19 @@ export class StackLayer implements StackAnchorProvider {
       });
     }
 
-    const color = hexToNum(this.theme.gameTheme.activeAction.active);
-    this.btnGlow.clear();
-    this.btnGlow
-      .roundRect(-BTN_W / 2 - 4, -BTN_H / 2 - 4, BTN_W + 8, BTN_H + 8, BTN_RADIUS + 3)
-      .fill({ color });
-    this.drawButton(this.btnGfx, this.spec.collapsed ? "left" : "right");
+    const colorHex = this.theme.gameTheme.activeAction.active;
+    const shadowHex = this.theme.gameTheme.canvas.shadow;
+    const chevron = this.spec.collapsed ? "left" : "right";
+    const drawKey = `${colorHex}|${shadowHex}|${chevron}`;
+    if (drawKey !== this.btnDrawKey) {
+      this.btnDrawKey = drawKey;
+      const color = hexToNum(colorHex);
+      this.btnGlow.clear();
+      this.btnGlow
+        .roundRect(-BTN_W / 2 - 4, -BTN_H / 2 - 4, BTN_W + 8, BTN_H + 8, BTN_RADIUS + 3)
+        .fill({ color });
+      this.drawButton(this.btnGfx, chevron);
+    }
 
     if (this.effectiveCollapsed()) this.startBtnPulse();
     else this.stopBtnPulse();
@@ -636,6 +650,7 @@ export class StackLayer implements StackAnchorProvider {
     this.btnGlow.visible = true;
     this.btnGlow.alpha = 0.4;
     this.btnGlow.scale.set(1);
+    if (!animationsEnabled()) return;
     gsap.to(this.btnGlow, {
       alpha: 0.08,
       duration: 0.9,

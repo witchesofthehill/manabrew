@@ -132,9 +132,11 @@ export class PromptLayer extends PromptModalLayer {
   private onStageMove = (event: FederatedPointerEvent): void => this.moveDrag(event);
   private onStageUp = (event: FederatedPointerEvent): void => this.finishDrag(event);
   private onStageCancel = (event: FederatedPointerEvent): void => this.cancelPointerDrag(event);
+  private lastModifierMask = -1;
   private onModifierEvent = (event: KeyboardEvent | PointerEvent): void =>
     this.updateEndTurnModifiers(event);
   private onModifierReset = (): void => {
+    this.lastModifierMask = 0;
     this.setEndTurnModifiersHeld(false);
     this.setSelectionFilterFocused(false);
   };
@@ -2598,6 +2600,13 @@ export class PromptLayer extends PromptModalLayer {
   }
 
   private updateEndTurnModifiers(event: KeyboardEvent | PointerEvent): void {
+    const mask =
+      (event.metaKey ? 8 : 0) |
+      (event.ctrlKey ? 4 : 0) |
+      (event.altKey ? 2 : 0) |
+      (event.shiftKey ? 1 : 0);
+    if (mask === this.lastModifierMask) return;
+    this.lastModifierMask = mask;
     const combo = resolveCombo("pass-end-of-turn", useKeybindingsStore.getState().overrides);
     if (!combo) {
       this.setEndTurnModifiersHeld(false);
@@ -3079,6 +3088,38 @@ export class PromptLayer extends PromptModalLayer {
         return true;
       }
     }
+  }
+
+  isAnimating(): boolean {
+    if (this.turnBanner.isAnimating()) return true;
+    if (this.drag && (this.drag.hasMoved || this.drag.settling)) return true;
+    if (this.hasScrollMotion()) return true;
+    if (this.autopassRemainingMs != null) return true;
+    if (this.selectionFilterView && this.selectionFilterFocused) return true;
+    if (
+      this.modalOpen &&
+      this.spec?.currentPrompt?.input.type === "diceRolled" &&
+      !this.rollSettled
+    ) {
+      return true;
+    }
+    if (
+      this.entranceTween?.isActive() === true ||
+      this.phaseTabSweep?.isActive() === true ||
+      gsap.isTweening(this.phaseExpansion) ||
+      gsap.isTweening(this.phaseTabSlide) ||
+      gsap.isTweening(this.actionFeedback)
+    ) {
+      return true;
+    }
+    if (!animationsEnabled()) return false;
+    return (
+      this.actionGlow != null ||
+      (this.priorityBadge != null && this.autopassRemainingMs == null) ||
+      this.rematchBadges.length > 0 ||
+      this.actionPulseNodes.length > 0 ||
+      this.waitingTimeline?.isActive() === true
+    );
   }
 
   update(deltaMs: number): void {

@@ -475,7 +475,9 @@ export function BoardOverlayCanvasSurface({
         if (import.meta.env.DEV) Object.assign(window, { __mbOverlayApp: app });
         await app.init({
           canvas,
-          gcActive: false,
+          gcActive: true,
+          gcMaxUnusedTime: 120_000,
+          gcFrequency: 30_000,
           backgroundAlpha: 0,
           antialias: true,
           autoDensity: true,
@@ -671,9 +673,9 @@ export function BoardOverlayCanvasSurface({
           return (
             definitions.length > 0 ||
             stack?.isAnimating() === true ||
-            previewLayer.container.visible ||
-            commandPreviewLayer.container.visible ||
-            promptLayer?.container.visible === true
+            previewLayer.isAnimating() ||
+            commandPreviewLayer.isAnimating() ||
+            promptLayer?.isAnimating() === true
           );
         });
         schedulerRef.current = scheduler;
@@ -814,8 +816,24 @@ export function BoardOverlayCanvasSurface({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    let cachedRect: DOMRect | null = null;
+    const getCanvasRect = () => {
+      if (!cachedRect) cachedRect = canvas.getBoundingClientRect();
+      return cachedRect;
+    };
+    const invalidateRect = () => {
+      cachedRect = null;
+    };
+    window.addEventListener("resize", invalidateRect);
+    window.addEventListener("scroll", invalidateRect, true);
+    window.visualViewport?.addEventListener("resize", invalidateRect);
+    const setCanvasPointerEvents = (interactive: boolean) => {
+      const next = interactive ? "auto" : "none";
+      if (canvas.style.pointerEvents !== next) canvas.style.pointerEvents = next;
+    };
+
     const hitAt = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = getCanvasRect();
       const x = clientX - rect.left;
       const y = clientY - rect.top;
       const rulesPreview = previewRef.current?.hitTest(x, y) ?? false;
@@ -870,8 +888,8 @@ export function BoardOverlayCanvasSurface({
     let pointerY = 0;
     let hasPointer = false;
     let pointerTarget: EventTarget | null = null;
-    const syncPointer = () => {
-      if (!hasPointer) return;
+    const syncPointer = (): boolean => {
+      if (!hasPointer) return promptRef.current?.blocksBoard ?? false;
       const modal = topModal();
       if (
         (modal && !modal.contains(canvas)) ||
@@ -879,41 +897,43 @@ export function BoardOverlayCanvasSurface({
       ) {
         previewRef.current?.clearHover();
         commandPreviewRef.current?.clearHover();
-        canvas.style.pointerEvents = "none";
-        schedulerRef.current?.request();
-        return;
+        setCanvasPointerEvents(false);
+        return false;
       }
-      const rect = canvas.getBoundingClientRect();
+      const rect = getCanvasRect();
       const x = pointerX - rect.left;
       const y = pointerY - rect.top;
       const rulesPreview = previewRef.current?.hitTestHover(x, y) ?? false;
       previewRef.current?.updateHover(x, y);
       const commandPreview = commandPreviewRef.current?.updateHover(x, y) ?? false;
       const prompt = promptRef.current;
-      canvas.style.pointerEvents =
+      const interactive = !!(
         rulesPreview ||
         commandPreview ||
         prompt?.blocksBoard ||
         prompt?.hitTest(x, y) ||
         stackRef.current?.hitTest(x, y)
-          ? "auto"
-          : "none";
-      schedulerRef.current?.request();
+      );
+      setCanvasPointerEvents(interactive);
+      return interactive;
     };
-    syncPreviewPointerRef.current = syncPointer;
-    const onMove = (event: PointerEvent) => {
+    syncPreviewPointerRef.current = () => {
+      const interactive = syncPointer();
+      if (interactive) schedulerRef.current?.request();
+    };
+    const onMove = (event: PointerEvent): boolean => {
       hasPointer = event.pointerType !== "touch";
-      if (!hasPointer) return;
+      if (!hasPointer) return promptRef.current?.blocksBoard ?? false;
       pointerX = event.clientX;
       pointerY = event.clientY;
       pointerTarget = event.target;
-      syncPointer();
+      return syncPointer();
     };
     const onOver = (event: PointerEvent) => {
       if (event.pointerType === "touch" || event.buttons !== 0) return;
       const modal = topModal();
       if (modal && !modal.contains(canvas)) return;
-      const rect = canvas.getBoundingClientRect();
+      const rect = getCanvasRect();
       if (!previewRef.current?.hitTestHover(event.clientX - rect.left, event.clientY - rect.top)) {
         return;
       }
@@ -925,7 +945,7 @@ export function BoardOverlayCanvasSurface({
       hasPointer = false;
       previewRef.current?.clearHover();
       commandPreviewRef.current?.clearHover();
-      canvas.style.pointerEvents = promptRef.current?.blocksBoard ? "auto" : "none";
+      setCanvasPointerEvents(Boolean(promptRef.current?.blocksBoard));
       schedulerRef.current?.request();
     };
     let dismissedPointerId: number | null = null;
@@ -980,7 +1000,6 @@ export function BoardOverlayCanvasSurface({
       event.preventDefault();
       event.stopImmediatePropagation();
     };
-    window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerover", onOver, true);
     window.addEventListener("pointerout", onWindowLeave, true);
     window.addEventListener("pointerdown", onDown, true);
@@ -993,6 +1012,7 @@ export function BoardOverlayCanvasSurface({
         const hit = hitAt(clientX, clientY);
         return hit.stack || hit.prompt || hit.preview || hit.previewHover;
       },
+      onMouseMove: onMove,
       onActivity: () => schedulerRef.current?.request(),
       onOverlayCancel: (pointerId) => stackRef.current?.cancelPointer(pointerId),
     });
@@ -1000,7 +1020,9 @@ export function BoardOverlayCanvasSurface({
       syncPreviewPointerRef.current = null;
       unbindPreviewScroll();
       uninstallPointerRouting();
-      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("resize", invalidateRect);
+      window.removeEventListener("scroll", invalidateRect, true);
+      window.visualViewport?.removeEventListener("resize", invalidateRect);
       window.removeEventListener("pointerover", onOver, true);
       window.removeEventListener("pointerout", onWindowLeave, true);
       window.removeEventListener("pointerdown", onDown, true);

@@ -185,6 +185,8 @@ export class BoardRegion {
   private combatRow: CombatRowRenderer;
   private effectiveChildrenMap = new Map<string, string[]>();
   private cardById = new Map<string, CardDto>();
+  private selectableIdSet = new Set<string>();
+  private lastDropDrawKey = "";
   private lastState: BattlefieldState | null = null;
   private pendingDrop: { cardId: string; slot: { col: number; row: number } } | null = null;
   private lastDropCell: { col: number; row: number } | null = null;
@@ -697,6 +699,10 @@ export class BoardRegion {
       const dragging = dragTilt !== null;
       const poseY = dragging ? 0 : entry.pose.y;
       const targetY = entry.targetY + poseY;
+      const prevX = s.x;
+      const prevY = s.y;
+      const prevScaleX = s.scale.x;
+      const prevScaleY = s.scale.y;
       if (dragging && motionEnabled) {
         const positionBlend = dragPositionBlend(deltaMs);
         s.x += (entry.targetX - s.x) * positionBlend;
@@ -707,13 +713,6 @@ export class BoardRegion {
         s.x = lerp(s.x, entry.targetX, BATTLEFIELD_LERP, SNAP_PX);
         s.y = lerp(s.y, targetY, BATTLEFIELD_LERP, SNAP_PX);
       }
-      const cp = this.localToCanvas(s.x, s.y);
-      this.host.recordCardExit(id, {
-        x: cp.x,
-        y: cp.y,
-        scaleX: s.scale.x * this.container.worldTransform.a,
-        scaleY: s.scale.y * this.container.worldTransform.d,
-      });
       if (entry.gliding) {
         const dx = s.x - entry.targetX;
         const dy = s.y - entry.targetY;
@@ -762,7 +761,7 @@ export class BoardRegion {
         this.combatDim &&
         this.hoveredCardId !== s.card.id &&
         !this.isCombatant(s.card) &&
-        !this.lastState?.selectableCardIds?.includes(s.card.id);
+        !this.selectableIdSet.has(s.card.id);
       const curBright = (s.tint & 0xff) / 255;
       const nextBright = lerp(
         curBright,
@@ -796,6 +795,15 @@ export class BoardRegion {
       }
       const fx = s.fxScale;
       s.scale.set(entry.scaleBase * fx.x, entry.scaleBase * fx.y);
+      if (s.x !== prevX || s.y !== prevY || s.scale.x !== prevScaleX || s.scale.y !== prevScaleY) {
+        const cp = this.localToCanvas(s.x, s.y);
+        this.host.recordCardExit(id, {
+          x: cp.x,
+          y: cp.y,
+          scaleX: s.scale.x * this.container.worldTransform.a,
+          scaleY: s.scale.y * this.container.worldTransform.d,
+        });
+      }
       s.setElevation(
         dragging
           ? 1
@@ -840,6 +848,7 @@ export class BoardRegion {
     for (const c of this.lastState?.cards ?? []) prevCards.set(c.id, c);
     const isFirstState = this.lastState === null;
     this.lastState = state;
+    this.selectableIdSet = new Set(state.selectableCardIds ?? []);
     this.combatRowAttackerIds = new Set(state.combatRowAttackerIds ?? []);
     this.combatForwardIds = new Set(state.combatForwardIds ?? []);
     this.combatRowBlocks = state.combatRowBlocks ?? [];
@@ -1660,6 +1669,13 @@ export class BoardRegion {
       seed.scaleX / this.container.worldTransform.a,
       seed.scaleY / this.container.worldTransform.d,
     );
+    const cp = this.localToCanvas(sprite.x, sprite.y);
+    this.host.recordCardExit(card.id, {
+      x: cp.x,
+      y: cp.y,
+      scaleX: sprite.scale.x * this.container.worldTransform.a,
+      scaleY: sprite.scale.y * this.container.worldTransform.d,
+    });
 
     this.entries.set(card.id, {
       sprite,
@@ -2051,6 +2067,7 @@ export class BoardRegion {
   }
 
   hideGridSkeleton(): void {
+    this.lastDropDrawKey = "";
     if (this.skeletonDebug) {
       this.refreshSkeletonDebug();
       return;
@@ -2209,13 +2226,17 @@ export class BoardRegion {
 
   drawDropGrid(localX: number, localY: number): void {
     const grid = this.freshGrid();
-    const color = hexToNum(this.host.getTheme().gameTheme.activeAction.active);
-    const gfx = this.gridSkeletonGfx;
-    gfx.clear();
-
     const hoveredCell = dropCellFromPoint(grid, localX, localY);
     this.lastDropCell = hoveredCell ? { col: hoveredCell.col, row: hoveredCell.row } : null;
     const hoveredKey = hoveredCell ? cellKey(hoveredCell.col, hoveredCell.row) : null;
+    const dropKey = hoveredKey
+      ? `grid:${grid.cols}x${grid.rows}:${grid.originX}:${grid.originY}:${hoveredKey}`
+      : `invalid:${Math.round(localX)},${Math.round(localY)}:${grid.cols}x${grid.rows}`;
+    if (dropKey === this.lastDropDrawKey && this.gridSkeletonGfx.visible) return;
+    this.lastDropDrawKey = dropKey;
+    const color = hexToNum(this.host.getTheme().gameTheme.activeAction.active);
+    const gfx = this.gridSkeletonGfx;
+    gfx.clear();
 
     for (const cell of grid.cells) {
       if (cell.blocked) continue;
@@ -2244,6 +2265,9 @@ export class BoardRegion {
     this.lastDropCell = null;
     const zone = this.playArea();
     const color = hexToNum(this.host.getTheme().gameTheme.targeting.friendly);
+    const dropKey = `field:${zone.x}:${zone.y}:${zone.width}:${zone.height}:${color}`;
+    if (dropKey === this.lastDropDrawKey && this.gridSkeletonGfx.visible) return;
+    this.lastDropDrawKey = dropKey;
     const pad = GAP * 2;
     const gfx = this.gridSkeletonGfx;
     gfx.clear();

@@ -171,7 +171,7 @@ function registerTintedTextStyle(style: TextStyle): TextStyle {
   TINTED_TEXT_STYLES.push(style);
   return style;
 }
-const TEXT_RASTER_RESOLUTION = 5;
+const TEXT_RASTER_RESOLUTION = 3;
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -524,6 +524,8 @@ export class CardSprite extends Container {
   private imageAbort: AbortController | null = null;
   private imageRequestKey: string | null = null;
   private renderTier: CardRenderTier | undefined;
+  private lastSyncedRasterScale = -1;
+  private lastSyncedFlipping = false;
   private ownedImageTexture: Texture | null = null;
   private imageIsArtwork = false;
   private readonly kind: "battlefield" | "hand" | "zone";
@@ -560,7 +562,7 @@ export class CardSprite extends Container {
     this.cw = width;
     this.ch = height;
     this.eventMode = "static";
-    this.onRender = () => this.syncRasterTier();
+    this.syncRasterHook();
     this.cursor = "pointer";
 
     this.shadowGfx = new Graphics({ context: shadowContext(this.cw, this.ch) });
@@ -602,10 +604,10 @@ export class CardSprite extends Container {
     this.imageMask = new Graphics();
     this.imageMask.roundRect(0, 0, this.cw, this.ch, CARD_RADIUS);
     this.imageMask.fill(hexToNum(activeTheme.gameTheme.canvas.neutral));
+    this.imageMask.visible = false;
     this.printedFaceContainer.addChild(this.imageMask);
     this.imageSpr = new Sprite(Texture.EMPTY);
     this.imageSpr.setSize(this.cw, this.ch);
-    this.imageSpr.mask = this.imageMask;
     this.printedFaceContainer.addChild(this.imageSpr);
     this.liveHighlight = new CardLiveHighlight(() => this.onVisualChange?.());
     this.fitImageToSlot();
@@ -749,7 +751,9 @@ export class CardSprite extends Container {
         child !== this.ringGfx &&
         child !== this.pulseRing.gfx &&
         child !== this.promptReferenceGfx &&
-        child !== this.contentContainer
+        child !== this.contentContainer &&
+        child !== this.edgeGlowMask &&
+        child !== this.edgeGlowGfx
       ) {
         this.printedChromeContainer.addChild(child);
       }
@@ -761,6 +765,8 @@ export class CardSprite extends Container {
     this.contentContainer.addChild(this.roomDoorsGfx);
     this.contentContainer.addChild(this.printedChromeContainer);
     this.contentContainer.addChild(this.liveHighlight);
+    this.addChild(this.edgeGlowMask);
+    this.addChild(this.edgeGlowGfx);
     this.addChild(this.pulseRing.gfx);
     this.pivot.set(this.cw / 2, this.ch / 2);
     CardSprite.instances.add(this);
@@ -833,13 +839,18 @@ export class CardSprite extends Container {
     );
   }
 
+  private syncRasterHook(): void {
+    const needed = this.cardStyle() === "frame" || this.handRulesFace != null;
+    this.onRender = needed ? () => this.syncRasterTier() : null;
+  }
+
   private syncRasterTier(): void {
     const scale = this.projectedRasterScale();
-    this.handRulesFace?.setRasterProjection(
-      this.cw * scale,
-      this.ch * scale,
-      this.previewFlipPhase !== "idle",
-    );
+    const flipping = this.previewFlipPhase !== "idle";
+    if (scale === this.lastSyncedRasterScale && flipping === this.lastSyncedFlipping) return;
+    this.lastSyncedRasterScale = scale;
+    this.lastSyncedFlipping = flipping;
+    this.handRulesFace?.setRasterProjection(this.cw * scale, this.ch * scale, flipping);
     const tier = this.selectRasterTier(scale);
     if (tier === this.renderTier) return;
     this.renderTier = tier;
@@ -912,6 +923,9 @@ export class CardSprite extends Container {
     this.nameText.position.set(cw / 2, ch / 2);
     this.foilStar.x = cw - 3;
     this.pivot.set(cw / 2, ch / 2);
+    if (this.contentContainer.filterArea) {
+      this.contentContainer.filterArea.set(0, 0, cw, ch);
+    }
     if (this.promptReferenceColor != null) this.setPromptReference(this.promptReferenceColor);
     this.onReorient?.();
     this.updateHandRulesFace();
@@ -1181,6 +1195,7 @@ export class CardSprite extends Container {
       };
       this.handRulesFace.setActions(this.handRulesActions, this.onSelectHandRulesAction);
       this.handRulesFace.setHighlightedEffect(this.handRulesHighlight);
+      this.syncRasterHook();
     } else {
       this.handRulesFace.visible = active;
       if (active) this.updateHandRulesFace();
@@ -1226,7 +1241,11 @@ export class CardSprite extends Container {
     this.printedFaceContainer.visible = hidden || !this.handRulesView || pending;
     this.printedChromeContainer.visible = hidden || !this.handRulesView;
     this.imageSpr.visible = this._imageLoaded && !pending;
-    this.imageMask.visible = this.imageSpr.visible;
+    const needsImageMask =
+      this.imageSpr.visible &&
+      (this.imageIsArtwork || this.compactSquare || this.ownedImageTexture !== null);
+    this.imageSpr.mask = needsImageMask ? this.imageMask : null;
+    this.imageMask.visible = needsImageMask;
     this.placeholderGfx.visible = !this.imageSpr.visible;
     this.nameText.visible = !hidden && !this.imageSpr.visible;
     if (this.handRulesFace) {
@@ -1414,6 +1433,8 @@ export class CardSprite extends Container {
   }
 
   restyle(): void {
+    this.lastSyncedRasterScale = -1;
+    this.syncRasterHook();
     this.rebuildDecorations(true);
     this.loadImage();
   }
@@ -1754,7 +1775,8 @@ export class CardSprite extends Container {
     if (key === this.lastFilterKey) return;
     this.lastFilterKey = key;
     if (key === "none") {
-      this.contentContainer.filters = [];
+      this.contentContainer.filters = null;
+      this.contentContainer.filterArea = undefined;
       return;
     }
     if (!this.sickFilter) this.sickFilter = new ColorMatrixFilter();
@@ -1768,6 +1790,7 @@ export class CardSprite extends Container {
     } else {
       f.saturate(SUMMONING_FILTER.phasedSaturate, false);
     }
+    this.contentContainer.filterArea = new Rectangle(0, 0, this.cw, this.ch);
     this.contentContainer.filters = [f];
   }
   setIgnored(active: boolean): void {

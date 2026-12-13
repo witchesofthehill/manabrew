@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { CardDto } from "@/protocol/game";
 import type { Prompt } from "@/protocol";
 import type { PromptOutput } from "@/protocol";
@@ -75,13 +75,18 @@ export function useCombatState({
     if (engineHasBlocks) setBlockAssignments([]);
   }
 
-  const possibleDefenders =
-    currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackTargets : [];
+  const possibleDefenders = useMemo(
+    () =>
+      currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackTargets : [],
+    [currentPrompt],
+  );
   const multipleAttackDefenders = possibleDefenders.length > 1;
 
-  const attackerOptions =
-    currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackers : [];
-  const stagedTargetIds: Set<string> | null = (() => {
+  const attackerOptions = useMemo(
+    () => (currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackers : []),
+    [currentPrompt],
+  );
+  const stagedTargetIds = useMemo<Set<string> | null>(() => {
     if (promptType !== "chooseAttackers" || pendingAttackers.length === 0) return null;
     let acc: string[] | null = null;
     for (const id of pendingAttackers) {
@@ -89,10 +94,13 @@ export function useCombatState({
       acc = acc == null ? [...valid] : acc.filter((x) => valid.includes(x));
     }
     return new Set(acc ?? []);
-  })();
-  const defenderIsTargetable = (id: string): boolean =>
-    possibleDefenders.some((d) => d.id === id) &&
-    (stagedTargetIds == null || stagedTargetIds.has(id));
+  }, [promptType, pendingAttackers, attackerOptions]);
+  const defenderIsTargetable = useCallback(
+    (id: string): boolean =>
+      possibleDefenders.some((d) => d.id === id) &&
+      (stagedTargetIds == null || stagedTargetIds.has(id)),
+    [possibleDefenders, stagedTargetIds],
+  );
 
   // Per-attacker block legality the engine reported; drives which blocker→
   // attacker pairings are allowed (and the menace/error feedback in the UI).
@@ -162,12 +170,14 @@ export function useCombatState({
     }
   }
 
-  const playerIsTargetable =
-    promptType === "chooseAttackers"
-      ? (pid: string) => defenderIsTargetable(pid)
-      : promptType === "chooseBoardTargets"
-        ? (pid: string) => targetablePlayerIds.includes(pid)
-        : () => false;
+  const playerIsTargetable = useCallback(
+    (pid: string): boolean => {
+      if (promptType === "chooseAttackers") return defenderIsTargetable(pid);
+      if (promptType === "chooseBoardTargets") return targetablePlayerIds.includes(pid);
+      return false;
+    },
+    [promptType, defenderIsTargetable, targetablePlayerIds],
+  );
 
   function assignPendingToTarget(defenderId: string) {
     if (pendingAttackers.length === 0) return;

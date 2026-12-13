@@ -2187,6 +2187,17 @@ export class RulesCardPreviewLayer {
     this.container.alpha = 0;
   }
 
+  isAnimating(): boolean {
+    if (!this.container.visible) return false;
+    return (
+      this.pendingEntry ||
+      gsap.isTweening(this.container) ||
+      gsap.isTweening(this.container.scale) ||
+      gsap.isTweening(this.entrance) ||
+      this.highlightedEffectTween?.isActive() === true
+    );
+  }
+
   destroy(): void {
     this.unsubscribePreferences();
     if (this.spec?.flip) this.spec.flip.handleRef.current = null;

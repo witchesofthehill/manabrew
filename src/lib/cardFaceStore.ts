@@ -1,6 +1,6 @@
 import { APP_VERSION } from "@/lib/constants";
 import { CARD_GLINT_CACHE, offlineCacheAvailable } from "@/lib/cardGlintAssetCache";
-import type { CardRaster } from "@/lib/cardRenderTypes";
+import { retainCardRaster, type CardRaster } from "@/lib/cardRenderTypes";
 
 const STORE_PREFIX = "manabrew-card-faces-";
 const STORE_NAME = `${STORE_PREFIX}${APP_VERSION}-${CARD_GLINT_CACHE}`;
@@ -59,32 +59,49 @@ export async function readStoredCardFace(key: string): Promise<ImageBitmap | und
   }
 }
 
+function scheduleIdle(task: () => void): void {
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(() => task(), { timeout: 2000 });
+  } else {
+    setTimeout(task, 50);
+  }
+}
+
 export function storeCardFace(key: string, raster: CardRaster): void {
   if (!enabled()) return;
   const started = generation;
-  let canvas: OffscreenCanvas;
-  try {
-    canvas = new OffscreenCanvas(raster.width, raster.height);
-    canvas.getContext("2d")!.drawImage(raster, 0, 0);
-  } catch {
-    counters.storeFailures++;
-    return;
-  }
-  void (async () => {
-    const blob = await canvas.convertToBlob({ type: "image/webp", quality: FACE_QUALITY });
-    const [cache, url] = await Promise.all([openStore(), faceUrl(key)]);
-    if (started !== generation) return;
-    await cache.put(url, new Response(blob, { headers: { "content-type": blob.type } }));
-    counters.storeWrites++;
-    if (++writes % TRIM_EVERY_WRITES !== 0) return;
-    const keys = await cache.keys();
-    await Promise.all(
-      keys
-        .slice(0, Math.max(0, keys.length - MAX_STORED_FACES))
-        .map((request) => cache.delete(request)),
-    );
-  })().catch(() => {
-    counters.storeFailures++;
+  const release = retainCardRaster(raster);
+  scheduleIdle(() => {
+    if (started !== generation) {
+      release();
+      return;
+    }
+    let canvas: OffscreenCanvas;
+    try {
+      canvas = new OffscreenCanvas(raster.width, raster.height);
+      canvas.getContext("2d")!.drawImage(raster, 0, 0);
+    } catch {
+      counters.storeFailures++;
+      return;
+    } finally {
+      release();
+    }
+    void (async () => {
+      const blob = await canvas.convertToBlob({ type: "image/webp", quality: FACE_QUALITY });
+      const [cache, url] = await Promise.all([openStore(), faceUrl(key)]);
+      if (started !== generation) return;
+      await cache.put(url, new Response(blob, { headers: { "content-type": blob.type } }));
+      counters.storeWrites++;
+      if (++writes % TRIM_EVERY_WRITES !== 0) return;
+      const keys = await cache.keys();
+      await Promise.all(
+        keys
+          .slice(0, Math.max(0, keys.length - MAX_STORED_FACES))
+          .map((request) => cache.delete(request)),
+      );
+    })().catch(() => {
+      counters.storeFailures++;
+    });
   });
 }
 

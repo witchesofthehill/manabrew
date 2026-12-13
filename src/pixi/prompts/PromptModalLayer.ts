@@ -718,6 +718,13 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     state.scrollThumb.y = state.bodyTop + travel * (this.modalScrollOffset / this.modalScrollMax);
   }
 
+  protected hasScrollMotion(): boolean {
+    return (
+      this.modalScrollOffset !== this.modalScrollTarget ||
+      this.scryPoolScrollOffset !== this.scryPoolScrollTarget
+    );
+  }
+
   protected updateScrollMotion(deltaMs: number): void {
     const blend = 1 - Math.pow(0.5, Math.min(deltaMs, 50) / MODAL_SCROLL_HALF_LIFE_MS);
     if (this.modalScrollOffset !== this.modalScrollTarget) {

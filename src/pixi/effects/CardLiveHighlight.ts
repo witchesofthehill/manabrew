@@ -11,6 +11,42 @@ import { createGeneratedCardTexture } from "@/pixi/generatedCardTexture";
 import type { CardRaster } from "@/lib/cardRenderTypes";
 import { retainCardRaster } from "@/lib/cardRenderTypes";
 
+const liveHighlights = new Set<CardLiveHighlight>();
+let sharedHighlightListenersInstalled = false;
+let sharedHighlightUnsubscribePrefs: (() => void) | null = null;
+let sharedHighlightUnsubscribeAnims: (() => void) | null = null;
+let sharedHighlightReducedMotion: MediaQueryList | null = null;
+
+const onSharedHighlightSync = (): void => {
+  for (const highlight of liveHighlights) highlight.syncAnimationFromHost();
+};
+
+function registerLiveHighlight(highlight: CardLiveHighlight): void {
+  liveHighlights.add(highlight);
+  if (sharedHighlightListenersInstalled) return;
+  sharedHighlightListenersInstalled = true;
+  sharedHighlightUnsubscribePrefs = usePreferencesStore.subscribe((state, previous) => {
+    if (state.inGameAnimations !== previous.inGameAnimations) onSharedHighlightSync();
+  });
+  sharedHighlightUnsubscribeAnims = subscribeAnimationsEnabled(onSharedHighlightSync);
+  sharedHighlightReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  sharedHighlightReducedMotion.addEventListener("change", onSharedHighlightSync);
+  document.addEventListener("visibilitychange", onSharedHighlightSync);
+}
+
+function unregisterLiveHighlight(highlight: CardLiveHighlight): void {
+  liveHighlights.delete(highlight);
+  if (liveHighlights.size > 0 || !sharedHighlightListenersInstalled) return;
+  sharedHighlightListenersInstalled = false;
+  sharedHighlightUnsubscribePrefs?.();
+  sharedHighlightUnsubscribePrefs = null;
+  sharedHighlightUnsubscribeAnims?.();
+  sharedHighlightUnsubscribeAnims = null;
+  sharedHighlightReducedMotion?.removeEventListener("change", onSharedHighlightSync);
+  sharedHighlightReducedMotion = null;
+  document.removeEventListener("visibilitychange", onSharedHighlightSync);
+}
+
 export class CardLiveHighlight extends Container {
   private readonly surface = new Container();
   private readonly regions = new Container();
@@ -27,9 +63,6 @@ export class CardLiveHighlight extends Container {
   private readonly breathing = { scale: CARD_LIVE_PULSE.minScale, offsetY: 0 };
   private readonly ancestors: Container[] = [];
   private renderRoot: Container | null = null;
-  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  private readonly unsubscribePreferences: () => void;
-  private readonly unsubscribeAnimations: () => void;
   private readonly requestRender: () => void;
 
   constructor(requestRender: () => void) {
@@ -41,15 +74,14 @@ export class CardLiveHighlight extends Container {
     this.surface.addChild(this.regions, this.sourceClip);
     this.regions.mask = this.sourceClip;
     this.addChild(this.surface);
-    this.unsubscribePreferences = usePreferencesStore.subscribe((state, previous) => {
-      if (state.inGameAnimations !== previous.inGameAnimations) this.syncAnimation();
-    });
-    this.unsubscribeAnimations = subscribeAnimationsEnabled(this.syncAnimation);
-    this.reducedMotion.addEventListener("change", this.syncAnimation);
-    document.addEventListener("visibilitychange", this.syncAnimation);
+    registerLiveHighlight(this);
     this.on("added", this.bindAncestors);
     this.on("removed", this.bindAncestors);
     this.on("visibleChanged", this.syncAnimation);
+  }
+
+  syncAnimationFromHost(): void {
+    this.syncAnimation();
   }
 
   setSource(source: Sprite | null): void {
@@ -217,7 +249,7 @@ export class CardLiveHighlight extends Container {
       source.alpha <= 0 ||
       !this.parent ||
       document.hidden ||
-      this.reducedMotion.matches ||
+      sharedHighlightReducedMotion?.matches ||
       !animationsEnabled() ||
       !usePreferencesStore.getState().inGameAnimations
     )
@@ -281,10 +313,7 @@ export class CardLiveHighlight extends Container {
     this.off("visibleChanged", this.syncAnimation);
     this.setSource(null);
     this.pulse?.kill();
-    this.unsubscribePreferences();
-    this.unsubscribeAnimations();
-    this.reducedMotion.removeEventListener("change", this.syncAnimation);
-    document.removeEventListener("visibilitychange", this.syncAnimation);
+    unregisterLiveHighlight(this);
     super.destroy({ children: true });
   }
 }

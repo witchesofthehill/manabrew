@@ -118,6 +118,8 @@ import type { HandActionOption } from "@/stores/useGameUIStore";
 import { deriveCardRailState, parsePrintedCardRailMetadata } from "@/components/game/cardRailState";
 import { peekCard, useScryfallStore } from "@/stores/useScryfallStore";
 import { scryfallToSampleGameCard } from "@/lib/sampleGameCard";
+
+const EMPTY_STRING_ARRAY: string[] = [];
 import { haptic } from "@/lib/haptics";
 import type { GameRuntime, ManualTabletopApi } from "@/game";
 const HOVER_ALLOWED_PROMPTS = new Set<PromptType>([
@@ -1146,7 +1148,9 @@ export default function Game({ exitTo }: GameProps = {}) {
   const battlefieldContainerRef = useRef<HTMLDivElement>(null);
   const {
     draggingHandCard,
-    ghostPos,
+    ghostPosRef,
+    ghostCardRef,
+    dragFeedbackRef,
     isOverBattlefield,
     isOverHand,
     dragFeedback,
@@ -2239,6 +2243,38 @@ export default function Game({ exitTo }: GameProps = {}) {
     zoneCardPreview && externalPreviewActive ? { "toggle-card-view": togglePreviewView } : {},
     zonePreviewScope,
   );
+  const playableIds = useMemo(
+    () =>
+      new Set<string>(
+        promptType === "chooseAction"
+          ? (chooseActionInput?.actions ?? []).flatMap((a) =>
+              a.type === "cast" || a.type === "activateAbility" ? [a.cardId] : [],
+            )
+          : [],
+      ),
+    [promptType, chooseActionInput],
+  );
+  useEffect(() => {
+    if (!import.meta.env.DEV || typeof document === "undefined" || !gameView) return;
+    document.documentElement.dataset.manabrewGameDebug = JSON.stringify({
+      promptType,
+      actions: chooseActionInput?.actions ?? [],
+      playableIds: [...playableIds],
+      hand: gameView.players.map((player) => ({
+        id: player.id,
+        name: player.name,
+        hand: player.hand.map((card) => ({ id: card.id, name: card.identity.name })),
+      })),
+      battlefield: gameView.battlefield.map((card) => ({
+        id: card.id,
+        name: card.identity.name,
+        tapped: card.tapped,
+        types: card.types,
+      })),
+      step: gameView.step,
+      priorityPlayerId: gameView.priorityPlayerId,
+    });
+  }, [gameView, promptType, chooseActionInput, playableIds]);
   const completed = (gameView?.gameOver ?? false) || activePrompt?.input.type === "gameOver";
   const managedReturn = !!peekGauntletMatch(gauntletId) || !!peekLimitedMatchReturn();
   const postGame = usePostGame(completed, managedReturn);
@@ -2274,33 +2310,6 @@ export default function Game({ exitTo }: GameProps = {}) {
   }
   if (!gameView || isPrefetchingCards || !me || !introDone) {
     return <GameLoadingScreen debugInfo={debugInfo} onComplete={handleLoadingComplete} />;
-  }
-  const playableIds = new Set<string>(
-    promptType === "chooseAction"
-      ? (chooseActionInput?.actions ?? []).flatMap((a) =>
-          a.type === "cast" || a.type === "activateAbility" ? [a.cardId] : [],
-        )
-      : [],
-  );
-  if (import.meta.env.DEV && typeof document !== "undefined") {
-    document.documentElement.dataset.manabrewGameDebug = JSON.stringify({
-      promptType,
-      actions: chooseActionInput?.actions ?? [],
-      playableIds: [...playableIds],
-      hand: gameView.players.map((player) => ({
-        id: player.id,
-        name: player.name,
-        hand: player.hand.map((card) => ({ id: card.id, name: card.identity.name })),
-      })),
-      battlefield: gameView.battlefield.map((card) => ({
-        id: card.id,
-        name: card.identity.name,
-        tapped: card.tapped,
-        types: card.types,
-      })),
-      step: gameView.step,
-      priorityPlayerId: gameView.priorityPlayerId,
-    });
   }
 
   const turnFlashPlayerId = activeFlash?.kind === "turn" ? activeFlash.playerId : null;
@@ -2708,7 +2717,7 @@ export default function Game({ exitTo }: GameProps = {}) {
           pendingAttacker={pendingAttacker}
           pendingBlocker={pendingBlocker}
           damageOrder={damageOrder}
-          damageOrderBlockerIds={damageOrderInput?.blockerIds ?? []}
+          damageOrderBlockerIds={damageOrderInput?.blockerIds ?? EMPTY_STRING_ARRAY}
           selectedAttackDefenderId={attackDefenderId}
           blockAssignments={blockAssignments}
           combatAssignments={combatAssignments}
@@ -3096,8 +3105,11 @@ export default function Game({ exitTo }: GameProps = {}) {
         (!draggingIsPermanent || isOverHand) &&
         createPortal(
           <div
-            className="fixed pointer-events-none z-[9999]"
-            style={{ left: ghostPos.x - ghostCardW / 2, top: ghostPos.y - ghostCardH / 2 }}
+            ref={ghostCardRef}
+            className="fixed left-0 top-0 pointer-events-none z-[9999]"
+            style={{
+              transform: `translate3d(${ghostPosRef.current.x}px, ${ghostPosRef.current.y}px, 0) translate(-50%, -50%)`,
+            }}
           >
             <Card
               card={draggingHandCard}
@@ -3112,9 +3124,13 @@ export default function Game({ exitTo }: GameProps = {}) {
         dragFeedback &&
         createPortal(
           <div
+            ref={dragFeedbackRef}
             role="status"
-            className="pointer-events-none fixed z-[10000] max-w-[min(18rem,80vw)] -translate-x-1/2 rounded-full border border-border bg-card/95 px-3 py-2 text-center text-ui-meta font-semibold text-foreground shadow-xl backdrop-blur-sm"
-            style={{ left: ghostPos.x, top: ghostPos.y + ghostCardH / 2 + 12 }}
+            className="pointer-events-none fixed left-0 z-[10000] max-w-[min(18rem,80vw)] rounded-full border border-border bg-card/95 px-3 py-2 text-center text-ui-meta font-semibold text-foreground shadow-xl backdrop-blur-sm"
+            style={{
+              top: ghostCardH / 2 + 12,
+              transform: `translate3d(${ghostPosRef.current.x}px, ${ghostPosRef.current.y}px, 0) translateX(-50%)`,
+            }}
           >
             {dragFeedback}
           </div>,

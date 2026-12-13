@@ -48,6 +48,8 @@ export class HandController {
   private hitZones: HandHitZone[] = [];
   private hoveredIndex: number | null = null;
   private hoveredCardId: string | null = null;
+  private lastHoverX = Number.NaN;
+  private lastHoverY = Number.NaN;
   private hoverHoldTimer: number | null = null;
   private hoverHeld = false;
   private pendingLeaveIndex: number | null = null;
@@ -396,9 +398,16 @@ export class HandController {
   updateHoverAt(x: number, y: number, trigger?: PreviewPointerInput): void {
     const hit = this.hitAt(x, y);
     if (!hit) {
+      this.lastHoverX = Number.NaN;
+      this.lastHoverY = Number.NaN;
       this.clearHover();
       return;
     }
+    if (this.hoveredIndex === hit.index && x === this.lastHoverX && y === this.lastHoverY) {
+      return;
+    }
+    this.lastHoverX = x;
+    this.lastHoverY = y;
     this.setHovered(hit, trigger);
   }
 

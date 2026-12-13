@@ -23,9 +23,10 @@ import { registerPixiApp } from "./visibility";
 import {
   HAND_ACTIONS_CLEAR_DELAY_MS,
   HAND_ACTIONS_GAP_PX,
-  PIXI_MAX_FPS,
+  PIXI_TICKER_MAX_FPS,
   Z_HAND_ACTIONS_MENU,
 } from "./constants";
+import { overlayResolution } from "./overlay/overlayRuntime";
 import { HandCardActions } from "@/components/game/zones/HandCardActions";
 import { useCardFaces } from "@/hooks/useCardFaces";
 import { useKeybindings } from "@/hooks/useKeybindings";
@@ -260,14 +261,19 @@ export function BoardCanvasSurface({
     void (async () => {
       try {
         if (import.meta.env.DEV) Object.assign(window, { __mbBoardApp: app });
+        const parent = canvas.parentElement;
+        const initWidth = Math.max(1, parent?.clientWidth ?? canvas.clientWidth);
+        const initHeight = Math.max(1, parent?.clientHeight ?? canvas.clientHeight);
         await app.init({
           canvas,
           preference: "webgl",
-          gcActive: false,
+          gcActive: true,
+          gcMaxUnusedTime: 120_000,
+          gcFrequency: 30_000,
           backgroundAlpha: 0,
           antialias: true,
           autoDensity: true,
-          resolution: Math.min(2, window.devicePixelRatio || 1),
+          resolution: overlayResolution(initWidth, initHeight),
         });
         initSettled = true;
         if (disposed || appRef.current !== app) {
@@ -279,7 +285,7 @@ export function BoardCanvasSurface({
           return;
         }
 
-        app.ticker.maxFPS = PIXI_MAX_FPS;
+        app.ticker.maxFPS = PIXI_TICKER_MAX_FPS;
         unregisterVisibility = registerPixiApp(app);
 
         const newScene = createScene(app, {
@@ -330,7 +336,6 @@ export function BoardCanvasSurface({
         newScene.setTheme(theme);
         newScene.setHandCardStyle(usePreferencesStore.getState().handCardStyle);
 
-        const parent = canvas.parentElement;
         if (parent) newScene.resize(parent.clientWidth, parent.clientHeight);
         newScene.setOnHandReserveChange((px) => {
           reserveRef.current = px;
@@ -386,7 +391,12 @@ export function BoardCanvasSurface({
     playmatSettings: r.playmatSettings,
     color: r.color,
   }));
-  const playersKey = JSON.stringify(players);
+  const playersKey = regions
+    .map((r) => {
+      const s = r.playmatSettings;
+      return `${r.playerId}:${r.isLocal ? 1 : 0}:${r.playmat ?? ""}:${r.color ?? ""}:${s?.opacity ?? ""}:${s?.texture ?? ""}:${s?.borderWidth ?? ""}:${s?.borderColor ?? ""}:${s?.fit ?? ""}:${s?.offsetX ?? ""}:${s?.offsetY ?? ""}:${s?.zoom ?? ""}:${s?.blur ?? ""}:${s?.brightness ?? ""}:${s?.color ?? ""}`;
+    })
+    .join("|");
   const opponentIds = regions.filter((r) => !r.isLocal).map((r) => r.playerId);
 
   const reconfigure = useCallback(() => {
@@ -404,7 +414,6 @@ export function BoardCanvasSurface({
       handViewportScale,
     });
     const { layout } = result;
-    s.setFocusLocked(focusLocked);
     s.configure(players, layout, result.scales);
     s.setHandScale(result.handScale);
     const next: BoardCanvasLayout = {
@@ -424,13 +433,19 @@ export function BoardCanvasSurface({
     playersKey,
     cardSizeMultiplier,
     handViewportScale,
-
     layoutPolicy,
     opponentLayout,
-    focusLocked,
     effectiveBottomReserve,
     showPlayerBars,
   ]);
+  const reconfigureRef = useRef(reconfigure);
+  useEffect(() => {
+    reconfigureRef.current = reconfigure;
+  }, [reconfigure]);
+
+  useEffect(() => {
+    scene?.setFocusLocked(focusLocked);
+  }, [scene, focusLocked]);
 
   useEffect(() => {
     layoutPolicyRef.current = layoutPolicy;
@@ -454,13 +469,13 @@ export function BoardCanvasSurface({
         const { width, height } = entry.contentRect;
         if (width > 0 && height > 0) {
           scene.resize(width, height);
-          reconfigure();
+          reconfigureRef.current();
         }
       }
     });
     observer.observe(parent);
     return () => observer.disconnect();
-  }, [scene, reconfigure]);
+  }, [scene]);
 
   // Push only the regions whose state object actually changed (the parent may
   // re-create the `regions` array on unrelated renders); reset on a new scene so

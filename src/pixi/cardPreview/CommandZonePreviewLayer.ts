@@ -248,6 +248,15 @@ export class CommandZonePreviewLayer {
     entry.sprite.setPreviewFace(entry.face);
   }
 
+  isAnimating(): boolean {
+    if (!this.container.visible) return false;
+    return (
+      gsap.isTweening(this.container) ||
+      gsap.isTweening(this.container.scale) ||
+      this.entries.some((entry) => !entry.sprite.previewPresentationReady)
+    );
+  }
+
   destroy(): void {
     this.unsubscribePreferences();
     if (this.spec?.flip) this.spec.flip.handleRef.current = null;

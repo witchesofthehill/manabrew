@@ -507,6 +507,39 @@ export function sameGameOverPresentation(
   );
 }
 
+function samePromptGameView(left: PromptOverlaySpec, right: PromptOverlaySpec): boolean {
+  const a = left.gameView;
+  const b = right.gameView;
+  if (a === b) return true;
+  const promptType = left.currentPrompt?.input.type;
+  if (
+    promptType === "chooseCombatDamageAssignment" ||
+    promptType === "chooseDamageAssignmentOrder" ||
+    promptType === "diceRolled"
+  ) {
+    return false;
+  }
+  if (
+    a.turn !== b.turn ||
+    a.step !== b.step ||
+    a.activePlayerId !== b.activePlayerId ||
+    a.priorityPlayerId !== b.priorityPlayerId ||
+    (a.stack.length === 0) !== (b.stack.length === 0) ||
+    a.players.length !== b.players.length
+  ) {
+    return false;
+  }
+  const aAttacking = a.battlefield.some((card) => card.isAttacking);
+  const bAttacking = b.battlefield.some((card) => card.isAttacking);
+  if (aAttacking !== bAttacking) return false;
+  for (let i = 0; i < a.players.length; i++) {
+    const pa = a.players[i]!;
+    const pb = b.players[i]!;
+    if (pa.id !== pb.id || pa.name !== pb.name || pa.status !== pb.status) return false;
+  }
+  return true;
+}
+
 export function samePromptPresentation(
   left: PromptOverlaySpec | null,
   right: PromptOverlaySpec | null,
@@ -515,7 +548,7 @@ export function samePromptPresentation(
   if (!left || !right) return false;
   if (
     left.currentPrompt !== right.currentPrompt ||
-    left.gameView !== right.gameView ||
+    !samePromptGameView(left, right) ||
     !sameOptionalStringRecord(left.playerAvatars, right.playerAvatars) ||
     left.turnColor !== right.turnColor ||
     left.sourceDeckCard !== right.sourceDeckCard ||

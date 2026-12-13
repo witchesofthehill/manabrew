@@ -3,7 +3,8 @@ import { isCoarsePointer } from "@/lib/responsive";
 import { PIXI_MAX_FPS } from "../constants";
 
 const MAX_BACKING_PIXELS = 8_388_608;
-const MIN_FRAME_INTERVAL_MS = 1000 / PIXI_MAX_FPS;
+const FRAME_JITTER_TOLERANCE_MS = 1.5;
+const MIN_FRAME_INTERVAL_MS = 1000 / PIXI_MAX_FPS - FRAME_JITTER_TOLERANCE_MS;
 const PHONE_SHORT_EDGE = 700;
 const PHONE_RESOLUTION_CAP = 1.5;
 const DEFAULT_RESOLUTION_CAP = 2;

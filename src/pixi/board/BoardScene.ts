@@ -12,6 +12,7 @@ import {
 import type { BattlefieldCardStyle, InlineCardStyle } from "@/stores/usePreferencesStore";
 import type { HandCardControlsSpec } from "../HandCardControls";
 import type { HandActionOption } from "@/stores/useGameUIStore";
+import { overlayResolution } from "../overlay/overlayRuntime";
 import { hexToNum, mixNum } from "../colorUtils";
 import type { Theme } from "@/hooks/useTheme";
 import { getTheme } from "@/hooks/useTheme";
@@ -117,8 +118,9 @@ export class BoardScene {
   private canvasW = 0;
   private canvasH = 0;
   private canvasDomRect: DOMRect | null = null;
-  private canvasDomRectFrame = -1;
-  private domRectTick = 0;
+  private rectInvalidator = () => {
+    this.canvasDomRect = null;
+  };
   private boardWidth = 0;
   private topHeight = 0;
   private destroyed = false;
@@ -204,6 +206,8 @@ export class BoardScene {
 
   private hoveredCardId: string | null = null;
   private hoveredRegionRef: BoardRegion | null = null;
+  private lastHoverMoveX = Number.NaN;
+  private lastHoverMoveY = Number.NaN;
   private hoverClearTimer: number | null = null;
 
   private actionPanelLeft: number | null = null;
@@ -278,7 +282,7 @@ export class BoardScene {
     this.collapseVeil.zIndex = 5550;
     this.root.addChild(this.collapseVeil);
 
-    this.dividers = new BattlefieldDividers(this.theme, () => this.overlayInvalidation?.());
+    this.dividers = new BattlefieldDividers(this.theme, () => {});
     this.dividers.root.zIndex = 5610;
     this.root.addChild(this.dividers.root);
 
@@ -339,6 +343,9 @@ export class BoardScene {
       }
     };
     window.addEventListener("pointermove", this.cursorListener);
+    window.addEventListener("resize", this.rectInvalidator);
+    window.addEventListener("scroll", this.rectInvalidator, true);
+    window.visualViewport?.addEventListener("resize", this.rectInvalidator);
     this.canvasLeaveListener = () => this.hand?.clearHover();
     this.app.canvas.addEventListener("pointerleave", this.canvasLeaveListener);
     app.stage.on("pointerleave", this.canvasLeaveListener);
@@ -841,7 +848,11 @@ export class BoardScene {
 
   private updateHoveredOpponent(canvasX: number, canvasY: number): void {
     if (this.pinchStart) return;
-    const local = this.root.toLocal(new Point(canvasX, canvasY));
+    const local = this.root.toLocal(
+      RECT_SCRATCH_A.set(canvasX, canvasY),
+      undefined,
+      RECT_SCRATCH_A,
+    );
     const localX = local.x;
     const localY = local.y;
     const n = this.opponentIds.length;
@@ -1324,17 +1335,16 @@ export class BoardScene {
   }
 
   private canvasRect(): DOMRect {
-    const frame = this.domRectTick;
-    if (this.canvasDomRectFrame !== frame || !this.canvasDomRect) {
+    if (!this.canvasDomRect) {
       this.canvasDomRect = this.app.canvas.getBoundingClientRect();
-      this.canvasDomRectFrame = frame;
     }
     return this.canvasDomRect;
   }
 
   resize(width: number, height: number): void {
     if (this.destroyed) return;
-    this.app.renderer.resize(width, height);
+    this.canvasDomRect = null;
+    this.app.renderer.resize(width, height, overlayResolution(width, height));
     this.dragHandler.setContainerSize(width, height);
     this.canvasW = width;
     this.canvasH = height;
@@ -1688,6 +1698,15 @@ export class BoardScene {
     });
     sprite.on("pointermove", (e: FederatedPointerEvent) => {
       if (e.pointerType !== "touch" && region) {
+        if (
+          this.hoveredCardId === sprite.card.id &&
+          e.global.x === this.lastHoverMoveX &&
+          e.global.y === this.lastHoverMoveY
+        ) {
+          return;
+        }
+        this.lastHoverMoveX = e.global.x;
+        this.lastHoverMoveY = e.global.y;
         this.setBattlefieldCardHovered(region, sprite, true, e);
       }
     });
@@ -2101,7 +2120,6 @@ export class BoardScene {
     for (const fan of this.opponentHands.values()) fan.animate();
     this.playerBars.tick();
     this.animateFloaters(frameRatio);
-    this.domRectTick++;
     this.captureStackSeeds();
     const handReserve = this.handReserveBottom();
     if (this.handReserveCb && handReserve !== this.lastEmittedHandReserve) {
@@ -2399,6 +2417,9 @@ export class BoardScene {
     if (import.meta.env.DEV) useGameDevStore.getState().setPixiPerfStats(null);
     this.cancelHoverClear();
     window.removeEventListener("pointermove", this.cursorListener);
+    window.removeEventListener("resize", this.rectInvalidator);
+    window.removeEventListener("scroll", this.rectInvalidator, true);
+    window.visualViewport?.removeEventListener("resize", this.rectInvalidator);
     window.removeEventListener("pointercancel", this.gestureCancelListener);
     this.app.canvas.removeEventListener("pointerdown", this.pinchDownListener);
     window.removeEventListener("pointermove", this.pinchMoveListener);

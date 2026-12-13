@@ -22,16 +22,90 @@ import {
   type CardPose,
 } from "@/lib/cardLighting";
 
+const FOIL_SWEEP_PERIOD_S = 6.4;
+const liveFoils = new Set<CardFoil>();
+const animatedFoils = new Set<CardFoil>();
+let sharedListenersInstalled = false;
+let sharedUnsubscribePrefs: (() => void) | null = null;
+let sharedUnsubscribeFinish: (() => void) | null = null;
+let sharedReducedMotion: MediaQueryList | null = null;
+let sharedSweepTickerInstalled = false;
+
+const onSharedAnimationChange = (): void => {
+  for (const foil of liveFoils) foil.syncAnimationFromHost();
+};
+
+const onSharedFinishChange = (): void => {
+  for (const foil of liveFoils) foil.syncFinishFromHost();
+};
+
+const onSharedSweepTick = (): void => {
+  if (animatedFoils.size === 0) {
+    gsap.ticker.remove(onSharedSweepTick);
+    sharedSweepTickerInstalled = false;
+    return;
+  }
+  const phase = ((performance.now() / 1000) * Math.PI * 2) / FOIL_SWEEP_PERIOD_S;
+  const px = 0.5 + Math.sin(phase) * 0.18;
+  const py = 0.5 + Math.sin(phase * 2) * 0.12;
+  for (const foil of animatedFoils) foil.applySharedShimmer(px, py);
+};
+
+function registerFoil(foil: CardFoil): void {
+  liveFoils.add(foil);
+  if (sharedListenersInstalled) return;
+  sharedListenersInstalled = true;
+  sharedUnsubscribePrefs = usePreferencesStore.subscribe((state, previous) => {
+    if (state.inGameAnimations !== previous.inGameAnimations) onSharedAnimationChange();
+  });
+  sharedUnsubscribeFinish = useCardFinishPreview.subscribe((state, previous) => {
+    if (state.mode !== previous.mode) onSharedFinishChange();
+  });
+  sharedReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  sharedReducedMotion.addEventListener("change", onSharedAnimationChange);
+  document.addEventListener("visibilitychange", onSharedAnimationChange);
+}
+
+function unregisterFoil(foil: CardFoil): void {
+  liveFoils.delete(foil);
+  animatedFoils.delete(foil);
+  if (animatedFoils.size === 0 && sharedSweepTickerInstalled) {
+    gsap.ticker.remove(onSharedSweepTick);
+    sharedSweepTickerInstalled = false;
+  }
+  if (liveFoils.size > 0 || !sharedListenersInstalled) return;
+  sharedListenersInstalled = false;
+  sharedUnsubscribePrefs?.();
+  sharedUnsubscribePrefs = null;
+  sharedUnsubscribeFinish?.();
+  sharedUnsubscribeFinish = null;
+  sharedReducedMotion?.removeEventListener("change", onSharedAnimationChange);
+  sharedReducedMotion = null;
+  document.removeEventListener("visibilitychange", onSharedAnimationChange);
+}
+
+function setFoilAnimated(foil: CardFoil, active: boolean): void {
+  if (active) {
+    animatedFoils.add(foil);
+    if (!sharedSweepTickerInstalled) {
+      sharedSweepTickerInstalled = true;
+      gsap.ticker.add(onSharedSweepTick);
+    }
+  } else {
+    animatedFoils.delete(foil);
+    if (animatedFoils.size === 0 && sharedSweepTickerInstalled) {
+      gsap.ticker.remove(onSharedSweepTick);
+      sharedSweepTickerInstalled = false;
+    }
+  }
+}
+
 export class CardFoil extends Container {
   private finish: CardFoilShader | null = null;
   private sheen: CardFoilMesh | null = null;
-  private sweep: gsap.core.Tween | null = null;
-  private readonly pose = { phase: 0 };
   private readonly localPointer = new Point();
   private pointerParent: Container | null = null;
   private hovered = false;
-  private readonly unsubscribePreferences: () => void;
-  private readonly unsubscribeFinish: () => void;
   private enabled = false;
   private hasTexture = false;
   private texture: Texture | null = null;
@@ -41,7 +115,9 @@ export class CardFoil extends Container {
   private physicalFoil = false;
   private cosmetics?: CardCosmetics;
   private etched = false;
-  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private surfaceW = -1;
+  private surfaceH = -1;
+  private surfaceRadius = -1;
   private readonly requestRender: () => void;
   private lighting: CardLightingMode = "pointer";
   private readonly cardNormal = new Float32Array([0, 0, 1]);
@@ -52,20 +128,35 @@ export class CardFoil extends Container {
     this.eventMode = "none";
     this.interactiveChildren = false;
     this.visible = false;
-    this.unsubscribePreferences = usePreferencesStore.subscribe((state, previous) => {
-      if (state.inGameAnimations !== previous.inGameAnimations) this.syncAnimation();
-    });
-    this.unsubscribeFinish = useCardFinishPreview.subscribe((state, previous) => {
-      if (state.mode !== previous.mode) this.syncFinish();
-    });
-    this.reducedMotion.addEventListener("change", this.syncAnimation);
-    document.addEventListener("visibilitychange", this.syncAnimation);
+    registerFoil(this);
     this.on("added", this.bindPointer);
     this.on("removed", this.bindPointer);
     this.onRender = () => {
+      if (!this.finish) return;
       this.syncAnimation();
-      this.finish?.update(this.canAnimate() ? performance.now() / 1000 : 0, this.hovered);
+      this.finish.update(this.canAnimate() ? performance.now() / 1000 : 0, this.hovered);
     };
+  }
+
+  syncAnimationFromHost(): void {
+    this.syncAnimation();
+  }
+
+  syncFinishFromHost(): void {
+    this.syncFinish();
+  }
+
+  applySharedShimmer(px: number, py: number): void {
+    if (!this.finish || !this.canAnimate()) {
+      this.syncAnimation();
+      return;
+    }
+    if (!this.hovered) {
+      const pointer = this.finish.uniforms.pointer;
+      pointer[0] = px;
+      pointer[1] = py;
+    }
+    this.requestRender();
   }
 
   private readonly bindPointer = (): void => {
@@ -120,13 +211,16 @@ export class CardFoil extends Container {
 
   private readonly syncAnimation = (): void => {
     if (!this.finish) return;
-    this.finish.setTexture(this.surfaceVisible() ? this.texture : null, this.textureUvs);
+    const visible = this.surfaceVisible();
+    this.finish.setTexture(visible ? this.texture : null, this.textureUvs);
     if (this.sourceSprite)
       this.sourceSprite.renderable =
         this.sourceRenderable &&
         !(this.visible && this.sheen?.rendered && this.finish.uniforms.heatDeformation > 0);
-    if (!this.canAnimate()) {
-      this.sweep?.pause();
+    const animate =
+      visible && animationsEnabled() && usePreferencesStore.getState().inGameAnimations;
+    if (!animate) {
+      setFoilAnimated(this, false);
       if (
         (!animationsEnabled() || !usePreferencesStore.getState().inGameAnimations) &&
         (this.finish.uniforms.pointer[0] !== 0.5 || this.finish.uniforms.pointer[1] !== 0.5)
@@ -136,31 +230,21 @@ export class CardFoil extends Container {
       }
       return;
     }
-    if (this.sweep) {
-      this.sweep.resume();
-      return;
-    }
-    this.sweep = gsap.to(this.pose, {
-      phase: Math.PI * 2,
-      duration: 6.4,
-      ease: "none",
-      repeat: -1,
-      onUpdate: () => {
-        if (!this.canAnimate()) {
-          this.syncAnimation();
-          return;
-        }
-        const pointer = this.finish!.uniforms.pointer;
-        if (!this.hovered) {
-          pointer[0] = 0.5 + Math.sin(this.pose.phase) * 0.18;
-          pointer[1] = 0.5 + Math.sin(this.pose.phase * 2) * 0.12;
-        }
-        this.requestRender();
-      },
-    });
+    setFoilAnimated(this, true);
   };
 
   setSurface(width: number, height: number, radius: number, _theme: Theme): void {
+    if (
+      this.finish &&
+      this.surfaceW === width &&
+      this.surfaceH === height &&
+      this.surfaceRadius === radius
+    ) {
+      return;
+    }
+    this.surfaceW = width;
+    this.surfaceH = height;
+    this.surfaceRadius = radius;
     if (!this.finish) {
       this.finish = createCardFoilShader(this.requestRender);
       this.sheen = new CardFoilMesh(this.finish);
@@ -168,7 +252,8 @@ export class CardFoil extends Container {
       this.addChild(this.sheen);
     }
     this.sheen!.scale.set(width, height);
-    this.finish.uniforms.uSize.set([width, height]);
+    this.finish.uniforms.uSize[0] = width;
+    this.finish.uniforms.uSize[1] = height;
     this.finish.uniforms.uRadius = radius;
     this.syncFinish();
   }
@@ -206,6 +291,8 @@ export class CardFoil extends Container {
   }
 
   setAppearance(foil: boolean, cosmetics?: CardCosmetics, etched = false): void {
+    if (this.physicalFoil === foil && this.cosmetics === cosmetics && this.etched === etched)
+      return;
     this.physicalFoil = foil;
     this.cosmetics = cosmetics;
     this.etched = etched;
@@ -227,15 +314,11 @@ export class CardFoil extends Container {
   override destroy(_options?: DestroyOptions): void {
     if (this.sourceSprite) this.sourceSprite.renderable = this.sourceRenderable;
     this.onRender = null;
-    this.sweep?.kill();
+    unregisterFoil(this);
     this.pointerParent?.off("pointermove", this.movePointer);
     this.pointerParent?.off("pointerleave", this.leavePointer);
     this.off("added", this.bindPointer);
     this.off("removed", this.bindPointer);
-    this.unsubscribePreferences();
-    this.unsubscribeFinish();
-    this.reducedMotion.removeEventListener("change", this.syncAnimation);
-    document.removeEventListener("visibilitychange", this.syncAnimation);
     super.destroy({ children: true });
     this.finish?.destroy();
     this.finish = null;

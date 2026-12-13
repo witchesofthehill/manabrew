@@ -26,6 +26,8 @@ const HOVER_EASE = "power2.out";
 const PEEK_HOLD_S = 1.2;
 const COLLAPSE_MS = 0.2;
 const COLLAPSE_EASE = "power3.out";
+const STACK_STAGGER_MS = 140;
+const STACK_FACE_WAIT_CAP_MS = 450;
 const BTN_W = 18;
 const BTN_H = 64;
 const BTN_RADIUS = 5;
@@ -58,6 +60,7 @@ export class StackLayer implements StackAnchorProvider {
   private bounds: ScreenBounds | null = null;
   private flashSprite: CardSprite | null = null;
   private flashToken: string | null = null;
+  private flashWaitTimer: ReturnType<typeof setTimeout> | null = null;
   private promptReferenceId: string | null = null;
   private promptReferenceColor: number | null = null;
 
@@ -77,6 +80,10 @@ export class StackLayer implements StackAnchorProvider {
 
   private peeking = false;
   private peekTimer: gsap.core.Tween | null = null;
+  private entrancePumpTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastRevealAt = 0;
+  private headWaitCardId: string | null = null;
+  private headWaitStartedAt = 0;
   private prevCardIds = new Set<string>();
   private builtCardWidth: number = GAME_CARD_SIZES.preview.width;
   private prevFanOut: boolean | null = null;
@@ -234,6 +241,7 @@ export class StackLayer implements StackAnchorProvider {
             this.layout();
             this.callbacks.onRenderRequested?.();
           },
+          () => this.pumpEntranceQueue(),
         );
         this.container.addChild(sprite.container);
         this.sprites.set(card.id, sprite);
@@ -271,18 +279,117 @@ export class StackLayer implements StackAnchorProvider {
       this.callbacks.onHover(nextHoveredId);
     }
 
-    const hasNewCard = spec.cards.some((c) => !this.prevCardIds.has(c.id));
+    const newCards = spec.cards.filter((c) => !this.prevCardIds.has(c.id));
+    const hasNewCard = newCards.length > 0;
     this.prevCardIds = new Set(spec.cards.map((c) => c.id));
-    if (spec.collapsed && hasNewCard && spec.cards.length > 0) this.triggerPeek();
+    if (spec.cards.length === 0) {
+      this.clearEntrancePump();
+      this.lastRevealAt = 0;
+      this.headWaitCardId = null;
+      this.headWaitStartedAt = 0;
+    } else if (
+      newCards.some((c) => c.isCasting || spec.flash?.card.id === c.sourceId) &&
+      this.hasPendingEntrances()
+    ) {
+      this.flushPendingEntrances();
+    }
 
     this.syncFlash();
     this.setPromptReference(this.promptReferenceId, this.promptReferenceColor);
     this.updatingSpec = false;
     this.layout();
+    this.pumpEntranceQueue();
+    if (spec.collapsed && hasNewCard && spec.cards.length > 0 && !this.hasPendingEntrances()) {
+      this.triggerPeek();
+    }
+  }
+
+  private clearEntrancePump(): void {
+    if (this.entrancePumpTimer) {
+      clearTimeout(this.entrancePumpTimer);
+      this.entrancePumpTimer = null;
+    }
+  }
+
+  private pumpEntranceQueue(): void {
+    this.clearEntrancePump();
+    let headCardId: string | null = null;
+    let headSprite: StackCardSprite | null = null;
+    for (const card of this.spec.cards) {
+      const sprite = this.sprites.get(card.id);
+      if (sprite?.isWaitingToEnter) {
+        headCardId = card.id;
+        headSprite = sprite;
+        break;
+      }
+    }
+    if (!headSprite || !headCardId) {
+      this.headWaitCardId = null;
+      this.headWaitStartedAt = 0;
+      return;
+    }
+    const now = performance.now();
+    if (this.headWaitCardId !== headCardId) {
+      this.headWaitCardId = headCardId;
+      this.headWaitStartedAt = now;
+    }
+    const drawWait = animationsEnabled() ? (this.callbacks.getEntranceDelayMs?.() ?? 0) : 0;
+    const staggerWait =
+      this.lastRevealAt > 0 ? Math.max(0, this.lastRevealAt + STACK_STAGGER_MS - now) : 0;
+    const timeWait = Math.max(drawWait, staggerWait);
+    if (timeWait > 8) {
+      this.entrancePumpTimer = setTimeout(() => this.pumpEntranceQueue(), Math.ceil(timeWait));
+      return;
+    }
+    const faceElapsed = now - this.headWaitStartedAt;
+    if (!headSprite.isFaceReady && faceElapsed < STACK_FACE_WAIT_CAP_MS) {
+      this.entrancePumpTimer = setTimeout(
+        () => this.pumpEntranceQueue(),
+        Math.ceil(STACK_FACE_WAIT_CAP_MS - faceElapsed),
+      );
+      return;
+    }
+    headSprite.revealEntrance();
+    this.lastRevealAt = performance.now();
+    this.headWaitCardId = null;
+    this.headWaitStartedAt = 0;
+    if (this.spec.collapsed && !this.peeking && this.spec.cards.length > 0) {
+      this.triggerPeek();
+    }
+    this.layout();
+    this.callbacks.onRenderRequested?.();
+    this.pumpEntranceQueue();
+  }
+
+  hasPendingEntrances(): boolean {
+    if (this.flashSprite && !this.flashSprite.visible) return true;
+    for (const sprite of this.sprites.values()) {
+      if (sprite.isWaitingToEnter) return true;
+    }
+    return false;
+  }
+
+  flushPendingEntrances(): void {
+    this.clearEntrancePump();
+    this.headWaitCardId = null;
+    this.headWaitStartedAt = 0;
+    let revealed = false;
+    for (const card of this.spec.cards) {
+      const sprite = this.sprites.get(card.id);
+      if (!sprite?.isWaitingToEnter) continue;
+      sprite.revealEntrance();
+      revealed = true;
+    }
+    if (revealed) {
+      this.lastRevealAt = performance.now();
+      this.layout();
+      this.callbacks.onRenderRequested?.();
+    }
   }
 
   destroy(): void {
     this.peekTimer?.kill();
+    this.clearEntrancePump();
     this.btnTween?.kill();
     gsap.killTweensOf(this.btnGlow);
     gsap.killTweensOf(this.btnGlow.scale);
@@ -294,6 +401,10 @@ export class StackLayer implements StackAnchorProvider {
     }
     this.retiringSprites.clear();
     this.sprites.clear();
+    if (this.flashWaitTimer) {
+      clearTimeout(this.flashWaitTimer);
+      this.flashWaitTimer = null;
+    }
     this.flashSprite?.destroy({ children: true });
     this.container.destroy({ children: true });
   }
@@ -301,7 +412,7 @@ export class StackLayer implements StackAnchorProvider {
   getAnchor(stackObjectId: string, toward?: ScreenPos): ScreenPos | null {
     if (this.effectiveCollapsed()) return this.buttonAnchor();
     const sprite = this.sprites.get(stackObjectId);
-    if (!sprite) return null;
+    if (!sprite || sprite.isWaitingToEnter) return null;
     return toward ? sprite.getAnchorTowards(toward) : sprite.getCenter();
   }
 
@@ -569,17 +680,32 @@ export class StackLayer implements StackAnchorProvider {
       moveEase = HOVER_EASE;
     }
 
+    const now = performance.now();
+    const drawPending = animationsEnabled() && (this.callbacks.getEntranceDelayMs?.() ?? 0) > 40;
+    let earlierWaiting = false;
     cards.forEach((card, idx) => {
       const sprite = this.sprites.get(card.id);
       if (!sprite) return;
       const position = layout.cards[idx]!;
       const flashed = this.spec.flash?.card.id === card.sourceId;
-      sprite.place(position.x, position.y, position.zIndex, flashed, moveDur, moveEase);
+      const wasEntered = sprite.hasEntered;
+      const canStage = animationsEnabled() && !flashed && !card.isCasting;
+      const staggerPending =
+        this.lastRevealAt > 0 && now - this.lastRevealAt < STACK_STAGGER_MS - 8;
+      const hold =
+        !wasEntered &&
+        canStage &&
+        (earlierWaiting || drawPending || staggerPending || !sprite.isFaceReady);
+      sprite.place(position.x, position.y, position.zIndex, flashed, moveDur, moveEase, hold);
+      if (!wasEntered && !hold) this.lastRevealAt = now;
+      if (sprite.isWaitingToEnter) earlierWaiting = true;
     });
 
-    this.layoutButton(n > 0, layout.buttonX, layout.centerY, transitioning);
+    const allWaiting =
+      n > 0 && cards.every((card) => this.sprites.get(card.id)?.isWaitingToEnter === true);
+    this.layoutButton(n > 0 && !allWaiting, layout.buttonX, layout.centerY, transitioning);
 
-    if (n === 0) {
+    if (n === 0 || allWaiting) {
       this.bounds = null;
     } else if (collapsed) {
       const halfW = (this.buttonHitWidth() / 2) * BTN_HOVER_SCALE + 8;
@@ -723,30 +849,60 @@ export class StackLayer implements StackAnchorProvider {
     const flash = this.spec.flash;
     const landed = flash ? this.spec.cards.some((c) => c.sourceId === flash.card.id) : false;
     if (!flash || landed || !this.spec.showPreStackFlash) {
+      if (this.flashWaitTimer) {
+        clearTimeout(this.flashWaitTimer);
+        this.flashWaitTimer = null;
+      }
       this.flashSprite?.destroy({ children: true });
       this.flashSprite = null;
       this.flashToken = null;
       return;
     }
     if (this.flashToken === flash.token) return;
+    if (this.flashWaitTimer) {
+      clearTimeout(this.flashWaitTimer);
+      this.flashWaitTimer = null;
+    }
     this.flashSprite?.destroy({ children: true });
     this.flashToken = flash.token;
-    const sprite = new CardSprite(flash.card, "hand");
-    sprite.onVisualChange = this.callbacks.onRenderRequested;
-    sprite.setHandRulesView(this.rulesViewDefault);
     const scale = this.faceScale();
+    let revealed = false;
+    const revealFlash = () => {
+      if (revealed || !this.flashSprite || this.flashSprite.destroyed) return;
+      revealed = true;
+      if (this.flashWaitTimer) {
+        clearTimeout(this.flashWaitTimer);
+        this.flashWaitTimer = null;
+      }
+      const target = this.flashSprite;
+      target.visible = true;
+      gsap.fromTo(target, { alpha: 0 }, { alpha: 1, duration: 0.18, ease: "power2.out" });
+      gsap.fromTo(
+        target.scale,
+        { x: scale * 0.84, y: scale * 0.84 },
+        { x: scale, y: scale, duration: 0.42, ease: "back.out(1.6)" },
+      );
+      this.callbacks.onRenderRequested?.();
+    };
+    const sprite = new CardSprite(flash.card, "hand", {
+      handRulesView: this.rulesViewDefault,
+      handRulesScale: scale,
+      onVisualChange: () => {
+        if (!revealed && this.flashSprite?.previewPresentationReady) revealFlash();
+        this.callbacks.onRenderRequested?.();
+      },
+    });
     sprite.scale.set(scale);
     sprite.zIndex = 300;
     sprite.eventMode = "none";
     this.flashSprite = sprite;
     this.container.addChild(sprite);
-    sprite.setHandRulesScale(scale);
-    gsap.fromTo(sprite, { alpha: 0 }, { alpha: 1, duration: 0.18, ease: "power2.out" });
-    gsap.fromTo(
-      sprite.scale,
-      { x: scale * 0.84, y: scale * 0.84 },
-      { x: scale, y: scale, duration: 0.42, ease: "back.out(1.6)" },
-    );
+    if (sprite.previewPresentationReady) {
+      revealFlash();
+    } else {
+      sprite.visible = false;
+      this.flashWaitTimer = setTimeout(revealFlash, 350);
+    }
   }
 
   private layoutFlash(position: { x: number; y: number } | null): void {

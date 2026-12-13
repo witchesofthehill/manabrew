@@ -165,6 +165,20 @@ function mirrorCardKeys(entry: ScryfallEntry): string[] {
   return keys;
 }
 
+export function peekCardEntry(
+  bucket: Record<string, ScryfallEntry>,
+  lookup: ScryfallCardLookup,
+): CardEntry | null {
+  try {
+    const entry = bucket[cardKey(lookup)]?.card ?? null;
+    if (!entry) return null;
+    if (entry.info.image_status === "placeholder" && !entry.imageResolved) return null;
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
 export function peekCard(
   bucket: Record<string, ScryfallEntry>,
   lookup: ScryfallCardLookup,
@@ -692,6 +706,34 @@ const cacheTexture = (url: string, texture: Texture): void => {
     textureCache.delete(oldestKey);
   }
 };
+
+export function peekCardTexture(
+  deckCard: DeckCard,
+  variant: "full" | "art" = "full",
+  faceIndex = 0,
+): Texture | undefined {
+  const state = useScryfallStore.getState();
+  const pick = (u: ScryfallImageUris | undefined) =>
+    variant === "art" ? u?.art_crop : u?.border_crop;
+  let url =
+    state.locale === DEFAULT_SCRYFALL_LANGUAGE &&
+    deckCard.imageLanguage === DEFAULT_SCRYFALL_LANGUAGE
+      ? pick(localizedDeckCardImageUris(deckCard, state.locale, faceIndex))
+      : undefined;
+  if (!url) {
+    const entry = peekCardEntry(state.cards, {
+      name: deckCard.identity.name,
+      setCode: deckCard.identity.setCode || undefined,
+      collectorNumber: deckCard.identity.cardNumber || undefined,
+    });
+    if (!entry) return undefined;
+    url =
+      pick(
+        localizedDeckCardImageUris(deckCard, state.locale, faceIndex, entry.info, entry.imageInfo),
+      ) ?? pick(cardFaceImageUris(entry.info, entry.uris, faceIndex, entry.imageInfo));
+  }
+  return url ? getCachedTexture(url) : undefined;
+}
 
 const pendingImagePrintings = new Map<string, Promise<ScryfallCard | undefined>>();
 const FAILED_LOOKUP_RETRY_MS = 30_000;

@@ -77,7 +77,7 @@ export class OverlayRenderScheduler {
       return;
     }
 
-    const deltaMs = this.lastTimestamp === 0 ? 0 : timestamp - this.lastTimestamp;
+    const deltaMs = this.lastTimestamp === 0 ? 1000 / PIXI_MAX_FPS : timestamp - this.lastTimestamp;
     this.lastTimestamp = timestamp;
     this.pending = false;
     const active = this.update(deltaMs);

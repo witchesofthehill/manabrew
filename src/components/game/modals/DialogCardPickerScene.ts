@@ -254,7 +254,13 @@ export class DialogCardPickerScene {
   private entryFor(item: CardBrowserItem): CardEntry {
     let entry = this.entries.get(item.id);
     if (!entry) {
-      const sprite = new CardSprite(item.card, "hand");
+      const state = this.inspectionFor(item);
+      const sprite = new CardSprite(item.card, "hand", {
+        previewFace: state.face,
+        handRulesView: state.rules && !isFacelessCard(item.card),
+        handRulesScale: this.props.cardSize / CARD_W,
+        immediatePlaceholder: true,
+      });
       const feedback = new Graphics();
       feedback.alpha = 0;
       feedback.eventMode = "none";

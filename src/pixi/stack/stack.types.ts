@@ -33,6 +33,7 @@ export interface StackCallbacks {
   onRenderRequested?: () => void;
   onLongPressCard?: (card: CardDto, bounds: ScreenBounds) => void;
   isCardOnBattlefield?: (cardId: string) => boolean;
+  getEntranceDelayMs?: () => number;
 }
 
 export interface StackAnchorProvider {

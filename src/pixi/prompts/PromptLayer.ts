@@ -410,11 +410,13 @@ export class PromptLayer extends PromptModalLayer {
     this.phaseTabSweep?.kill();
     this.turnBanner.destroy();
     this.clearReorderCardVisuals();
+    this.cardGrid = null;
     this.container.destroy({ children: true });
   }
 
   private resetLocalState(spec: PromptOverlaySpec | null): void {
     this.promptCardStates.clear();
+    this.cardGrid = null;
     this.activePromptCard = null;
     this.activePromptCardId = null;
     this.selectedIds.clear();
@@ -509,6 +511,7 @@ export class PromptLayer extends PromptModalLayer {
       this.choiceSearchInput.blur();
     setVirtualTextInputActive(this, false);
     this.modalBody = null;
+    this.cardGrid = null;
     this.container.removeChildren().forEach((child) => child.destroy({ children: true }));
     if (!this.spec || this.viewportWidth <= 0 || this.viewportHeight <= 0) {
       this.actionPanelBounds = null;
@@ -2888,10 +2891,7 @@ export class PromptLayer extends PromptModalLayer {
       return false;
     if (this.modalOpen) {
       if (this.selectionFilter) {
-        this.selectionFilter = "";
-        this.modalScrollOffset = 0;
-        this.modalScrollTarget = 0;
-        this.rebuild();
+        this.applySelectionFilter("");
       } else if (this.selectionFilterFocused) {
         this.setSelectionFilterFocused(false);
       } else if (!this.spec.gameOver) {
@@ -2953,14 +2953,12 @@ export class PromptLayer extends PromptModalLayer {
           !event.altKey))
     ) {
       event.preventDefault();
-      this.selectionFilterFocused = true;
-      this.selectionFilter =
+      this.applySelectionFilter(
         event.key === "Backspace"
           ? this.selectionFilter.slice(0, -1)
-          : `${this.selectionFilter}${event.key}`;
-      this.modalScrollOffset = 0;
-      this.modalScrollTarget = 0;
-      this.rebuild();
+          : `${this.selectionFilter}${event.key}`,
+        true,
+      );
       return;
     }
     if (!input) return;
@@ -3174,7 +3172,7 @@ export class PromptLayer extends PromptModalLayer {
         this.autopassRemainingMs = null;
         this.autopassTotalMs = 0;
         this.rebuild();
-      } else {
+      } else if (!this.callbacks.isAutopassHeld?.()) {
         this.autopassRemainingMs -= deltaMs;
         if (this.autopassRemainingMs <= 0) {
           this.autopassRemainingMs = null;

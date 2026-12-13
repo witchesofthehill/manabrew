@@ -77,7 +77,9 @@ import {
   promptRichText,
   promptText,
   PromptLayerBase,
+  truncatePromptText,
 } from "./PromptLayerBase";
+import type { PromptButton } from "./PromptButton";
 import { promptCardSections } from "./promptCardSections";
 
 const CHOICE_MODAL_WIDTH = 560;
@@ -86,13 +88,83 @@ const CHOICE_SEARCH_HEIGHT = 52;
 const CHOICE_SEARCH_COUNT_MIN_WIDTH = 240;
 const CARD_SECTION_HEADER_HEIGHT = 46;
 const SCRY_POOL_DRAG_SCALE = 0.5;
-const MODAL_SCROLL_HALF_LIFE_MS = 28;
+const MODAL_SCROLL_HALF_LIFE_MS = 22;
 const MODAL_SCROLL_SNAP_PIXELS = 0.5;
+const MODAL_TRACKPAD_MAX_STEP = 320;
+const MODAL_WHEEL_MAX_STEP = 240;
+const MODAL_WHEEL_LINE_HEIGHT = 28;
+const MODAL_WHEEL_SCALE = 0.85;
+const SCROLLBAR_WIDTH = 5;
+const SCROLLBAR_RIGHT_INSET = 5;
+const SCROLLBAR_HIT_WIDTH = 16;
 type PromptModalHeaderLayout = "stacked" | "inline-guidance";
+
+interface CardGridSlot {
+  card: CardDto;
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface CardGridHeaderLayout {
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+}
+
+interface MountedCardTile {
+  tile: Container;
+  sprite: CardSprite;
+  card: CardDto;
+  width: number;
+  height: number;
+  selected: boolean;
+  disabled: boolean;
+  selectionOverlay: Container | null;
+  disabledOverlay: Graphics | null;
+}
+
+interface CardGridState {
+  cards: CardDto[];
+  min: number;
+  max: number;
+  reveal: boolean;
+  showFilter: boolean;
+  horizontalScroll: boolean;
+  width: number;
+  cardAreaWidth: number;
+  cardWidth: number;
+  cardHeight: number;
+  rowHeight: number;
+  cardSizes: Array<{ width: number; height: number }>;
+  body: Container;
+  parent: Container;
+  cardRow: Container | null;
+  headerNodes: Container[];
+  emptyNode: Text | null;
+  panStatus: Text | null;
+  panLimit: number;
+  compactCardSpacing: number;
+  visibleCount: number;
+  updatePanStatus: (() => void) | null;
+  slots: CardGridSlot[];
+  mounted: Map<string, MountedCardTile>;
+  layoutGeneration: number;
+  mountedGeneration: number;
+  mountedFirst: number;
+  mountedLast: number;
+  footer: Container;
+  statusText: Text;
+  confirmButton: PromptButton;
+}
 
 export abstract class PromptModalLayer extends PromptLayerBase {
   protected rematchBadges: Array<{ container: Container; face: Container; baseY: number }> = [];
   protected announcedRematchRequests = new Set<string>();
+  protected cardGrid: CardGridState | null = null;
 
   private get successForeground(): string {
     return ensureTextContrast(
@@ -229,7 +301,20 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     panel.accessible = true;
     panel.accessibleTitle = presentation.title;
     panel.tabIndex = -1;
-    const sourceSprite = sourceCard ? new CardSprite(sourceCard, "hand") : null;
+    const sourceState = sourceCard ? this.promptCardState(sourceCard) : null;
+    const sourceInitialScale =
+      sourceSize.width > 0 && sourceSize.height > 0
+        ? Math.min(sourceSize.width, sourceSize.height) / CARD_W
+        : 1;
+    const sourceSprite =
+      sourceCard && sourceState
+        ? new CardSprite(sourceCard, "hand", {
+            previewFace: sourceState.face,
+            handRulesView: sourceState.rulesView,
+            handRulesScale: sourceInitialScale,
+            onVisualChange: this.callbacks.onRenderRequested,
+          })
+        : null;
     let sourceWidth = 0;
     let sourceHeight = 0;
     let sourceX = 0;
@@ -445,10 +530,11 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     body.y = overflowHeight;
     scrollBody.addChild(body);
 
-    const scrollTrack = new Graphics()
-      .roundRect(width - 8, bodyTop, 3, viewportHeight, 2)
-      .fill({ color: hexToNum(this.theme.appTheme.border), alpha: 0.5 });
+    const scrollTrack = new Graphics();
+    scrollTrack.eventMode = "static";
+    scrollTrack.cursor = "pointer";
     const scrollThumb = new Graphics();
+    scrollThumb.eventMode = "none";
     scrollTrack.visible = false;
     scrollThumb.visible = false;
     panel.addChild(scrollTrack, scrollThumb);
@@ -506,7 +592,68 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       viewportHeight,
       scrollTrack,
       scrollThumb,
+      scrollThumbHeight: 0,
+      scrollThumbActive: false,
     };
+    {
+      let dragPointerId: number | null = null;
+      let dragGrabOffset = 0;
+      let trackHovered = false;
+      const syncThumbHighlight = () => {
+        const state = this.modalBody;
+        if (!state) return;
+        const active = trackHovered || dragPointerId !== null;
+        if (state.scrollThumbActive === active) return;
+        state.scrollThumbActive = active;
+        this.drawModalScrollThumb(state);
+        this.callbacks.onRenderRequested?.();
+      };
+      const scrollToLocalY = (localY: number, grabOffset: number) => {
+        const state = this.modalBody;
+        if (!state || this.modalScrollMax <= 0) return;
+        const travel = Math.max(1, state.viewportHeight - state.scrollThumbHeight);
+        const ratio = Math.max(0, Math.min(1, (localY - grabOffset - state.bodyTop) / travel));
+        this.modalScrollOffset = ratio * this.modalScrollMax;
+        this.modalScrollTarget = this.modalScrollOffset;
+        this.syncModalScrollPosition();
+        this.callbacks.onRenderRequested?.();
+      };
+      scrollTrack.on("pointerover", () => {
+        trackHovered = true;
+        syncThumbHighlight();
+      });
+      scrollTrack.on("pointerout", () => {
+        trackHovered = false;
+        syncThumbHighlight();
+      });
+      scrollTrack.on("pointerdown", (event: FederatedPointerEvent) => {
+        if (event.button !== 0 || this.modalScrollMax <= 0) return;
+        const state = this.modalBody;
+        if (!state) return;
+        event.stopPropagation();
+        const localY = panel.toLocal(event.global).y;
+        const thumbTop = state.scrollThumb.y;
+        const onThumb = localY >= thumbTop && localY <= thumbTop + state.scrollThumbHeight;
+        dragPointerId = event.pointerId;
+        dragGrabOffset = onThumb ? localY - thumbTop : state.scrollThumbHeight / 2;
+        scrollTrack.cursor = "grabbing";
+        syncThumbHighlight();
+        if (!onThumb) scrollToLocalY(localY, dragGrabOffset);
+      });
+      scrollTrack.on("globalpointermove", (event: FederatedPointerEvent) => {
+        if (event.pointerId !== dragPointerId) return;
+        scrollToLocalY(panel.toLocal(event.global).y, dragGrabOffset);
+      });
+      const finishThumbDrag = (event: FederatedPointerEvent) => {
+        if (event.pointerId !== dragPointerId) return;
+        dragPointerId = null;
+        scrollTrack.cursor = "pointer";
+        syncThumbHighlight();
+      };
+      scrollTrack.on("pointerup", finishThumbDrag);
+      scrollTrack.on("pointerupoutside", finishThumbDrag);
+      scrollTrack.on("pointercancel", finishThumbDrag);
+    }
     {
       let touchId: number | null = null;
       let touchStartY = 0;
@@ -589,10 +736,17 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       .clear()
       .rect(PANEL_PADDING, state.bodyTop, state.width - PANEL_PADDING * 2, state.viewportHeight)
       .fill({ color: hexToNum(this.theme.appTheme.foreground) });
+    const trackX = state.width - SCROLLBAR_RIGHT_INSET - SCROLLBAR_WIDTH;
     state.scrollTrack
       .clear()
-      .roundRect(state.width - 8, state.bodyTop, 3, state.viewportHeight, 2)
-      .fill({ color: hexToNum(this.theme.appTheme.border), alpha: 0.5 });
+      .roundRect(trackX, state.bodyTop, SCROLLBAR_WIDTH, state.viewportHeight, SCROLLBAR_WIDTH / 2)
+      .fill({ color: hexToNum(this.theme.appTheme.border), alpha: 0.55 });
+    state.scrollTrack.hitArea = new Rectangle(
+      state.width - SCROLLBAR_HIT_WIDTH - 2,
+      state.bodyTop,
+      SCROLLBAR_HIT_WIDTH,
+      state.viewportHeight,
+    );
     if (state.footerBackground) {
       const footerTop = height - state.footerHeight;
       state.footerBackground
@@ -622,32 +776,34 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     event.stopPropagation();
     const rawDelta =
       event.deltaMode === 1
-        ? event.deltaY * MODAL_SCROLL_LINE_HEIGHT
+        ? event.deltaY * MODAL_WHEEL_LINE_HEIGHT
         : event.deltaMode === 2
           ? event.deltaY * state.viewportHeight
           : event.deltaY;
-    const delta = Math.max(
-      -MODAL_SCROLL_MAX_STEP,
-      Math.min(MODAL_SCROLL_MAX_STEP, rawDelta * MODAL_SCROLL_SCALE),
-    );
+    const isDiscreteWheelNotch =
+      event.deltaMode !== 0 ||
+      (Math.abs(rawDelta) >= 100 && (rawDelta % 100 === 0 || rawDelta % 120 === 0));
+    if (!isDiscreteWheelNotch || !animationsEnabled()) {
+      const step = Math.max(-MODAL_TRACKPAD_MAX_STEP, Math.min(MODAL_TRACKPAD_MAX_STEP, rawDelta));
+      const next = Math.max(0, Math.min(this.modalScrollMax, this.modalScrollOffset + step));
+      this.modalScrollTarget = next;
+      this.modalScrollOffset = next;
+      this.syncModalScrollPosition();
+      this.callbacks.onRenderRequested?.();
+      return;
+    }
+    const scaled = event.deltaMode === 0 ? rawDelta * MODAL_WHEEL_SCALE : rawDelta;
+    const delta = Math.max(-MODAL_WHEEL_MAX_STEP, Math.min(MODAL_WHEEL_MAX_STEP, scaled));
     this.modalScrollTarget = Math.max(
       0,
       Math.min(this.modalScrollMax, this.modalScrollTarget + delta),
     );
-    if (!animationsEnabled()) {
-      this.modalScrollOffset = this.modalScrollTarget;
-      this.syncModalScrollPosition();
-    }
+    this.callbacks.onRenderRequested?.();
   }
 
   protected finalizeModalScroll(): void {
     const state = this.modalBody;
     if (!state) return;
-    const mask = state.body.mask;
-    state.body.mask = null;
-    const bounds = state.body.getLocalBounds();
-    state.body.mask = mask;
-    const contentHeight = Math.max(0, bounds.y + bounds.height);
     const footerAvailableWidth = state.width - PANEL_PADDING * 2;
     const placedFooter = state.footer.getLocalBounds();
     if (
@@ -679,6 +835,22 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       state.footerContentHeight = Math.max(0, footerBounds.y + footerBounds.height);
       state.footerHeight = Math.max(state.footerHeight, state.footerContentHeight + 16);
     }
+    this.updateModalScrollMetrics();
+  }
+
+  protected updateModalScrollMetrics(): void {
+    const state = this.modalBody;
+    if (!state) return;
+    let contentHeight: number;
+    if (state.contentHeightOverride != null) {
+      contentHeight = state.contentHeightOverride;
+    } else {
+      const mask = state.body.mask;
+      state.body.mask = null;
+      const bounds = state.body.getLocalBounds();
+      state.body.mask = mask;
+      contentHeight = Math.max(0, bounds.y + bounds.height);
+    }
     const fittedHeight = Math.min(
       this.viewportHeight - PROMPT_MODAL_VIEWPORT_MARGIN,
       Math.max(
@@ -693,29 +865,41 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     this.modalScrollTarget = Math.min(this.modalScrollTarget, this.modalScrollMax);
     const scrollable = this.modalScrollMax > 0 && state.viewportHeight > 0;
     state.scrollTrack.visible = scrollable;
+    state.scrollTrack.eventMode = scrollable ? "static" : "none";
     state.scrollThumb.visible = scrollable;
     if (scrollable) {
-      const thumbHeight = Math.max(
-        24,
+      state.scrollThumbHeight = Math.max(
+        28,
         state.viewportHeight * Math.min(1, state.viewportHeight / contentHeight),
       );
-      state.scrollThumb
-        .clear()
-        .roundRect(0, 0, 3, thumbHeight, 2)
-        .fill({ color: hexToNum(this.theme.appTheme["muted-foreground"]), alpha: 0.85 });
-      state.scrollThumb.x = state.width - 8;
+      this.drawModalScrollThumb(state);
+      state.scrollThumb.x = state.width - SCROLLBAR_RIGHT_INSET - SCROLLBAR_WIDTH;
+    } else {
+      state.scrollThumbHeight = 0;
     }
     this.syncModalScrollPosition();
+  }
+
+  private drawModalScrollThumb(state: NonNullable<PromptModalLayer["modalBody"]>): void {
+    if (state.scrollThumbHeight <= 0) return;
+    const color = state.scrollThumbActive
+      ? this.theme.appTheme.foreground
+      : this.theme.appTheme["muted-foreground"];
+    state.scrollThumb
+      .clear()
+      .roundRect(0, 0, SCROLLBAR_WIDTH, state.scrollThumbHeight, SCROLLBAR_WIDTH / 2)
+      .fill({ color: hexToNum(color) });
   }
 
   protected syncModalScrollPosition(): void {
     const state = this.modalBody;
     if (!state) return;
     state.body.y = state.bodyTop - this.modalScrollOffset;
-    if (this.modalScrollMax <= 0) return;
-    const thumbHeight = state.scrollThumb.height;
-    const travel = Math.max(0, state.viewportHeight - thumbHeight);
-    state.scrollThumb.y = state.bodyTop + travel * (this.modalScrollOffset / this.modalScrollMax);
+    if (this.modalScrollMax > 0) {
+      const travel = Math.max(0, state.viewportHeight - state.scrollThumbHeight);
+      state.scrollThumb.y = state.bodyTop + travel * (this.modalScrollOffset / this.modalScrollMax);
+    }
+    this.syncCardGridViewport();
   }
 
   protected hasScrollMotion(): boolean {
@@ -1104,11 +1288,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
         "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;font-size:16px";
       input.addEventListener("focus", () => this.setSelectionFilterFocused(true));
       input.addEventListener("input", () => {
-        this.selectionFilter = input.value;
-        this.selectionFilterFocused = true;
-        this.modalScrollOffset = 0;
-        this.modalScrollTarget = 0;
-        this.rebuild();
+        this.applySelectionFilter(input.value, true);
       });
       input.addEventListener("blur", () => this.setSelectionFilterFocused(false));
       input.addEventListener("keydown", (event) => {
@@ -1146,13 +1326,14 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     );
     searchIcon.position.set(16, Math.max(40, getUiControlFloor()) / 2);
     const showResultCount = width >= CHOICE_SEARCH_COUNT_MIN_WIDTH;
+    const searchMaxWidth = Math.max(1, width - (showResultCount ? 160 : 86));
     const searchText = promptText(
       this.selectionFilter || placeholder,
       compact ? 15 : 12,
       this.selectionFilter
         ? this.theme.appTheme.foreground
         : this.theme.appTheme["muted-foreground"],
-      { width: Math.max(1, width - (showResultCount ? 160 : 86)), truncate: true, role: "input" },
+      { width: searchMaxWidth, truncate: true, role: "input" },
     );
     searchText.position.set(30, (getUiControlHeight() - searchText.height) / 2);
     const countText = promptText(
@@ -1176,42 +1357,108 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       )
       .fill({ color: hexToNum(this.theme.gameTheme.cardRing) });
     caret.eventMode = "none";
-    filter.addChild(background, searchIcon, searchText, countText, caret);
-    this.selectionFilterView = { container: filter, background, caret, width, y: 0 };
-    if (this.selectionFilter) {
-      const clear = this.makeButton(
-        "",
-        () => {
-          this.selectionFilter = "";
-          this.selectionFilterFocused = true;
-          this.modalScrollOffset = 0;
-          this.modalScrollTarget = 0;
-          this.rebuild();
-          this.choiceSearchInput?.focus({ preventScroll: true });
-        },
-        {
-          title: "Clear filter",
-          icon: "lucide-x",
-          outline: true,
-          compact: true,
-          width: 30,
-          height: 30,
-        },
-      );
-      clear.position.set(width - clear.buttonWidth, 0);
-      filter.addChild(clear);
-    }
+    const clear = this.makeButton(
+      "",
+      () => {
+        this.applySelectionFilter("", true);
+        this.choiceSearchInput?.focus({ preventScroll: true });
+      },
+      {
+        title: "Clear filter",
+        icon: "lucide-x",
+        outline: true,
+        compact: true,
+        width: 30,
+        height: 30,
+      },
+    );
+    clear.position.set(width - clear.buttonWidth, 0);
+    clear.visible = !!this.selectionFilter;
+    clear.eventMode = this.selectionFilter ? "static" : "none";
+    clear.accessible = !!this.selectionFilter;
+    filter.addChild(background, searchIcon, searchText, countText, caret, clear);
+    this.selectionFilterView = {
+      container: filter,
+      background,
+      searchIcon,
+      searchText,
+      countText,
+      caret,
+      clearButton: clear,
+      placeholder,
+      searchMaxWidth,
+      width,
+      y: 0,
+    };
     this.setSelectionFilterFocused(this.selectionFilterFocused);
   }
 
-  protected renderCards(
-    presentation: PromptPresentation,
+  protected applySelectionFilter(nextFilter: string, focused?: boolean): void {
+    this.selectionFilter = nextFilter;
+    if (focused !== undefined) this.selectionFilterFocused = focused;
+    if (this.choiceSearchInput && this.choiceSearchInput.value !== nextFilter) {
+      this.choiceSearchInput.value = nextFilter;
+    }
+    this.modalScrollOffset = 0;
+    this.modalScrollTarget = 0;
+    if (this.cardGrid) {
+      this.updateCardGridFilter();
+    } else {
+      this.rebuild();
+    }
+  }
+
+  private updateSelectionFilterView(resultCount: number): void {
+    const view = this.selectionFilterView;
+    if (!view) return;
+    const active = !!this.selectionFilter;
+    const ink = active ? this.theme.appTheme.foreground : this.theme.appTheme["muted-foreground"];
+    view.searchIcon.tint = hexToNum(ink);
+    view.searchText.style.fill = hexToNum(ink);
+    truncatePromptText(
+      view.searchText,
+      this.selectionFilter || view.placeholder,
+      view.searchMaxWidth,
+    );
+    view.searchText.y = (getUiControlHeight() - view.searchText.height) / 2;
+    view.countText.text = `${resultCount} result${resultCount === 1 ? "" : "s"}`;
+    view.countText.x = view.width - (active ? getUiControlHeight() + 8 : 10);
+    view.caret
+      .clear()
+      .rect(
+        view.searchText.x + (active ? view.searchText.width + 2 : 0),
+        view.searchText.y,
+        1.5,
+        view.searchText.height,
+      )
+      .fill({ color: hexToNum(this.theme.gameTheme.cardRing) });
+    view.clearButton.visible = active;
+    view.clearButton.eventMode = active ? "static" : "none";
+    view.clearButton.accessible = active;
+    this.setSelectionFilterFocused(this.selectionFilterFocused);
+  }
+
+  private layoutCardGrid(
     cards: CardDto[],
-    min: number,
-    max: number,
-    reveal: boolean,
-  ): void {
-    const showFilter = !reveal && cards.length > 1;
+    showFilter: boolean,
+    horizontalScroll: boolean,
+    cardAreaWidth: number,
+    cardWidth: number,
+    cardHeight: number,
+    rowHeight: number,
+    cardSizes: Array<{ width: number; height: number }>,
+  ): {
+    visibleCount: number;
+    rows: number;
+    sectionHeaderHeight: number;
+    headersHeight: number;
+    compactCardSpacing: number;
+    compactScrollRowWidth: number;
+    compactScrollOverflow: boolean;
+    headers: CardGridHeaderLayout[];
+    slots: CardGridSlot[];
+    contentHeight: number;
+  } {
     const normalizedFilter = this.selectionFilter.toLocaleLowerCase();
     const visibleIndices = showFilter
       ? cards.reduce<number[]>((indices, card, index) => {
@@ -1225,6 +1472,138 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     const sectionHeaderHeight = sections.some((section) => section.label !== null)
       ? CARD_SECTION_HEADER_HEIGHT
       : 0;
+    const columns = horizontalScroll
+      ? Math.max(1, visibleCount)
+      : Math.max(
+          1,
+          Math.min(
+            visibleCount,
+            Math.floor((cardAreaWidth + PROMPT_CARD_GAP) / (cardWidth + PROMPT_CARD_GAP)),
+          ),
+        );
+    const rows = horizontalScroll
+      ? Math.min(1, visibleCount)
+      : sections.reduce((total, section) => total + Math.ceil(section.indices.length / columns), 0);
+    const headersHeight = horizontalScroll
+      ? sectionHeaderHeight
+      : sectionHeaderHeight * sections.length;
+    const compactCardSpacing =
+      visibleCount <= 1
+        ? 0
+        : horizontalScroll
+          ? cardWidth + PROMPT_CARD_GAP
+          : Math.min(
+              cardWidth + PROMPT_CARD_GAP,
+              Math.max(0, (cardAreaWidth - cardWidth) / (visibleCount - 1)),
+            );
+    const compactScrollRowWidth =
+      visibleCount > 0 ? (visibleCount - 1) * compactCardSpacing + cardWidth : 0;
+    const compactScrollOverflow = horizontalScroll && compactScrollRowWidth > cardAreaWidth;
+    const startY = 4;
+    const rowX = (cardsInRow: number) => {
+      const rowWidth = horizontalScroll
+        ? cardWidth + compactCardSpacing * Math.max(0, visibleCount - 1)
+        : cardsInRow * cardWidth + Math.max(0, cardsInRow - 1) * PROMPT_CARD_GAP;
+      return CARD_TILE_EDGE_INSET + Math.max(0, (cardAreaWidth - rowWidth) / 2);
+    };
+    const headers: CardGridHeaderLayout[] = [];
+    const slots: CardGridSlot[] = [];
+    let position = 0;
+    let sectionTop = startY;
+    let maxBottom = startY;
+    sections.forEach((section, sectionIndex) => {
+      if (section.label !== null) {
+        const lastSection = sectionIndex === sections.length - 1;
+        const headerX = horizontalScroll
+          ? rowX(visibleCount) + position * compactCardSpacing
+          : CARD_TILE_EDGE_INSET;
+        const headerWidth = horizontalScroll
+          ? Math.max(
+              1,
+              (section.indices.length - 1) * compactCardSpacing +
+                (lastSection ? cardWidth : compactCardSpacing - PROMPT_CARD_GAP),
+            )
+          : cardAreaWidth;
+        headers.push({ label: section.label, x: headerX, y: sectionTop, width: headerWidth });
+        if (!horizontalScroll) sectionTop += sectionHeaderHeight;
+      }
+      const cardsTop = horizontalScroll ? startY + sectionHeaderHeight : sectionTop;
+      section.indices.forEach((index, sectionPosition) => {
+        const card = cards[index]!;
+        const cardSize = cardSizes[index]!;
+        const row = horizontalScroll ? 0 : Math.floor(sectionPosition / columns);
+        const column = horizontalScroll ? position : sectionPosition % columns;
+        const cardsInRow = Math.min(columns, section.indices.length - row * columns);
+        const x =
+          rowX(cardsInRow) +
+          column * (horizontalScroll ? compactCardSpacing : cardWidth + PROMPT_CARD_GAP) +
+          (cardWidth - cardSize.width) / 2;
+        const y = cardsTop + row * rowHeight + (cardHeight - cardSize.height) / 2;
+        slots.push({ card, index, x, y, width: cardSize.width, height: cardSize.height });
+        if (y + cardSize.height > maxBottom) maxBottom = y + cardSize.height;
+        position++;
+      });
+      if (!horizontalScroll) sectionTop += Math.ceil(section.indices.length / columns) * rowHeight;
+    });
+    const contentHeight =
+      showFilter && visibleCount === 0
+        ? startY + 46
+        : horizontalScroll
+          ? startY + rows * rowHeight + sectionHeaderHeight + (compactScrollOverflow ? 28 : 0)
+          : maxBottom;
+    return {
+      visibleCount,
+      rows,
+      sectionHeaderHeight,
+      headersHeight,
+      compactCardSpacing,
+      compactScrollRowWidth,
+      compactScrollOverflow,
+      headers,
+      slots,
+      contentHeight,
+    };
+  }
+
+  private renderCardGridHeaders(
+    parent: Container,
+    headers: CardGridHeaderLayout[],
+    existing: Container[],
+  ): Container[] {
+    for (const node of existing) {
+      node.parent?.removeChild(node);
+      node.destroy({ children: true });
+    }
+    const created: Container[] = [];
+    for (const item of headers) {
+      const group = new Container();
+      const header = promptText(
+        item.label,
+        this.viewportWidth < 760 ? 18 : 22,
+        this.theme.appTheme.foreground,
+        { weight: "800", truncate: true, width: item.width },
+      );
+      header.position.set(item.x, item.y);
+      const ruleY = item.y + header.height + 6;
+      const rule = new Graphics()
+        .moveTo(item.x, ruleY)
+        .lineTo(item.x + item.width, ruleY)
+        .stroke({ color: hexToNum(this.theme.appTheme.border), width: 2 });
+      group.addChild(header, rule);
+      parent.addChild(group);
+      created.push(group);
+    }
+    return created;
+  }
+
+  protected renderCards(
+    presentation: PromptPresentation,
+    cards: CardDto[],
+    min: number,
+    max: number,
+    reveal: boolean,
+  ): void {
+    const showFilter = !reveal && cards.length > 1;
     const horizontalScroll =
       this.layerPresentation.cardLayout(this.viewportHeight) === "horizontal-scroll";
     const { width: preferredCardWidth } = this.promptCardDimensions(
@@ -1253,32 +1632,20 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     const cardWidth = Math.max(0, ...cardSizes.map((size) => size.width));
     const cardHeight = Math.max(0, ...cardSizes.map((size) => size.height));
     const rowHeight = cardHeight + PROMPT_CARD_ROW_GAP;
-    const columns = horizontalScroll
-      ? Math.max(1, visibleCount)
-      : Math.max(
-          1,
-          Math.min(
-            visibleCount,
-            Math.floor((cardAreaWidth + PROMPT_CARD_GAP) / (cardWidth + PROMPT_CARD_GAP)),
-          ),
-        );
-    const rows = horizontalScroll
-      ? Math.min(1, visibleCount)
-      : sections.reduce((total, section) => total + Math.ceil(section.indices.length / columns), 0);
-    const headersHeight = horizontalScroll
-      ? sectionHeaderHeight
-      : sectionHeaderHeight * sections.length;
-    const compactScrollRow = horizontalScroll;
-    const compactCardSpacing =
-      visibleCount <= 1
-        ? 0
-        : compactScrollRow
-          ? cardWidth + PROMPT_CARD_GAP
-          : Math.min(
-              cardWidth + PROMPT_CARD_GAP,
-              Math.max(0, (cardAreaWidth - cardWidth) / (visibleCount - 1)),
-            );
-    const height = Math.min(this.viewportHeight - 24, 244 + rows * rowHeight + headersHeight);
+    const layout = this.layoutCardGrid(
+      cards,
+      showFilter,
+      horizontalScroll,
+      cardAreaWidth,
+      cardWidth,
+      cardHeight,
+      rowHeight,
+      cardSizes,
+    );
+    const height = Math.min(
+      this.viewportHeight - 24,
+      244 + layout.rows * rowHeight + layout.headersHeight,
+    );
     const { panel, body, footer } = this.createModalShell(
       width,
       height,
@@ -1301,7 +1668,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
         panel,
         width - PANEL_PADDING * 2,
         state.bodyTop,
-        visibleCount,
+        layout.visibleCount,
         "Search cards by name",
         horizontalScroll,
         PANEL_PADDING,
@@ -1311,115 +1678,37 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       state.body.position.set(PANEL_PADDING, state.bodyTop);
     }
     const startY = 4;
-    if (showFilter && visibleCount === 0) {
-      const empty = promptText(
+    let emptyNode: Text | null = null;
+    if (showFilter) {
+      emptyNode = promptText(
         "No cards match your search",
         12,
         this.theme.appTheme["muted-foreground"],
         { width: width - PANEL_PADDING * 2, align: "center" },
       );
-      empty.position.set(0, startY + 22);
-      body.addChild(empty);
+      emptyNode.position.set(0, startY + 22);
+      emptyNode.visible = layout.visibleCount === 0;
+      body.addChild(emptyNode);
     }
-    const compactScrollRowWidth =
-      visibleCount > 0 ? (visibleCount - 1) * compactCardSpacing + cardWidth : 0;
-    const compactScrollOverflow = compactScrollRow && compactScrollRowWidth > cardAreaWidth;
-    const cardRow = compactScrollOverflow ? new Container() : null;
+    const cardRow = layout.compactScrollOverflow ? new Container() : null;
     if (cardRow) {
       cardRow.eventMode = "static";
       cardRow.once("destroyed", () => gsap.killTweensOf(cardRow));
       body.addChild(cardRow);
     }
-    const rowX = (cardsInRow: number) => {
-      const rowWidth = horizontalScroll
-        ? cardWidth + compactCardSpacing * Math.max(0, visibleCount - 1)
-        : cardsInRow * cardWidth + Math.max(0, cardsInRow - 1) * PROMPT_CARD_GAP;
-      return CARD_TILE_EDGE_INSET + Math.max(0, (cardAreaWidth - rowWidth) / 2);
-    };
-    let position = 0;
-    let sectionTop = startY;
-    sections.forEach((section, sectionIndex) => {
-      if (section.label !== null) {
-        const lastSection = sectionIndex === sections.length - 1;
-        const headerX = horizontalScroll
-          ? rowX(visibleCount) + position * compactCardSpacing
-          : CARD_TILE_EDGE_INSET;
-        const headerWidth = horizontalScroll
-          ? Math.max(
-              1,
-              (section.indices.length - 1) * compactCardSpacing +
-                (lastSection ? cardWidth : compactCardSpacing - PROMPT_CARD_GAP),
-            )
-          : cardAreaWidth;
-        const header = promptText(
-          section.label,
-          this.viewportWidth < 760 ? 18 : 22,
-          this.theme.appTheme.foreground,
-          { weight: "800", truncate: true, width: headerWidth },
-        );
-        header.position.set(headerX, sectionTop);
-        const ruleY = sectionTop + header.height + 6;
-        const rule = new Graphics()
-          .moveTo(headerX, ruleY)
-          .lineTo(headerX + headerWidth, ruleY)
-          .stroke({ color: hexToNum(this.theme.appTheme.border), width: 2 });
-        (cardRow ?? body).addChild(header, rule);
-        if (!horizontalScroll) sectionTop += sectionHeaderHeight;
-      }
-      const cardsTop = horizontalScroll ? startY + sectionHeaderHeight : sectionTop;
-      section.indices.forEach((index, sectionPosition) => {
-        const card = cards[index]!;
-        const selected = this.selectedIds.has(card.id);
-        const disabled = !reveal && max !== 1 && this.selectedIds.size >= max && !selected;
-        const cardSize = cardSizes[index]!;
-        const tile = this.createCardTile(
-          card,
-          selected,
-          disabled,
-          cardSize.width,
-          cardSize.height,
-          reveal
-            ? undefined
-            : () => {
-                if (disabled) return;
-                if (selected) {
-                  this.selectedIds.delete(card.id);
-                } else {
-                  if (max === 1) this.selectedIds.clear();
-                  this.selectedIds.add(card.id);
-                }
-                this.rebuild();
-              },
-        );
-        const row = horizontalScroll ? 0 : Math.floor(sectionPosition / columns);
-        const column = horizontalScroll ? position : sectionPosition % columns;
-        const cardsInRow = Math.min(columns, section.indices.length - row * columns);
-        tile.position.set(
-          rowX(cardsInRow) +
-            column * (horizontalScroll ? compactCardSpacing : cardWidth + PROMPT_CARD_GAP) +
-            (cardWidth - cardSize.width) / 2,
-          cardsTop + row * rowHeight + (cardHeight - cardSize.height) / 2,
-        );
-        if (!reveal && card.zone === "battlefield") {
-          tile.accessibleTitle += card.tapped ? ", tapped" : ", untapped";
-          tile.accessibleHint = `${tile.accessibleTitle}. ${tile.accessibleHint}`;
-          if (card.tapped) tile.addChild(this.createTappedBadge(cardSize.width, cardSize.height));
-        }
-        (cardRow ?? body).addChild(tile);
-        position++;
-      });
-      if (!horizontalScroll) sectionTop += Math.ceil(section.indices.length / columns) * rowHeight;
-    });
+    const parent = cardRow ?? body;
+    const headerNodes = this.renderCardGridHeaders(parent, layout.headers, []);
+    let panStatus: Text | null = null;
+    let updatePanStatus: (() => void) | null = null;
+    const panLimit = Math.min(0, cardAreaWidth - layout.compactScrollRowWidth);
     if (cardRow) {
-      const panLimit = cardAreaWidth - compactScrollRowWidth;
-      const rowsHeight = rows * rowHeight + sectionHeaderHeight;
-      const pitch = cardWidth + compactCardSpacing;
+      const rowsHeight = layout.rows * rowHeight + layout.sectionHeaderHeight;
       const promptId = this.spec?.currentPrompt?.promptId ?? null;
       if (this.compactScrollPan?.promptId !== promptId) {
         this.compactScrollPan = { promptId, x: CARD_TILE_EDGE_INSET };
       }
       cardRow.x = Math.min(CARD_TILE_EDGE_INSET, Math.max(panLimit, this.compactScrollPan.x));
-      const panStatus = promptText("", 11, this.theme.appTheme["muted-foreground"], {
+      panStatus = promptText("", 11, this.theme.appTheme["muted-foreground"], {
         weight: "600",
       });
       cardRow.mask = new Graphics()
@@ -1429,7 +1718,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
           cardAreaWidth,
           rowsHeight + CARD_H,
         )
-        .fill({ color: 0xffffff });
+        .fill({ color: hexToNum(this.theme.appTheme.foreground) });
       let panning = false;
       let panMoved = false;
       let panStartX = 0;
@@ -1437,22 +1726,34 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       let panLastX = 0;
       let panLastAt = 0;
       let panVelocity = 0;
-      const updatePanStatus = () => {
+      updatePanStatus = () => {
+        const grid = this.cardGrid;
+        const limit = grid?.panLimit ?? panLimit;
+        const total = grid?.visibleCount ?? cards.length;
+        const spacing = grid?.compactCardSpacing ?? layout.compactCardSpacing;
+        const pitch = cardWidth + spacing;
         if (this.compactScrollPan) this.compactScrollPan.x = cardRow.x;
-        const first = Math.min(
-          cards.length,
-          Math.max(1, Math.round((CARD_TILE_EDGE_INSET - cardRow.x) / pitch) + 1),
-        );
-        panStatus.text = `${first} / ${cards.length}`;
-        panStatus.position.set(
-          PANEL_PADDING + cardAreaWidth - panStatus.width,
-          startY + rowsHeight + 8,
-        );
+        if (panStatus) {
+          panStatus.visible = limit < 0 && total > 0;
+          if (panStatus.visible) {
+            const first = Math.min(
+              total,
+              Math.max(1, Math.round((CARD_TILE_EDGE_INSET - cardRow.x) / Math.max(1, pitch)) + 1),
+            );
+            panStatus.text = `${first} / ${total}`;
+            panStatus.position.set(
+              PANEL_PADDING + cardAreaWidth - panStatus.width,
+              startY + rowsHeight + 8,
+            );
+          }
+        }
+        this.syncCardGridViewport();
       };
       body.eventMode = "static";
       body.hitArea = new Rectangle(0, 0, width, height);
       body.cursor = "grab";
       body.on("pointerdown", (event: FederatedPointerEvent) => {
+        if ((this.cardGrid?.panLimit ?? panLimit) >= 0) return;
         gsap.killTweensOf(cardRow);
         panning = true;
         panMoved = false;
@@ -1466,7 +1767,8 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       });
       body.on("pointermove", (event: FederatedPointerEvent) => {
         if (!panning) return;
-        cardRow.x = Math.min(0, Math.max(panLimit, panOrigin + (event.global.x - panStartX)));
+        const limit = this.cardGrid?.panLimit ?? panLimit;
+        cardRow.x = Math.min(0, Math.max(limit, panOrigin + (event.global.x - panStartX)));
         if (this.compactScrollPan) this.compactScrollPan.x = cardRow.x;
         if (!panMoved && Math.abs(event.global.x - panStartX) > 8) {
           panMoved = true;
@@ -1479,26 +1781,26 @@ export abstract class PromptModalLayer extends PromptLayerBase {
           panLastX = event.global.x;
           panLastAt = now;
         }
-        updatePanStatus();
+        updatePanStatus?.();
       });
       const stopPan = () => {
         if (!panning) return;
         panning = false;
         cardRow.cursor = "grab";
-        const projected = Math.min(0, Math.max(panLimit, cardRow.x + panVelocity * 180));
+        const limit = this.cardGrid?.panLimit ?? panLimit;
+        const projected = Math.min(0, Math.max(limit, cardRow.x + panVelocity * 180));
         if (Math.abs(projected - cardRow.x) > 2) {
           gsap.to(cardRow, {
             x: projected,
             duration: 0.4,
             ease: "power3.out",
-            onUpdate: updatePanStatus,
+            onUpdate: () => updatePanStatus?.(),
           });
         }
       };
       body.on("pointerup", stopPan);
       body.on("pointerupoutside", stopPan);
       body.addChild(panStatus);
-      updatePanStatus();
     }
     const chosen = [...this.selectedIds];
     const canConfirm = reveal || (chosen.length >= min && chosen.length <= max);
@@ -1512,23 +1814,239 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     );
     status.position.set(0, 10);
     footer.addChild(status);
-    const label = reveal ? "CONTINUE" : chosen.length === 0 && min === 0 ? "SKIP" : "CONFIRM";
-    const confirm = this.makeButton(
-      label,
-      () => {
-        if (reveal) this.spec!.respond({ type: "revealCardsAcknowledged" });
-        else this.spec!.respond({ type: "chooseCardsDecision", chosenCardIds: chosen });
-      },
-      { disabled: !canConfirm, width: 136 },
-    );
-    confirm.position.set(width - PANEL_PADDING * 2 - confirm.buttonWidth, 0);
+    const confirm = this.makeCardGridConfirmButton(reveal, min, max, width);
     footer.addChild(confirm);
-    if (compactScrollRow && compactScrollOverflow && this.spec?.action.onBrowseRevealGrid) {
+    if (horizontalScroll && layout.compactScrollOverflow && this.spec?.action.onBrowseRevealGrid) {
       const grid = this.makeButton("GRID", () => this.spec!.action.onBrowseRevealGrid?.(), {
         width: 96,
       });
       grid.position.set(confirm.x - grid.buttonWidth - 8, 0);
       footer.addChild(grid);
+    }
+    this.modalBody!.contentHeightOverride = body.y + layout.contentHeight;
+    this.cardGrid = {
+      cards,
+      min,
+      max,
+      reveal,
+      showFilter,
+      horizontalScroll,
+      width,
+      cardAreaWidth,
+      cardWidth,
+      cardHeight,
+      rowHeight,
+      cardSizes,
+      body,
+      parent,
+      cardRow,
+      headerNodes,
+      emptyNode,
+      panStatus,
+      panLimit,
+      compactCardSpacing: layout.compactCardSpacing,
+      visibleCount: layout.visibleCount,
+      updatePanStatus,
+      slots: layout.slots,
+      mounted: new Map(),
+      layoutGeneration: 1,
+      mountedGeneration: 0,
+      mountedFirst: -1,
+      mountedLast: -1,
+      footer,
+      statusText: status,
+      confirmButton: confirm,
+    };
+    updatePanStatus?.();
+  }
+
+  private makeCardGridConfirmButton(
+    reveal: boolean,
+    min: number,
+    max: number,
+    modalWidth: number,
+  ): PromptButton {
+    const chosen = [...this.selectedIds];
+    const canConfirm = reveal || (chosen.length >= min && chosen.length <= max);
+    const label = reveal ? "CONTINUE" : chosen.length === 0 && min === 0 ? "SKIP" : "CONFIRM";
+    const confirm = this.makeButton(
+      label,
+      () => {
+        if (reveal) this.spec!.respond({ type: "revealCardsAcknowledged" });
+        else
+          this.spec!.respond({ type: "chooseCardsDecision", chosenCardIds: [...this.selectedIds] });
+      },
+      { disabled: !canConfirm, width: 136 },
+    );
+    confirm.position.set(modalWidth - PANEL_PADDING * 2 - confirm.buttonWidth, 0);
+    return confirm;
+  }
+
+  private isCardGridTileDisabled(cardId: string): boolean {
+    const grid = this.cardGrid;
+    if (!grid || grid.reveal) return false;
+    return grid.max !== 1 && this.selectedIds.size >= grid.max && !this.selectedIds.has(cardId);
+  }
+
+  private toggleCardGridSelection(cardId: string): void {
+    const grid = this.cardGrid;
+    if (!grid || grid.reveal) return;
+    if (this.isCardGridTileDisabled(cardId)) return;
+    if (this.selectedIds.has(cardId)) {
+      this.selectedIds.delete(cardId);
+    } else {
+      if (grid.max === 1) this.selectedIds.clear();
+      this.selectedIds.add(cardId);
+    }
+    this.syncCardGridSelection();
+  }
+
+  private syncCardGridSelection(): void {
+    const grid = this.cardGrid;
+    if (!grid) return;
+    for (const mounted of grid.mounted.values()) {
+      const selected = this.selectedIds.has(mounted.card.id);
+      const disabled = this.isCardGridTileDisabled(mounted.card.id);
+      if (mounted.selected !== selected || mounted.disabled !== disabled) {
+        this.syncMountedCardTileState(mounted, selected, disabled, !grid.reveal);
+      }
+    }
+    const chosenCount = this.selectedIds.size;
+    const canConfirm = grid.reveal || (chosenCount >= grid.min && chosenCount <= grid.max);
+    grid.statusText.text = grid.reveal
+      ? `${grid.cards.length} card${grid.cards.length === 1 ? "" : "s"} revealed`
+      : `${chosenCount} of ${grid.max} selected`;
+    grid.statusText.style.fill = hexToNum(
+      canConfirm ? this.successForeground : this.theme.appTheme["muted-foreground"],
+    );
+    const oldButton = grid.confirmButton;
+    const x = oldButton.x;
+    const y = oldButton.y;
+    const nextButton = this.makeCardGridConfirmButton(grid.reveal, grid.min, grid.max, grid.width);
+    nextButton.position.set(x, y);
+    grid.footer.removeChild(oldButton);
+    oldButton.destroy();
+    grid.footer.addChild(nextButton);
+    grid.confirmButton = nextButton;
+    this.callbacks.onRenderRequested?.();
+  }
+
+  private updateCardGridFilter(): void {
+    const grid = this.cardGrid;
+    const bodyState = this.modalBody;
+    if (!grid || !bodyState) return;
+    const layout = this.layoutCardGrid(
+      grid.cards,
+      grid.showFilter,
+      grid.horizontalScroll,
+      grid.cardAreaWidth,
+      grid.cardWidth,
+      grid.cardHeight,
+      grid.rowHeight,
+      grid.cardSizes,
+    );
+    grid.headerNodes = this.renderCardGridHeaders(grid.parent, layout.headers, grid.headerNodes);
+    if (grid.emptyNode) grid.emptyNode.visible = grid.showFilter && layout.visibleCount === 0;
+    grid.slots = layout.slots;
+    grid.layoutGeneration++;
+    grid.visibleCount = layout.visibleCount;
+    grid.compactCardSpacing = layout.compactCardSpacing;
+    grid.panLimit = Math.min(0, grid.cardAreaWidth - layout.compactScrollRowWidth);
+    if (grid.cardRow) {
+      gsap.killTweensOf(grid.cardRow);
+      grid.cardRow.x = CARD_TILE_EDGE_INSET;
+    }
+    this.updateSelectionFilterView(layout.visibleCount);
+    bodyState.contentHeightOverride = grid.body.y + layout.contentHeight;
+    this.updateModalScrollMetrics();
+    grid.updatePanStatus?.();
+    this.callbacks.onRenderRequested?.();
+  }
+
+  protected syncCardGridViewport(): void {
+    const grid = this.cardGrid;
+    const bodyState = this.modalBody;
+    if (!grid || !bodyState) return;
+    let first = -1;
+    let last = -1;
+    if (!grid.horizontalScroll) {
+      const viewTop = this.modalScrollOffset - grid.body.y - grid.rowHeight;
+      const viewBottom =
+        this.modalScrollOffset - grid.body.y + bodyState.viewportHeight + grid.rowHeight;
+      for (let i = 0; i < grid.slots.length; i++) {
+        const slot = grid.slots[i]!;
+        if (slot.y + slot.height >= viewTop && slot.y <= viewBottom) {
+          if (first === -1) first = i;
+          last = i;
+        }
+      }
+    } else if (grid.cardRow) {
+      const bufferX = grid.cardWidth + PROMPT_CARD_GAP;
+      const viewLeft = CARD_TILE_EDGE_INSET - grid.cardRow.x - bufferX;
+      const viewRight = CARD_TILE_EDGE_INSET - grid.cardRow.x + grid.cardAreaWidth + bufferX;
+      for (let i = 0; i < grid.slots.length; i++) {
+        const slot = grid.slots[i]!;
+        if (slot.x + slot.width >= viewLeft && slot.x <= viewRight) {
+          if (first === -1) first = i;
+          last = i;
+        }
+      }
+    } else if (grid.slots.length > 0) {
+      first = 0;
+      last = grid.slots.length - 1;
+    }
+    if (
+      first === grid.mountedFirst &&
+      last === grid.mountedLast &&
+      grid.mountedGeneration === grid.layoutGeneration
+    ) {
+      return;
+    }
+    grid.mountedFirst = first;
+    grid.mountedLast = last;
+    grid.mountedGeneration = grid.layoutGeneration;
+    const visibleIds = new Set<string>();
+    if (first !== -1) {
+      for (let i = first; i <= last; i++) visibleIds.add(grid.slots[i]!.card.id);
+    }
+    for (const [id, mounted] of grid.mounted) {
+      if (visibleIds.has(id)) continue;
+      if (this.activePromptCard?.sprite === mounted.sprite) {
+        this.activePromptCard = null;
+        this.activePromptCardId = null;
+      }
+      mounted.tile.parent?.removeChild(mounted.tile);
+      mounted.tile.destroy({ children: true });
+      grid.mounted.delete(id);
+    }
+    if (first === -1) return;
+    for (let i = first; i <= last; i++) {
+      const slot = grid.slots[i]!;
+      const selected = this.selectedIds.has(slot.card.id);
+      const disabled = this.isCardGridTileDisabled(slot.card.id);
+      const existing = grid.mounted.get(slot.card.id);
+      if (existing) {
+        existing.tile.position.set(slot.x, slot.y);
+        if (existing.selected !== selected || existing.disabled !== disabled) {
+          this.syncMountedCardTileState(existing, selected, disabled, !grid.reveal);
+        }
+        continue;
+      }
+      const mounted = this.createMountedCardTile(
+        slot.card,
+        selected,
+        disabled,
+        slot.width,
+        slot.height,
+        grid.reveal ? undefined : () => this.toggleCardGridSelection(slot.card.id),
+        grid.reveal ? false : () => !this.isCardGridTileDisabled(slot.card.id),
+      );
+      mounted.tile.position.set(slot.x, slot.y);
+      if (!grid.reveal && slot.card.zone === "battlefield" && slot.card.tapped) {
+        mounted.tile.addChild(this.createTappedBadge(slot.width, slot.height));
+      }
+      grid.parent.addChild(mounted.tile);
+      grid.mounted.set(slot.card.id, mounted);
     }
   }
 
@@ -1568,24 +2086,39 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     onPress?: () => void,
     actionable = !!onPress,
   ): Container {
+    return this.createMountedCardTile(
+      card,
+      selected,
+      disabled,
+      width,
+      height,
+      onPress,
+      actionable && !disabled,
+    ).tile;
+  }
+
+  private createMountedCardTile(
+    card: CardDto,
+    selected: boolean,
+    disabled: boolean,
+    width: number,
+    height: number,
+    onPress?: () => void,
+    actionable: boolean | (() => boolean) = !!onPress,
+  ): MountedCardTile {
     const tile = new Container();
-    const radius = (CARD_RADIUS * width) / CARD_W;
     tile.eventMode = "static";
-    tile.cursor = disabled ? "default" : onPress ? "pointer" : "default";
     tile.hitArea = new Rectangle(0, 0, width, height);
     tile.accessible = true;
-    tile.accessibleTitle = `${card.identity.name}${selected ? ", selected" : ""}${
-      disabled ? ", unavailable" : ""
-    }`;
-    tile.accessibleHint = disabled
-      ? "This card is not currently available"
-      : onPress
-        ? selected
-          ? "Activate to deselect this card"
-          : "Activate to select this card"
-        : "Focus or hover, then change view or flip face";
-    tile.tabIndex = disabled ? -1 : 0;
-    const sprite = new CardSprite(card, "hand");
+    const state = this.promptCardState(card);
+    const initialScale = Math.min(width, height) / CARD_W;
+    const sprite = new CardSprite(card, "hand", {
+      previewFace: state.face,
+      handRulesView: state.rulesView,
+      handRulesScale: initialScale,
+      onVisualChange: this.callbacks.onRenderRequested,
+      immediatePlaceholder: true,
+    });
     this.configurePromptCardSprite(sprite, card);
     const placeSprite = () => {
       const rotated = sprite.horizontalFrame && !this.promptCardState(card).horizontalFlipped;
@@ -1603,43 +2136,100 @@ export abstract class PromptModalLayer extends PromptLayerBase {
     placeSprite();
     sprite.eventMode = "passive";
     tile.addChild(sprite);
-    this.bindPromptCardActivation(tile, card, sprite, actionable && !disabled);
-    if (disabled) {
-      const unavailable = new Graphics()
-        .roundRect(0, 0, width, height, radius)
-        .fill({ color: hexToNum(this.theme.appTheme.card), alpha: 0.28 });
-      unavailable.eventMode = "none";
-      tile.addChild(unavailable);
-    }
-    if (selected) {
-      const ring = new Graphics()
-        .roundRect(0, 0, width, height, radius)
-        .stroke({ color: hexToNum(this.theme.gameTheme.cardSelection), width: 4 });
-      ring.eventMode = "none";
-      const badge = new Graphics()
-        .circle(width - 14, 14, 12)
-        .fill({ color: hexToNum(this.theme.gameTheme.cardSelection) })
-        .stroke({ color: hexToNum(this.theme.appTheme.card), width: 2 });
-      badge.eventMode = "none";
-      const check = this.makeIcon(
-        "lucide-check",
-        13,
-        readableTextColor(
-          this.theme.gameTheme.cardSelection,
-          this.theme.gameTheme.canvas.shadow,
-          this.theme.gameTheme.textOnTinted,
-        ),
-      );
-      check.position.set(width - 14, 14);
-      tile.addChild(ring, badge, check);
-    }
-    tile.alpha = disabled ? 0.72 : 1;
+    this.bindPromptCardActivation(tile, card, sprite, actionable);
+    const mounted: MountedCardTile = {
+      tile,
+      sprite,
+      card,
+      width,
+      height,
+      selected: false,
+      disabled: false,
+      selectionOverlay: null,
+      disabledOverlay: null,
+    };
+    this.syncMountedCardTileState(mounted, selected, disabled, !!onPress);
     tile.on("pointertap", () => {
       if (this.suppressedTapItems.delete(tile)) return;
-      if (disabled) return;
+      if (mounted.disabled) return;
       onPress?.();
     });
-    return tile;
+    return mounted;
+  }
+
+  private syncMountedCardTileState(
+    mounted: MountedCardTile,
+    selected: boolean,
+    disabled: boolean,
+    selectable: boolean,
+  ): void {
+    const { tile, card, width, height } = mounted;
+    const radius = (CARD_RADIUS * width) / CARD_W;
+    mounted.selected = selected;
+    mounted.disabled = disabled;
+    tile.cursor = disabled ? "default" : selectable ? "pointer" : "default";
+    tile.accessibleTitle = `${card.identity.name}${selected ? ", selected" : ""}${
+      disabled ? ", unavailable" : ""
+    }${selectable && card.zone === "battlefield" ? (card.tapped ? ", tapped" : ", untapped") : ""}`;
+    const baseHint = disabled
+      ? "This card is not currently available"
+      : selectable
+        ? selected
+          ? "Activate to deselect this card"
+          : "Activate to select this card"
+        : "Focus or hover, then change view or flip face";
+    tile.accessibleHint =
+      selectable && card.zone === "battlefield" ? `${tile.accessibleTitle}. ${baseHint}` : baseHint;
+    tile.tabIndex = disabled ? -1 : 0;
+    tile.alpha = disabled ? 0.72 : 1;
+    if (disabled) {
+      mounted.sprite.setElevation(0);
+      mounted.sprite.setRing(null);
+      if (!mounted.disabledOverlay) {
+        const unavailable = new Graphics()
+          .roundRect(0, 0, width, height, radius)
+          .fill({ color: hexToNum(this.theme.appTheme.card), alpha: 0.28 });
+        unavailable.eventMode = "none";
+        tile.addChildAt(unavailable, 1);
+        mounted.disabledOverlay = unavailable;
+      }
+    } else if (mounted.disabledOverlay) {
+      tile.removeChild(mounted.disabledOverlay);
+      mounted.disabledOverlay.destroy();
+      mounted.disabledOverlay = null;
+    }
+    if (selected) {
+      if (!mounted.selectionOverlay) {
+        const overlay = new Container();
+        overlay.eventMode = "none";
+        const ring = new Graphics()
+          .roundRect(0, 0, width, height, radius)
+          .stroke({ color: hexToNum(this.theme.gameTheme.cardSelection), width: 4 });
+        ring.eventMode = "none";
+        const badge = new Graphics()
+          .circle(width - 14, 14, 12)
+          .fill({ color: hexToNum(this.theme.gameTheme.cardSelection) })
+          .stroke({ color: hexToNum(this.theme.appTheme.card), width: 2 });
+        badge.eventMode = "none";
+        const check = this.makeIcon(
+          "lucide-check",
+          13,
+          readableTextColor(
+            this.theme.gameTheme.cardSelection,
+            this.theme.gameTheme.canvas.shadow,
+            this.theme.gameTheme.textOnTinted,
+          ),
+        );
+        check.position.set(width - 14, 14);
+        overlay.addChild(ring, badge, check);
+        tile.addChild(overlay);
+        mounted.selectionOverlay = overlay;
+      }
+    } else if (mounted.selectionOverlay) {
+      tile.removeChild(mounted.selectionOverlay);
+      mounted.selectionOverlay.destroy({ children: true });
+      mounted.selectionOverlay = null;
+    }
   }
 
   protected createScryDestinationTile(

@@ -82,7 +82,7 @@ import {
 import { GAME_CARD_SIZES, IN_GAME_CARD_PREVIEW_SCALES } from "@/components/game/game.constants";
 import { getSafeAreaInsets } from "@/lib/safeArea";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
-import { cardRenderInputKey, renderRulesCard } from "@/lib/cardRenderer";
+import { cardRenderInputKey, peekRulesCard, renderRulesCard } from "@/lib/cardRenderer";
 import type { CardRenderRequest } from "@/lib/cardRenderSnapshot";
 import {
   releaseCardRaster,
@@ -365,6 +365,9 @@ export class RulesCardPreviewLayer {
       this.rebuild();
       this.callbacks.onRenderRequested();
     });
+  }
+  get settled(): boolean {
+    return this.renderState === "ready" || this.renderState === "error";
   }
   get imageReady(): boolean {
     return (
@@ -2033,9 +2036,46 @@ export class RulesCardPreviewLayer {
     this.faceInputKey = inputKey;
     this.renderTier = tier;
     this.renderAbort?.abort();
+    const generation = ++this.artGeneration;
+    if (!hidden) {
+      const cachedRaster = peekRulesCard(request, { tier });
+      if (cachedRaster) {
+        this.renderAbort = null;
+        try {
+          const geometry = getCardRenderGeometry(cachedRaster);
+          this.completedFaceInputKey = inputKey;
+          if (this.faceTexture?.source.resource === cachedRaster) {
+            this.spec?.flip?.onReady();
+            this.callbacks.onRenderRequested();
+            return;
+          }
+          const texture = createGeneratedCardTexture(cachedRaster);
+          const previous = this.faceTexture;
+          this.foil?.setTexture(null);
+          this.faceGeometry = geometry;
+          this.preserveArtwork = false;
+          this.faceTexture = texture;
+          this.faceSprite.texture = texture;
+          this.renderState = "ready";
+          this.faceSprite.label = "card-glint-ready";
+          this.rebuild();
+          this.spec?.flip?.onReady();
+          this.callbacks.onRenderRequested();
+          previous?.destroy(true);
+        } finally {
+          releaseCardRaster(cachedRaster);
+        }
+        if (this.canFlip && deckCard?.backFace) {
+          void renderRulesCard({ ...request, faceIndex: spec.showBackFace ? 0 : 1 }, undefined, {
+            tier,
+            priority: "background",
+          }).then(releaseCardRaster, () => undefined);
+        }
+        return;
+      }
+    }
     const controller = new AbortController();
     this.renderAbort = controller;
-    const generation = ++this.artGeneration;
     if (!this.imageReady) {
       this.renderState = "loading";
       this.faceSprite.label = "card-glint-loading";
@@ -2074,7 +2114,7 @@ export class RulesCardPreviewLayer {
         void renderRulesCard(
           { ...request, faceIndex: spec.showBackFace ? 0 : 1 },
           controller.signal,
-          { tier },
+          { tier, priority: "background" },
         ).then(releaseCardRaster, () => undefined);
       }
     } catch (cause: unknown) {

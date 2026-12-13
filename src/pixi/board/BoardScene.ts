@@ -1294,6 +1294,10 @@ export class BoardScene {
     return false;
   }
 
+  drawShowcaseRemainingMs(): number {
+    return this.hand?.drawShowcaseRemainingMs() ?? 0;
+  }
+
   previewAnimation(kind: DevAnimationKind): void {
     if (this.destroyed) return;
     if (kind === "stackToBattlefield") {

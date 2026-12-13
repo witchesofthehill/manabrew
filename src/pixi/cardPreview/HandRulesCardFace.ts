@@ -44,6 +44,9 @@ export class HandRulesCardFace extends Container {
     this.preview.setParentScale(parentScale);
     this.sync();
   }
+  get settled(): boolean {
+    return this.preview.settled;
+  }
   get imageReady(): boolean {
     return this.preview.imageReady;
   }

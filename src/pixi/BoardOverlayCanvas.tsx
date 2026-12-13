@@ -538,6 +538,7 @@ export function BoardOverlayCanvasSurface({
               onLongPressCard: showLongPressCard,
               isCardOnBattlefield: (cardId) =>
                 sceneRef.current?.hasBattlefieldCard(cardId) ?? false,
+              getEntranceDelayMs: () => sceneRef.current?.drawShowcaseRemainingMs() ?? 0,
             },
             compactStack,
           );
@@ -566,6 +567,9 @@ export function BoardOverlayCanvasSurface({
               : (sceneRef.current?.getPromptReferenceAnchor(target) ?? null),
           onRenderRequested: () => scheduler?.request(),
           onLongPressCard: showLongPressCard,
+          isAutopassHeld: () =>
+            stack?.hasPendingEntrances() === true ||
+            (sceneRef.current?.drawShowcaseRemainingMs() ?? 0) > 0,
         });
         prompt = promptLayer ?? null;
         promptRef.current = promptLayer ?? null;
@@ -738,6 +742,7 @@ export function BoardOverlayCanvasSurface({
   useEffect(() => {
     const prompt = promptRef.current;
     prompt?.setSpec(promptSpec ?? null);
+    if (prompt?.blocksBoard) stackRef.current?.flushPendingEntrances();
     const canvas = canvasRef.current;
     if (canvas && prompt) {
       canvas.style.pointerEvents = prompt.blocksBoard ? "auto" : "none";

@@ -2,14 +2,25 @@ package forge.harness.common;
 
 import forge.StaticData;
 import forge.ai.LobbyPlayerAi;
+import forge.ai.PlayerControllerAi;
+import forge.card.ColorSet;
+import forge.card.MagicColor;
+import forge.card.mana.ManaCost;
 import forge.deck.Deck;
 import forge.game.Game;
 import forge.game.GameRules;
 import forge.game.GameStage;
 import forge.game.GameType;
 import forge.game.Match;
+import forge.game.ability.AbilityFactory;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
+import forge.game.card.CardCollectionView;
 import forge.game.card.CounterEnumType;
+import forge.game.cost.CostPart;
+import forge.game.cost.CostPartMana;
+import forge.game.mana.ManaCostBeingPaid;
+import forge.game.mana.ManaConversionMatrix;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
@@ -47,7 +58,205 @@ public final class ActionSpaceTest {
         equipAlternateCostNeedsTheCounter();
         reconfigureAlternateCostIsOffered();
         reconfigureAlternateCostNeedsTheEnergy();
+        blackLotusAutoPayChoosesSingleColorForVirtussManeuver();
+        singleBlackLotusCannotCastTwoColorSpell();
+        twoBlackLotusesCanCastAndAutoPayTwoColorSpell();
+        manyBlackLotusesCanCastAndAutoPayThreeColorSpell();
+        blackLotusAutoPayPaysHybridManaWithoutPrompting();
+        twilightMireConverterAutoPaysTwoColors();
+        cascadingCataractsComboAutoPaysFiveColors();
+        equalSizeMultiManaPlainAbilitiesBothUsable();
         System.exit(0);
+    }
+
+    private static void blackLotusAutoPayChoosesSingleColorForVirtussManeuver() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Black Lotus", p, ZoneType.Battlefield);
+        final Card spell = add("Virtus's Maneuver", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Virtus's Maneuver")) {
+            throw new AssertionError("Virtus's Maneuver was not offered with Black Lotus");
+        }
+        final List<SpellAbility> activated = autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+        if (activated.size() != 1) {
+            throw new AssertionError("Expected 1 activation, got " + activated.size());
+        }
+        if (p.getManaPool().getAmountOfColor(MagicColor.BLACK) != 3) {
+            throw new AssertionError("Expected 3 black mana in pool, got " + p.getManaPool());
+        }
+    }
+
+    private static void singleBlackLotusCannotCastTwoColorSpell() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Black Lotus", p, ZoneType.Battlefield);
+        add("Baleful Strix", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (offered(p, true).contains("Baleful Strix")) {
+            throw new AssertionError("Baleful Strix ({U}{B}) offered with only one Black Lotus");
+        }
+    }
+
+    private static void twoBlackLotusesCanCastAndAutoPayTwoColorSpell() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Black Lotus", p, ZoneType.Battlefield);
+        add("Black Lotus", p, ZoneType.Battlefield);
+        final Card spell = add("Baleful Strix", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Baleful Strix")) {
+            throw new AssertionError("Baleful Strix ({U}{B}) was not offered with two Black Lotuses");
+        }
+        final List<SpellAbility> activated = autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+        if (activated.size() != 2) {
+            throw new AssertionError("Expected 2 activations for {U}{B}, got " + activated.size());
+        }
+    }
+
+    private static void manyBlackLotusesCanCastAndAutoPayThreeColorSpell() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        for (int i = 0; i < 10; i++) {
+            add("Black Lotus", p, ZoneType.Battlefield);
+        }
+        final Card spell = add("Mantis Rider", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Mantis Rider")) {
+            throw new AssertionError("Mantis Rider ({U}{R}{W}) was not offered with ten Black Lotuses");
+        }
+        final List<SpellAbility> activated = autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+        if (activated.size() != 3) {
+            throw new AssertionError("Expected 3 activations for {U}{R}{W}, got " + activated.size());
+        }
+    }
+
+    private static void blackLotusAutoPayPaysHybridManaWithoutPrompting() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Black Lotus", p, ZoneType.Battlefield);
+        final Card spell = add("Nightveil Specter", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Nightveil Specter")) {
+            throw new AssertionError("Nightveil Specter ({U/B}{U/B}{U/B}) was not offered with Black Lotus");
+        }
+        final List<SpellAbility> activated = autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+        if (activated.size() != 1) {
+            throw new AssertionError("Expected 1 activation for Nightveil Specter, got " + activated.size());
+        }
+    }
+
+    private static void twilightMireConverterAutoPaysTwoColors() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Twilight Mire", p, ZoneType.Battlefield);
+        add("Swamp", p, ZoneType.Battlefield);
+        final Card spell = add("Lotleth Troll", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Lotleth Troll")) {
+            throw new AssertionError("Lotleth Troll ({B}{G}) was not offered with Twilight Mire + Swamp");
+        }
+        autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+    }
+
+    private static void cascadingCataractsComboAutoPaysFiveColors() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Cascading Cataracts", p, ZoneType.Battlefield);
+        for (int i = 0; i < 5; i++) {
+            add("Wastes", p, ZoneType.Battlefield);
+        }
+        final Card spell = add("Niv-Mizzet Reborn", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Niv-Mizzet Reborn")) {
+            throw new AssertionError("Niv-Mizzet Reborn ({W}{U}{B}{R}{G}) was not offered with Cascading Cataracts");
+        }
+        autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+    }
+
+    private static void equalSizeMultiManaPlainAbilitiesBothUsable() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        final Card rock = add("The Eternity Elevator", p, ZoneType.Battlefield);
+        rock.addSpellAbility(AbilityFactory.getAbility(
+                "AB$ Mana | Cost$ T | Produced$ Any | Amount$ 3 | SpellDescription$ Add three mana of any one color.",
+                rock));
+        final Card spell = add("Virtus's Maneuver", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (!offered(p, true).contains("Virtus's Maneuver")) {
+            throw new AssertionError("Virtus's Maneuver was not offered with equal-size {C}{C}{C} and Any*3 rock");
+        }
+        autoFloatAndVerifyPayable(p, spell.getFirstSpellAbility());
+        if (p.getManaPool().getAmountOfColor(MagicColor.BLACK) != 3) {
+            throw new AssertionError("Expected 3 black mana in pool, got " + p.getManaPool());
+        }
+    }
+
+    private static List<SpellAbility> autoFloatAndVerifyPayable(final Player p, final SpellAbility sa) {
+        sa.setActivatingPlayer(p);
+        final PlayerControllerAi strictController = new PlayerControllerAi(
+                p.getGame(), p, p.getOriginalLobbyPlayer()) {
+            @Override
+            public byte chooseColor(final String message, final SpellAbility ability, final ColorSet colors) {
+                if (colors == null || colors.countColors() != 1) {
+                    throw new AssertionError(
+                            "AutoPay prompted for ambiguous color choice " + colors + " on " + ability);
+                }
+                return colors.getColor();
+            }
+
+            @Override
+            public boolean confirmPayment(
+                    final CostPart costPart, final String string, final SpellAbility ability) {
+                return true;
+            }
+
+            @Override
+            public boolean payManaCost(
+                    final ManaCost toPay,
+                    final CostPartMana costPartMana,
+                    final SpellAbility ability,
+                    final String prompt,
+                    final ManaConversionMatrix matrix,
+                    final boolean effect
+            ) {
+                final ManaCostBeingPaid unpaid = new ManaCostBeingPaid(toPay);
+                return AutoPay.payManaCostFromPool(
+                        p.getManaPool(), unpaid, ability, false, new ArrayList<>());
+            }
+        };
+        p.dangerouslySetController(strictController);
+        final HarnessPlayHooks hooks = new HarnessPlayHooks() {
+            @Override
+            public void markFailedPaymentCard(final Card card) {}
+
+            @Override
+            public CardCollectionView chooseTapTypeForCost(
+                    final CardCollection valid, final SpellAbility ability, final int totalPowerRequired) {
+                return null;
+            }
+        };
+        final HarnessCostPlumbing plumbing = new HarnessCostPlumbing(strictController, hooks, p, true);
+        final AutoPay autoPay = new AutoPay(p, plumbing);
+        final ManaCost cost = sa.getPayCosts().getTotalMana();
+        final List<SpellAbility> activated = new ArrayList<>();
+        autoPay.floatManaForCost(cost, sa, false, activated);
+
+        final ManaCostBeingPaid unpaid = new ManaCostBeingPaid(cost);
+        final List<forge.game.mana.Mana> probe = new ArrayList<>();
+        if (!AutoPay.payManaCostFromPool(p.getManaPool(), unpaid, sa, true, probe)) {
+            throw new AssertionError("Floated mana " + p.getManaPool() + " could not pay " + cost);
+        }
+        p.getManaPool().refundMana(probe);
+        return activated;
     }
 
     private static void equipAlternateCostIsOffered() {

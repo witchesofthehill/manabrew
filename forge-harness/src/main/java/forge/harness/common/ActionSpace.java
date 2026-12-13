@@ -831,11 +831,29 @@ public final class ActionSpace {
         return true;
     }
 
-    static List<Integer> producedManaMasks(final SpellAbility manaAbility) {
-        final List<Integer> masks = new ArrayList<>();
+    static final class ManaGroup {
+        final int mask;
+        final int count;
+
+        ManaGroup(final int mask, final int count) {
+            this.mask = mask;
+            this.count = count;
+        }
+    }
+
+    static int totalManaUnits(final List<ManaGroup> groups) {
+        int total = 0;
+        for (final ManaGroup group : groups) {
+            total += group.count;
+        }
+        return total;
+    }
+
+    static List<ManaGroup> producedManaGroups(final SpellAbility manaAbility) {
+        final List<ManaGroup> groups = new ArrayList<>();
         final AbilityManaPart manaPart = manaAbility.getManaPart();
         if (manaPart == null) {
-            return masks;
+            return groups;
         }
 
         if (manaAbility.getApi() == forge.game.ability.ApiType.ManaReflected) {
@@ -843,38 +861,70 @@ public final class ActionSpace {
             for (final String colorName : forge.game.card.CardUtil.getReflectableManaColors(manaAbility)) {
                 mask |= ManaAtom.fromName(colorName);
             }
-            for (int i = 0; i < manaAbility.amountOfManaGenerated(false) && mask != 0; i++) {
-                masks.add(mask);
+            final int amount = manaAbility.amountOfManaGenerated(false);
+            if (amount <= 0 || mask == 0) {
+                return groups;
             }
-            return masks;
+            if (manaPart.isComboMana()) {
+                final int comboMask = mask & ManaAtom.ALL_MANA_COLORS;
+                for (int i = 0; i < amount && comboMask != 0; i++) {
+                    groups.add(new ManaGroup(comboMask, 1));
+                }
+            } else {
+                groups.add(new ManaGroup(mask, amount));
+            }
+            return groups;
         }
 
-        final String produced = manaPart.isComboMana()
-                ? manaPart.mana(manaAbility)
-                : GameActionUtil.generatedTotalMana(manaAbility);
-        int comboMask = 0;
-        for (final String token : produced.split(" ")) {
+        if (manaPart.isComboMana()) {
+            final int amount = manaAbility.hasParam("Amount")
+                    ? AbilityUtils.calculateAmount(manaAbility.getHostCard(), manaAbility.getParam("Amount"), manaAbility)
+                    : 1;
+            final int each = manaAbility.hasParam("Each")
+                    ? AbilityUtils.calculateAmount(manaAbility.getHostCard(), manaAbility.getParam("Each"), manaAbility)
+                    : 1;
+            int comboMask = 0;
+            for (final String token : manaPart.getComboColors(manaAbility).split(" ")) {
+                final String t = token.trim();
+                if (!t.isEmpty()) {
+                    comboMask |= "Any".equalsIgnoreCase(t) ? ManaAtom.ALL_MANA_COLORS : ManaAtom.fromName(t);
+                }
+            }
+            if (comboMask != 0 && amount > 0 && each > 0) {
+                for (int i = 0; i < amount; i++) {
+                    groups.add(new ManaGroup(comboMask, each));
+                }
+            }
+            return groups;
+        }
+
+        if (manaPart.isAnyMana()) {
+            final int amount = manaAbility.amountOfManaGenerated(false);
+            if (amount > 0) {
+                groups.add(new ManaGroup(ManaAtom.ALL_MANA_COLORS, amount));
+            }
+            return groups;
+        }
+
+        for (final String token : GameActionUtil.generatedTotalMana(manaAbility).split(" ")) {
             final String t = token.trim();
             if (t.isEmpty()) {
                 continue;
             }
-            final int tokenMask;
-            if ("Any".equalsIgnoreCase(t)) {
-                tokenMask = ManaAtom.WHITE | ManaAtom.BLUE | ManaAtom.BLACK | ManaAtom.RED | ManaAtom.GREEN;
-            } else {
-                tokenMask = ManaAtom.fromName(t);
-            }
-            if (tokenMask == 0) {
-                continue;
-            }
-            if (manaPart.isComboMana()) {
-                comboMask |= tokenMask;
-            } else {
-                masks.add(tokenMask);
+            final int tokenMask = "Any".equalsIgnoreCase(t) ? ManaAtom.ALL_MANA_COLORS : ManaAtom.fromName(t);
+            if (tokenMask != 0) {
+                groups.add(new ManaGroup(tokenMask, 1));
             }
         }
-        for (int i = 0; i < manaAbility.amountOfManaGenerated(false) && comboMask != 0; i++) {
-            masks.add(comboMask);
+        return groups;
+    }
+
+    static List<Integer> producedManaMasks(final SpellAbility manaAbility) {
+        final List<Integer> masks = new ArrayList<>();
+        for (final ManaGroup group : producedManaGroups(manaAbility)) {
+            for (int i = 0; i < group.count; i++) {
+                masks.add(group.mask);
+            }
         }
         return masks;
     }

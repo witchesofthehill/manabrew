@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.102.4](https://github.com/witchesofthehill/manabrew/compare/v3.102.3...v3.102.4) (2026-12-13)
+
+### Fixes
+
+* goblin cost reduction ([#1331](https://github.com/witchesofthehill/manabrew/issues/1331)) ([bc29db6](https://github.com/witchesofthehill/manabrew/commit/bc29db69bf0bd7ef2d9ebbd15241700c7ad45a13))
+
 ## [3.102.3](https://github.com/witchesofthehill/manabrew/compare/v3.102.2...v3.102.3) (2026-12-13)
 
 ### Fixes

@@ -51,6 +51,8 @@ public final class ManaBrewEngineAdapter {
     private static final String PAUPER_COMMANDER = "PauperCommander";
     private static final int PAUPER_COMMANDER_STARTING_LIFE = 30;
     private static final int PAUPER_COMMANDER_DAMAGE_TO_LOSE = 16;
+    private static final String CENTURION = "Centurion";
+    private static final int CENTURION_STARTING_LIFE = 25;
     private final Map<String, ManaBrewInteractiveSession> sessions = new ConcurrentHashMap<>();
     private volatile boolean initialized;
     private String assetsDir;
@@ -121,6 +123,8 @@ public final class ManaBrewEngineAdapter {
         if (pauperCommander) {
             rules.setCommanderDamageToLose(PAUPER_COMMANDER_DAMAGE_TO_LOSE);
         }
+        final boolean centurion = CENTURION.equals(request.getVariant());
+        rules.setCenturion(centurion);
         // The client draws its own card faces, so nothing here or in the
         // protocol ever reads Forge's rendered rules text. Building it asks
         // every conditional static ability whether it applies, and each of
@@ -151,6 +155,8 @@ public final class ManaBrewEngineAdapter {
                     playerCount, variants, deck, null, false, null, null);
             if (pauperCommander) {
                 registeredPlayer.setStartingLife(PAUPER_COMMANDER_STARTING_LIFE);
+            } else if (centurion) {
+                registeredPlayer.setStartingLife(CENTURION_STARTING_LIFE);
             } else if (request.startingLifeSpecified) {
                 registeredPlayer.setStartingLife(request.getStartingLife());
             }
@@ -505,6 +511,7 @@ public final class ManaBrewEngineAdapter {
             switch (variant) {
                 case "Commander":
                 case PAUPER_COMMANDER:
+                case CENTURION:
                     return GameType.Commander;
                 case "Oathbreaker":
                     return GameType.Oathbreaker;

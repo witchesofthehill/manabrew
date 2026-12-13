@@ -852,7 +852,7 @@ pub fn start_game_sync(
 fn launch_game(room: &mut Room) -> StartedGame {
     let starting_life = match room.format {
         GameFormat::Commander => 40,
-        GameFormat::Brawl => 25,
+        GameFormat::Brawl | GameFormat::Centurion => 25,
         GameFormat::PauperCommander => 30,
         GameFormat::DuelCommander
         | GameFormat::Standard

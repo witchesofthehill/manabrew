@@ -2,8 +2,10 @@ name: my-mtg
 
 services:
   caddy:
-    image: docker.io/library/caddy:2.10-alpine@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83
+    image: ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3
     platform: linux/amd64
+    entrypoint: ["caddy"]
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     restart: unless-stopped
     ports:
       - "80:80"

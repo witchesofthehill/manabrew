@@ -27,8 +27,9 @@ Inspect the release images without pulling them:
 for image in manabrew-web manabrew-server manabrew-node; do
   docker buildx imagetools inspect "ghcr.io/witchesofthehill/${image}:X.Y.Z"
 done
-docker buildx imagetools inspect caddy:<reviewed-version>-alpine
 ```
+
+The edge Caddy and web client share the pinned `manabrew-web` image, so no separate Caddy image or Docker Hub pull is required. Record the embedded Caddy version with `docker run --rm --entrypoint caddy PINNED_WEB_IMAGE version`.
 
 Put the exact linux/amd64 manifest digests in `deploy/compose.yml`. Record both index and amd64 digests in `deploy/VERSIONS.lock`. Do not use an attestation-manifest digest as the runnable image.
 

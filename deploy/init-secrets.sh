@@ -35,9 +35,9 @@ printf '\n'
 [ "${#access_password}" -ge 16 ] || { echo "init: use at least 16 characters" >&2; exit 1; }
 
 relay_key=$(openssl rand -hex 32)
-access_hash=$(printf '%s\n' "$access_password" | docker run --rm -i \
-  docker.io/library/caddy:2.10-alpine@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83 \
-  caddy hash-password)
+access_hash=$(printf '%s\n' "$access_password" | docker run --rm -i --entrypoint caddy \
+  ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3 \
+  hash-password)
 unset access_password
 
 umask 077

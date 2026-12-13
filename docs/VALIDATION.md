@@ -25,7 +25,7 @@ The release was chosen because it is a published, non-prerelease tag with matchi
 | Xcode command-line tools | Present |
 | Server | Debian 12 (bookworm), x86_64 |
 | Server resources | 2 CPUs, 3,562 MiB RAM, no swap, 45 GB free on `/` |
-| Server Docker/Compose | Not installed |
+| Server Docker/Compose | Initially absent; installed later as recorded below |
 | Server listeners | SSH and local DNS-related listeners only; nothing on 80/443 |
 
 The Manabrew images are linux/amd64 only. The server matches them natively. Docker on the arm64 Mac ran them through its platform support.
@@ -135,14 +135,44 @@ These are idle/local observations, not proof of production active-game headroom.
 
 The local Relay key was generated into a workspace temporary `.env` with mode `600`. Secret values were not printed or committed. The production Compose check used `--quiet` to avoid rendering the Relay key into logs.
 
-The server was checked again after local validation: Debian 12 x86_64, Docker still absent, and no listeners on 80/443. The only authorized server modification was adding the new ED25519 public key for root SSH login. No firewall, DNS, Docker, web, or deployment configuration was changed on the server.
+An earlier post-local check (before the authorized installation) found Debian 12 x86_64, Docker absent, and no listeners on 80/443. The only server modification at that point was the authorized ED25519 public key for root SSH login.
 
 The previous Marvel/Forge project and its JDK 17 environment were not modified. No global Node, Yarn, Rust, Maven, JDK, or GitHub CLI installation was performed.
+
+## Local private-access rehearsal
+
+A separate loopback-only HTTP test used the same GHCR edge image and Caddy directives. It verified unauthenticated `/` and `/config.js` responses of `401`, authenticated `/` with `200`, preserved COOP/COEP headers, and a Relay WebSocket upgrade of `101` through Caddy. The temporary test container was automatically removed. This is not a public HTTPS, certificate, or real-domain test.
+
+## Predeployment server audit
+
+While the domain purchase was pending, a further read-only audit found:
+
+- Kernel `6.1.0-33-amd64`, KVM virtualization, and CPU flags including AVX2, BMI1/BMI2, FMA, F16C, and MOVBE.
+- NTP synchronized, timezone `Asia/Shanghai`.
+- `download.docker.com`, GHCR, and Scryfall reachable. GHCR GET `/v2/` returned the expected anonymous `401`; Scryfall root URLs returned reachable `400`/`404` responses.
+- Docker Hub `registry-1.docker.io` timed out. The production template was changed so the independent edge Caddy reuses the pinned GHCR `manabrew-web` image. Its embedded Caddy is v2.11.9. All production runtime images now come from GHCR.
+- Git is not installed. APT currently has no package candidates for Git/Docker because package indexes are not populated. A later authorized installation must refresh APT metadata and install Git along with Docker/Compose.
+
+No package installation, APT update, firewall change, DNS change, or server file overwrite was performed during this audit.
+
+## Approved server Docker/Git installation
+
+After explicit approval, APT metadata was refreshed and Git/curl/CA certificates were installed or upgraded. The first Docker key download failed with a connection reset before creating any key/source file. The same official HTTPS key was fetched on the Mac, transferred over the verified SSH connection, and matched SHA-256 `1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570` on both sides. The signed Docker APT source was then added and installation completed.
+
+Observed versions: Docker Engine `29.10.2`, Compose `v5.8.1`, containerd `2.4.3`, Git `2.39.5`, and overlayfs storage. Docker and containerd are active, Docker is enabled, no containers exist, and no new public listener was created. Root filesystem availability is 44 GB after installation. No full-system upgrade, Manabrew image pull, Manabrew container, DNS change, security-group change, or UFW change was performed.
+
+The installation script now uses bounded retries with a five-second delay for transient key-download failures. It refuses to replace an existing Docker installation, key, or APT source.
+
+## Server image pre-pull
+
+The three pinned GHCR images were pre-pulled without starting containers. Web and Relay completed on the first pass. The node pull stalled without further disk progress; only that client was cancelled, cached layers were preserved, and one delayed, time-bounded retry completed. Final `RepoDigests` and image IDs exactly match all three locked amd64 digests.
+
+The server has three images totaling 1.748 GB, zero active pulls, zero containers, and approximately 42 GB free on `/`. No new port listener was created.
 
 ## Not verified / blockers
 
 - No domain or DNS delegation is available. Production HTTPS cannot be issued or validated.
-- Docker/Compose installation on the server requires separate approval.
+- Production containers have not been started; all three GHCR images have already been pulled and digest-verified.
 - No production deployment address, public certificate, or production deployment command exists.
 - Full source rebuilding of Forge Web Image 0.3.0 was not done. The matching npm package is not published; the official build path uses Linux x64 GraalVM Web Image.
 - Hosted Forge-node gameplay was not exercised.

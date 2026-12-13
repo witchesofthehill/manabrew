@@ -13,9 +13,11 @@
 
 ### Target and current blockers
 
-The authorized read-only server check found Debian 12, x86_64, 2 CPUs, 3,562 MiB RAM, no swap, and 45 GB free on `/`. Docker and Compose are not installed. No service listens on 80 or 443. Do not assume the earlier arm64 guess is correct.
+The initial authorized read-only server check found Debian 12, x86_64, 2 CPUs, 3,562 MiB RAM, no swap, and 45 GB free on `/`. No service listened on 80 or 443. After separate explicit approval, Docker Engine 29.10.2, Compose 5.8.1, containerd 2.4.3, and Git 2.39.5 were installed. Docker and containerd are active; there are still no containers and no listeners on 80/443. Do not assume the earlier arm64 guess is correct.
 
 Docker installation, firewall/security-group changes, DNS changes, and service creation require separate approval. No domain is currently available. Do not deploy with a placeholder domain or self-signed certificate.
+
+A later read-only predeployment audit confirmed NTP synchronization and the AVX2/BMI2/FMA/F16C CPU features needed by the current amd64 runtime. GHCR and Scryfall were reachable. Docker Hub timed out from this server, so the edge Caddy now shares the pinned GHCR `manabrew-web` image (embedded Caddy v2.11.9); no Docker Hub pull is required. The audit also found Git absent and APT package candidates unpopulated, which the subsequent approved bootstrap addressed with an APT index refresh and Git installation.
 
 The current Forge node starts an independent engine worker and card database for each active game. `SELF_HOSTED_NODE_MAX_GAMES=1` and `FORGE_MAX_ROOMS=1` prevent multiple full card databases. A rewind can temporarily double one game's footprint. The initial node container limit is 2,560 MiB; actual headroom and rewind behavior remain unverified on this no-swap server.
 
@@ -26,6 +28,18 @@ Choose two real hostnames, for example `play-mtg.your-domain.tld` and `relay-mtg
 Only Caddy publishes 80/443. Web, Relay, health, and Forge-node ports remain on the Compose network. Caddy obtains publicly trusted certificates after DNS and inbound HTTP/HTTPS access work.
 
 The app hostname requires Basic Auth. The Relay hostname proxies only WebSocket traffic and requires the strong shared Relay key. Basic Auth protects `/config.js`, which contains that shared key for an authenticated browser. The Relay key is not an account system, per-user identity, or authorization database.
+
+### Optional server bootstrap while DNS is pending
+
+`deploy/install-docker-debian12.sh` prepares Docker, Compose, Buildx, and Git before DNS is ready. It requires Debian 12 amd64 and refuses to replace an existing Docker installation, key, or APT source. It refreshes APT metadata, installs packages, adds Docker's official signed APT repository, and starts the package-managed Docker service. Docker creates its bridge and managed iptables/NAT rules. It does not change DNS, security groups, or UFW and does not start Manabrew or publish 80/443.
+
+Run only after explicit approval:
+
+```bash
+ssh root@SERVER_IP 'bash -s' < deploy/install-docker-debian12.sh
+```
+
+The initial execution stopped when the Docker key download reset its connection. The same official HTTPS key was fetched on the Mac, its SHA-256 was recorded, and it was transferred over the verified SSH connection before the signed Docker repository was installed. The current host is fully installed. This script refuses to replace that existing installation and must not be blindly rerun.
 
 ### Server commands after approval and Mac acceptance
 
@@ -43,7 +57,7 @@ cd deploy
 ./deploy.sh v3.102.1-initial
 ```
 
-`init-secrets.sh` prompts for the real domains and private-access credentials. It generates a random Relay key and stores only a bcrypt hash of the access password. It refuses to overwrite an existing `.env`. The Caddy image used for hashing is digest-pinned. Never send the password or Relay key to chat, Git, shell logs, or web source files.
+`init-secrets.sh` prompts for the real domains and private-access credentials. It generates a random Relay key and stores only a bcrypt hash of the access password. It refuses to overwrite an existing `.env`. The digest-pinned GHCR web image supplies both the edge Caddy and the hash command. Never send the password or Relay key to chat, Git, shell logs, or web source files.
 
 To review without exposing `.env` values:
 

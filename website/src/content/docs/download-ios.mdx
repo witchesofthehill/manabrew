@@ -38,3 +38,38 @@ On a **free** Apple ID, sideloaded apps expire after 7 days - open SideStore and
 tap **Refresh** (My Apps) before they lapse. A paid Apple Developer account
 extends this to a year.
 :::
+
+## Optional: Refresh SideStore apps automatically
+
+A daily refresh gives you several chances to renew your app signatures before
+they expire after seven days on a free Apple Developer account. This renews
+signatures for Manabrew, SideStore itself, and your other SideStore apps. It does
+not install newer app versions.
+
+### 1. Create the shortcut
+
+Open **Shortcuts**, tap **+**, and name the shortcut **SideStore Auto Refresh**.
+Add these actions in order:
+
+1. **Set VPN**: Connect to **LocalDevVPN**.
+2. **Wait**: 5 seconds.
+3. **SideStore → Refresh All Apps**: Turn off confirmation prompts if the action offers that option.
+4. **Wait**: 60 seconds.
+5. **Set VPN**: Disconnect from **LocalDevVPN**.
+
+### 2. Automate the shortcut
+
+In **Shortcuts**, go to **Automation → + → Time of Day**. Set the time to
+**03:00** and **Repeat** to **Daily**. Select **Run Immediately**, turn off
+**Notify When Run**, and choose **SideStore Auto Refresh** as the shortcut.
+
+### 3. Check your iPhone settings
+
+- Allow **Local Network** access for SideStore.
+- Turn on **Background App Refresh** for SideStore.
+- Keep your iPhone connected to Wi-Fi overnight.
+- Check that **LocalDevVPN** connects.
+
+Run the shortcut manually once and check that the refresh succeeds. Then check
+the next morning that the scheduled run also refreshed your apps while the
+iPhone was locked.

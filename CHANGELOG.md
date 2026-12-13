@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.103.0](https://github.com/witchesofthehill/manabrew/compare/v3.102.5...v3.103.0) (2026-12-13)
+
+### Features
+
+* centurion commander ([#1335](https://github.com/witchesofthehill/manabrew/issues/1335)) ([6de63c9](https://github.com/witchesofthehill/manabrew/commit/6de63c982f926686c092938e69ad39a79e298492))
+
 ## [3.102.5](https://github.com/witchesofthehill/manabrew/compare/v3.102.4...v3.102.5) (2026-12-13)
 
 ### Fixes

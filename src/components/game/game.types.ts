@@ -47,11 +47,19 @@ export interface RightActionPanelProps {
   onRequestRestore: (checkpoint: CheckpointDto) => void;
 }
 
+export interface WaitingForPlayer {
+  name: string;
+  color: string;
+  avatarUrl: string | null;
+}
+
 export interface PromptActionSpec {
   promptType?: PromptActionType;
   promptActionOverride?: DevPromptActionOverride | null;
   isWaitingForResponse: boolean;
   isWaitingForOthers: boolean;
+  waitingFor?: WaitingForPlayer | null;
+  spectator?: boolean;
   availableAttackerIds: string[];
   pendingAttackers: string[];
   onPassPriority: () => void;
@@ -59,6 +67,7 @@ export interface PromptActionSpec {
   selectedAttackDefenderId?: string | null;
   multipleAttackDefenders: boolean;
   attackAssignmentCount: number;
+  attackError?: string;
   mustAttackHint?: string | null;
   onDeclareAttackers: (attackerIds: string[], defenderId?: string) => void;
   onBeginAttackTargetPick: (attackerIds: string[]) => void;
@@ -104,6 +113,7 @@ export interface PromptActionSpec {
     description?: string;
     manaPool: Record<string, number>;
     canConfirmFromPool: boolean;
+    cancellable: boolean;
     delveCount?: number;
     delveAvailable?: boolean;
     onOpenDelve?: () => void;

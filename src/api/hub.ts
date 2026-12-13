@@ -1,7 +1,7 @@
 import type { EngineGameStats } from "@/lib/engineTelemetry";
 import type { OfflinePlayGame } from "@/lib/offlinePlayRecord";
 import { getHubApiUrl } from "@/config/webRuntimeConfig";
-import { platformFetch } from "@/lib/platformFetch";
+import { platformFetch, withRequestTimeout } from "@/lib/platformFetch";
 import { getAccessToken, useAuthStore } from "@/stores/useAuthStore";
 import type {
   AccountDeckDetail,
@@ -61,6 +61,8 @@ export class HubRequestError extends Error {
   }
 }
 
+export class HubRequestNotDispatchedError extends Error {}
+
 function missingCapabilityFromBody(body: string): Capability | null {
   try {
     const parsed = JSON.parse(body) as { capability?: Capability };
@@ -70,9 +72,25 @@ function missingCapabilityFromBody(body: string): Capability | null {
   }
 }
 
-export async function hubRequest(path: string, init?: RequestInit): Promise<Response> {
-  const refreshToken = useAuthStore.getState().refreshToken;
+export async function hubRequest(
+  path: string,
+  init?: RequestInit,
+  bindSession = false,
+): Promise<Response> {
+  const { refreshToken, account } = useAuthStore.getState();
   const token = await getAccessToken();
+  if (
+    bindSession &&
+    (!token ||
+      useAuthStore.getState().refreshToken !== refreshToken ||
+      useAuthStore.getState().account?.id !== account?.id)
+  )
+    throw new HubRequestNotDispatchedError(
+      "Collection account changed before this request could sync",
+    );
+  if (bindSession && init?.signal?.aborted) {
+    throw new HubRequestNotDispatchedError("Collection request timed out before it could sync");
+  }
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await platformFetch(`${getHubApiUrl()}${path}`, { ...init, headers });
@@ -86,12 +104,7 @@ export async function hubRequest(path: string, init?: RequestInit): Promise<Resp
     }
     if (response.status === 401) {
       if (token && useAuthStore.getState().refreshToken === refreshToken) {
-        useAuthStore.setState({
-          refreshToken: null,
-          account: null,
-          identities: [],
-          status: "signedOut",
-        });
+        useAuthStore.getState().expireSession();
       }
       throw new HubRequestError(
         response.status,
@@ -132,7 +145,9 @@ export function fetchHubCapabilities(): Promise<HubCapabilities> {
 }
 
 export function fetchAccountCollection(): Promise<CardCollection> {
-  return hubJson<CardCollection>("/api/collection");
+  return withRequestTimeout(15_000, (signal) =>
+    hubRequest("/api/collection", { signal }, true).then((response) => response.json()),
+  );
 }
 
 export async function verifyCardPrintings(
@@ -157,11 +172,17 @@ export async function verifyCardPrintings(
 }
 
 export function saveAccountCollection(collection: CardCollection): Promise<CardCollection> {
-  return hubRequest("/api/collection", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(collection),
-  }).then(async (response) => {
+  return withRequestTimeout(15_000, async (signal) => {
+    const response = await hubRequest(
+      "/api/collection",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(collection),
+        signal,
+      },
+      true,
+    );
     if (response.status === 204) {
       return { ...collection, version: (collection.version ?? 0) + 1 };
     }

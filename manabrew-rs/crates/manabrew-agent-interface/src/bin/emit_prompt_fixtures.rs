@@ -89,6 +89,7 @@ fn main() {
         ChooseAttackers(choose_attackers::ChooseAttackersInput {
             attackers: vec![],
             attack_targets: vec![],
+            error: None,
         }),
         ChooseBlockers(choose_blockers::ChooseBlockersInput {
             attackers: vec![],
@@ -187,6 +188,7 @@ fn main() {
             card_name: String::new(),
             mana_cost: String::new(),
             can_confirm_from_pool: false,
+            cancellable: true,
             actions: vec![],
         }),
         ChooseBoolean(choose_boolean::ChooseBooleanInput {

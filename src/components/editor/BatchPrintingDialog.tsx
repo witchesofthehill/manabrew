@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useScryfallStore } from "@/stores/useScryfallStore";
+import { ScryfallImg } from "@/components/ScryfallImg";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -163,6 +164,12 @@ export function BatchPrintingDialog({
                   disabled={applyingSet !== null}
                   onClick={() => void applySet(set)}
                 >
+                  <ScryfallImg
+                    src={set.icon_svg_uri}
+                    alt=""
+                    loading="lazy"
+                    className="size-4 shrink-0 object-contain brightness-0 dark:invert"
+                  />
                   <span className="w-12 shrink-0 font-mono text-ui-meta uppercase text-muted-foreground">
                     {set.code}
                   </span>

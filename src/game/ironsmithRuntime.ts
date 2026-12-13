@@ -10,6 +10,13 @@ import { getPlatform } from "@/platform";
 import { type BotRecovery, newBotRecovery, recoverBotAnswer } from "./ironsmithBotRecovery";
 import { withBothCardParts } from "./ironsmithDeckFaces";
 import { createRoomRelayEnvelope, isRoomRelayProtocol } from "./roomRelay";
+import {
+  HEAD_INTERVAL_MS,
+  HEAD_RESTART_STRIKES,
+  isDuplicateFullSync,
+  judgeHead,
+  syncRetryDelay,
+} from "./ironsmithSyncPolicy";
 import type {
   IGameApi,
   RespondParams,
@@ -110,6 +117,12 @@ type IronsmithPrivatePayload =
       more: boolean;
     }
   | { type: "entry"; entry: IronsmithTranscriptEntry }
+  // Host to seat, before the host starts its own engine: the decks of the match
+  // about to start. A seat compiles them while the host does, instead of after.
+  | { type: "prepare"; decks: Deck[] }
+  // Host to seat, every HEAD_INTERVAL_MS: how long the host's transcript is and
+  // the digest of its last entry. A seat that missed an entry notices here.
+  | { type: "head"; seq: number; digest: string | null }
   | { type: "fatal"; message: string }
   // Seat to host.
   | { type: "syncRequest"; have: number; restart: boolean }
@@ -117,12 +130,13 @@ type IronsmithPrivatePayload =
   | { type: "directive"; directive: DirectiveInput };
 
 type IronsmithRoomRelayPayload =
-  | { type: "hello"; seat: string; publicKey: JsonWebKey; transcript?: number }
+  // `direct`: this seat reads private payloads that arrive over the peer-to-peer
+  // plane, so a sender may use it. A seat that predates it would ignore them.
+  | { type: "hello"; seat: string; publicKey: JsonWebKey; transcript?: number; direct?: boolean }
   | { type: "private"; to: string; encrypted: EncryptedRelayPayload };
 
 const IRONSMITH_TRANSCRIPT_VERSION = 1;
 const SYNC_CHUNK_ENTRIES = 200;
-const SYNC_RETRY_MS = 2000;
 
 // Trusted mode encrypts per-seat payloads against casual room observers, but it
 // is not a cryptographic identity system. Seat identity is bound only to the
@@ -130,6 +144,12 @@ const SYNC_RETRY_MS = 2000;
 // load and is replaced when that seat comes back from a reload.
 export class IronsmithTrustedGameApi implements IGameApi {
   private game: IronsmithEngine | null = null;
+  // Seat only: an engine compiling the match's decks before the first sync.
+  private warm: IronsmithEngine | null = null;
+  // Host only: the decks of a match whose engine is still starting.
+  private preparing: Deck[] | null = null;
+  // The local seat's last drawn view, hidden cards included.
+  private localView: GameViewDto | null = null;
   private generation = 0;
   private isMultiplayer = false;
   private isHost = false;
@@ -143,6 +163,8 @@ export class IronsmithTrustedGameApi implements IGameApi {
   private keyPairPromise: Promise<CryptoKeyPair | null> | null = null;
   private peerPublicKeys = new Map<string, CryptoKey>();
   private peerKeyFingerprints = new Map<string, string>();
+  // Seats whose hello said they read private payloads from the peer-to-peer plane.
+  private directPeers = new Set<string>();
   private sharedKeys = new Map<string, CryptoKey>();
   private hostPlayerSlot: string | null = null;
   private concededPlayerSlots = new Set<string>();
@@ -152,7 +174,15 @@ export class IronsmithTrustedGameApi implements IGameApi {
   private work: Promise<void> = Promise.resolve();
   private needsSync = false;
   private syncRestart = false;
-  private syncTimer: ReturnType<typeof setInterval> | null = null;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncAttempts = 0;
+  // True while this seat is rebuilding its engine from a sync. It is not asking
+  // for anything then, and a request would only draw a second copy.
+  private syncApplying = false;
+  // Host only: the last full sync each seat was sent, to not repeat it at once.
+  private fullSyncs = new Map<string, { at: number; length: number }>();
+  private headTimer: ReturnType<typeof setInterval> | null = null;
+  private headStrikes = 0;
   private roomUnsubscribes: Array<() => void> = [];
   private versionMismatchReported = false;
   // The local seat's last input the host has not put in the transcript yet.
@@ -190,6 +220,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
       params.hostPlayerSlot ?? (params.localIsHost ? this.localPlayerSlot : null);
     this.peerPublicKeys.clear();
     this.peerKeyFingerprints.clear();
+    this.directPeers.clear();
     this.sharedKeys.clear();
     this.installRoomRelayListener();
     this.installRoomListeners();
@@ -236,6 +267,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
     this.botPlayerSlots.clear();
     this.peerPublicKeys.clear();
     this.peerKeyFingerprints.clear();
+    this.directPeers.clear();
     this.sharedKeys.clear();
     this.hostPlayerSlot = null;
   }
@@ -249,6 +281,10 @@ export class IronsmithTrustedGameApi implements IGameApi {
     this.work = Promise.resolve();
     this.game?.dispose();
     this.game = null;
+    this.warm?.dispose();
+    this.warm = null;
+    this.preparing = null;
+    this.localView = null;
     this.botRecovery.clear();
     this.config = null;
     this.entries = [];
@@ -259,18 +295,43 @@ export class IronsmithTrustedGameApi implements IGameApi {
     this.versionMismatchReported = false;
     this.pendingInput = null;
     this.resendPending = false;
-    if (this.syncTimer) clearInterval(this.syncTimer);
-    this.syncTimer = null;
+    this.stopSyncRetry();
+    this.syncApplying = false;
+    this.fullSyncs.clear();
+    this.stopHeartbeat();
+    this.headStrikes = 0;
   }
 
-  private createEngine(): IronsmithEngine {
-    const engine = new IronsmithEngine((error) => {
+  private spawnEngine(): IronsmithEngine {
+    const engine: IronsmithEngine = new IronsmithEngine((error) => {
+      if (this.warm === engine) this.warm = null;
       if (this.game !== engine) return;
       reportClientError(error, "engine-worker");
       getPlatform().events.emit("game:fatal", { message: error.message });
     });
+    return engine;
+  }
+
+  // The engine for a match about to start: the one already compiling its
+  // decks, when there is one.
+  private createEngine(): IronsmithEngine {
+    const engine = this.warm ?? this.spawnEngine();
+    this.warm = null;
     this.game = engine;
     return engine;
+  }
+
+  // Seat only: compile the coming match's decks while the host starts.
+  private warmUp(decks: Deck[]): void {
+    if (this.isHost || this.game || this.warm) return;
+    const engine = this.spawnEngine();
+    this.warm = engine;
+    void engine.call("prepare", decks).catch((error: unknown) => {
+      // The sync that follows compiles whatever this did not.
+      if (!(error instanceof DOMException)) {
+        console.warn("[Ironsmith] preparing the decks failed", error);
+      }
+    });
   }
 
   private assertGeneration(generation: number): void {
@@ -329,13 +390,20 @@ export class IronsmithTrustedGameApi implements IGameApi {
     const decks = await Promise.all(params.decks.map(enrichDeckFaces));
     this.assertGeneration(generation);
     const config = matchConfig({ ...params, decks, botPlayerSlots: [...botSlots] });
+    this.preparing = decks;
     try {
+      for (const slot of this.remoteHumanSlots()) {
+        await this.sendPrivateRelay(slot, { type: "prepare", decks });
+        this.assertGeneration(generation);
+      }
       const issues = await this.callEngine("start", config, true);
       if (issues) throw new IronsmithUnsupportedDeckError(issues);
     } catch (error) {
       game.dispose();
       if (this.game === game) this.game = null;
       throw error;
+    } finally {
+      if (this.generation === generation) this.preparing = null;
     }
     this.config = config;
     await this.enqueue(async () => {
@@ -347,6 +415,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
       }
       await this.afterChange();
     });
+    this.startHeartbeat();
   }
 
   // A seat's input goes to the host, which orders it into the transcript.
@@ -487,7 +556,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
     return recovery;
   }
 
-  private async emitLocalView(stateOnly = false): Promise<void> {
+  private async emitLocalView(): Promise<void> {
     const slot = this.localPlayerSlot;
     if (!this.game || !slot) return;
     const platform = getPlatform();
@@ -495,9 +564,9 @@ export class IronsmithTrustedGameApi implements IGameApi {
     const { gameView, prompt, error } = await this.readManabrewView(
       Number(slot.replace("player-", "")),
     );
+    this.localView = gameView;
     platform.events.emit("game:state", { gameView });
     this.assertGeneration(generation);
-    if (stateOnly) return;
     if (error) platform.events.emit("game:error", error);
     if (prompt && prompt.decidingPlayerId === slot) {
       this.prompts.set(slot, prompt);
@@ -524,7 +593,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
     do {
       const entries = this.entries.slice(cursor, cursor + SYNC_CHUNK_ENTRIES);
       const more = cursor + entries.length < this.entries.length;
-      await this.sendPrivateRelay(slot, {
+      const sent = await this.sendPrivateRelay(slot, {
         type: "sync",
         ...(withConfig && cursor === from ? { config: this.config } : {}),
         from: cursor,
@@ -532,28 +601,106 @@ export class IronsmithTrustedGameApi implements IGameApi {
         more,
       });
       this.assertGeneration(generation);
+      // Only a sync that went out counts: with no key for the seat yet nothing did.
+      if (sent && withConfig && cursor === from) {
+        this.fullSyncs.set(slot, { at: Date.now(), length: this.entries.length });
+      }
       cursor += entries.length;
     } while (cursor < this.entries.length);
   }
 
-  // Seat only: ask the host for the transcript until it arrives. `restart`
-  // rebuilds the local engine from the match setup instead of extending it.
+  // Seat only: ask the host for the transcript until it arrives, backing off so
+  // a slow seat does not make the host resend it every couple of seconds.
+  // `restart` rebuilds the local engine from the match setup instead of
+  // extending it.
   private requestSync(restart: boolean): void {
     this.needsSync = true;
     this.syncRestart = this.syncRestart || restart || !this.game;
-    const ask = () => {
-      if (!this.needsSync || this.isHost || !this.hostPlayerSlot) return;
-      const slot = this.hostPlayerSlot;
-      this.runBackground(async () => {
-        await this.sendPrivateRelay(slot, {
-          type: "syncRequest",
-          have: this.entries.length,
-          restart: this.syncRestart,
-        });
+    this.sendSyncRequest();
+    this.scheduleSyncRetry();
+  }
+
+  private sendSyncRequest(): void {
+    if (!this.needsSync || this.isHost || !this.hostPlayerSlot) return;
+    const slot = this.hostPlayerSlot;
+    this.runBackground(async () => {
+      await this.sendPrivateRelay(slot, {
+        type: "syncRequest",
+        have: this.entries.length,
+        restart: this.syncRestart,
       });
-    };
-    ask();
-    this.syncTimer ??= setInterval(ask, SYNC_RETRY_MS);
+    });
+  }
+
+  private scheduleSyncRetry(): void {
+    if (this.syncTimer) return;
+    const delay = syncRetryDelay(this.syncAttempts);
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      if (!this.needsSync || this.isHost) return;
+      if (!this.syncApplying) {
+        this.syncAttempts += 1;
+        this.sendSyncRequest();
+      }
+      this.scheduleSyncRetry();
+    }, delay);
+  }
+
+  private stopSyncRetry(): void {
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+    this.syncAttempts = 0;
+  }
+
+  // Host only: tell every seat how long the transcript is. Entries and syncs
+  // are only ever sent once, so a seat that missed one would otherwise wait on a
+  // prompt the host already answered, and the host on a seat that never saw it.
+  private startHeartbeat(): void {
+    if (this.headTimer || !this.isMultiplayer) return;
+    this.headTimer = setInterval(() => {
+      if (!this.isHost || !this.game) return;
+      this.runBackground(() =>
+        this.enqueue(async () => {
+          if (!this.isHost || !this.game || !this.config) return;
+          const generation = this.generation;
+          const last = this.entries[this.entries.length - 1];
+          for (const slot of this.remoteHumanSlots()) {
+            await this.sendPrivateRelay(slot, {
+              type: "head",
+              seq: this.entries.length,
+              digest: last?.digest ?? null,
+            });
+            this.assertGeneration(generation);
+          }
+        }),
+      );
+    }, HEAD_INTERVAL_MS);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.headTimer) clearInterval(this.headTimer);
+    this.headTimer = null;
+  }
+
+  // Seat only: compare the host's head with the local transcript. A seat that is
+  // behind asks for what it is missing; one that disagrees about what it has
+  // rebuilds its engine, but only on a repeat, since a single reading can cross
+  // an entry in flight.
+  private checkHead(head: Extract<IronsmithPrivatePayload, { type: "head" }>): void {
+    if (this.isHost || !this.game || this.needsSync) return;
+    const verdict = judgeHead(head, this.entries);
+    if (verdict === "agrees") {
+      this.headStrikes = 0;
+    } else if (verdict === "behind") {
+      this.requestSync(false);
+    } else {
+      this.headStrikes += 1;
+      if (this.headStrikes >= HEAD_RESTART_STRIKES) {
+        this.headStrikes = 0;
+        console.warn("[Ironsmith] local transcript disagrees with the host's; rebuilding");
+        this.requestSync(true);
+      }
+    }
   }
 
   private async applySync(
@@ -561,10 +708,22 @@ export class IronsmithTrustedGameApi implements IGameApi {
   ): Promise<void> {
     const generation = this.generation;
     if (payload.config) {
+      if (
+        !this.needsSync &&
+        this.game &&
+        payload.from + payload.entries.length <= this.entries.length
+      ) {
+        return;
+      }
       this.botRecovery.clear();
       this.game?.dispose();
       this.createEngine();
-      await this.callEngine("start", payload.config, false);
+      this.syncApplying = true;
+      try {
+        await this.callEngine("start", payload.config, false);
+      } finally {
+        this.syncApplying = false;
+      }
       this.config = payload.config;
       this.entries = [];
       this.concededPlayerSlots.clear();
@@ -582,8 +741,8 @@ export class IronsmithTrustedGameApi implements IGameApi {
     }
     if (payload.more) return;
     this.needsSync = false;
-    if (this.syncTimer) clearInterval(this.syncTimer);
-    this.syncTimer = null;
+    this.stopSyncRetry();
+    this.headStrikes = 0;
     await this.emitLocalView();
     this.assertGeneration(generation);
     await this.resubmitPending();
@@ -628,15 +787,17 @@ export class IronsmithTrustedGameApi implements IGameApi {
     for (const unsubscribe of this.roomUnsubscribes) unsubscribe();
     const events = getPlatform().events;
     this.roomUnsubscribes = [
-      // The room's public view carries no hidden cards. A seat that receives
-      // it draws its own view again on top, whatever order the two arrived in.
-      events.on<{ state?: { kind?: string } }>("server:state_update", (payload) => {
-        if (!this.isMultiplayer || this.isHost || payload?.state?.kind !== "state") return;
+      // The room's public view carries no hidden cards, and the store draws it
+      // on every seat. A seat puts its own view back before the browser can
+      // paint the public one, so its hand does not blink on every input. The
+      // microtask runs after every listener of this event, the store's included.
+      events.on<{ kind?: string }>("game:remote_state", (payload) => {
+        if (!this.isMultiplayer || this.isHost || payload?.kind !== "state") return;
         const generation = this.generation;
-        setTimeout(() => {
-          if (generation !== this.generation) return;
-          this.runBackground(() => this.enqueue(() => this.emitLocalView(true)));
-        }, 0);
+        queueMicrotask(() => {
+          if (generation !== this.generation || !this.localView) return;
+          events.emit("game:state", { gameView: this.localView });
+        });
       }),
       events.on<{ room: RoomInfo }>("server:room_update", ({ room }) => {
         const hostSlot = this.slotForUsername(room.host);
@@ -667,6 +828,8 @@ export class IronsmithTrustedGameApi implements IGameApi {
       // Another seat hosts now. Its transcript is the game: catch up to it,
       // or restart from it if this seat got ahead of it.
       this.isHost = false;
+      this.stopHeartbeat();
+      this.fullSyncs.clear();
       if (this.game) await this.callEngine("clearBots");
       this.botRecovery.clear();
       this.requestSync(false);
@@ -680,8 +843,8 @@ export class IronsmithTrustedGameApi implements IGameApi {
     }
     this.isHost = true;
     this.needsSync = false;
-    if (this.syncTimer) clearInterval(this.syncTimer);
-    this.syncTimer = null;
+    this.stopSyncRetry();
+    this.startHeartbeat();
     await this.broadcastPublicState();
     this.assertGeneration(generation);
     await this.afterChange();
@@ -770,11 +933,20 @@ export class IronsmithTrustedGameApi implements IGameApi {
         }
         return;
       }
+      if (relayPayload.direct) this.directPeers.add(relayPayload.seat);
+      else this.directPeers.delete(relayPayload.seat);
       const changed = await this.rememberPeerKey(relayPayload.seat, relayPayload.publicKey);
       this.assertGeneration(generation);
       if (changed) {
         await this.sendRelayHello();
         this.assertGeneration(generation);
+        if (this.isHost && this.preparing) {
+          await this.sendPrivateRelay(relayPayload.seat, {
+            type: "prepare",
+            decks: this.preparing,
+          });
+          this.assertGeneration(generation);
+        }
         if (this.isHost && this.game) {
           const seat = relayPayload.seat;
           await this.enqueue(() => this.sendSync(seat, 0, true));
@@ -793,12 +965,20 @@ export class IronsmithTrustedGameApi implements IGameApi {
         if (this.isHost || sender !== this.hostPlayerSlot) return;
         await this.enqueue(() => this.applySync(privatePayload));
         return;
+      case "prepare":
+        if (sender !== this.hostPlayerSlot) return;
+        this.warmUp(privatePayload.decks);
+        return;
       case "entry":
         if (this.isHost || sender !== this.hostPlayerSlot) return;
         await this.enqueue(async () => {
           if (this.syncRestart) return;
           if (await this.applyEntry(privatePayload.entry)) await this.emitLocalView();
         });
+        return;
+      case "head":
+        if (this.isHost || sender !== this.hostPlayerSlot) return;
+        await this.enqueue(async () => this.checkHead(privatePayload));
         return;
       case "fatal":
         if (sender !== this.hostPlayerSlot) return;
@@ -807,6 +987,15 @@ export class IronsmithTrustedGameApi implements IGameApi {
       case "syncRequest":
         await this.enqueue(async () => {
           if (!this.isHost || !this.game) return;
+          if (
+            isDuplicateFullSync({
+              request: privatePayload,
+              transcriptLength: this.entries.length,
+              lastFullSync: this.fullSyncs.get(sender),
+              now: Date.now(),
+            })
+          )
+            return;
           await this.sendSync(sender, privatePayload.have, privatePayload.restart);
         });
         return;
@@ -845,6 +1034,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
       seat: slot,
       publicKey,
       transcript: IRONSMITH_TRANSCRIPT_VERSION,
+      direct: true,
     });
   }
 
@@ -854,13 +1044,16 @@ export class IronsmithTrustedGameApi implements IGameApi {
       await this.sendRelayHello();
       return false;
     }
-    await this.sendRelayPayload({ type: "private", to, encrypted }, to);
+    await this.sendRelayPayload({ type: "private", to, encrypted }, to, this.directPeers.has(to));
     return true;
   }
 
+  // `direct` offers the message to the peer-to-peer plane before the relay. The
+  // payload is already encrypted for its one recipient, so either path is as private.
   private async sendRelayPayload(
     payload: IronsmithRoomRelayPayload,
     targetPlayer?: string,
+    direct = false,
   ): Promise<void> {
     const fromPlayer = this.localPlayerSlot ?? undefined;
     await getPlatform().server?.sendRoomMessage(
@@ -872,6 +1065,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
           : undefined,
         payload,
       }),
+      direct ? { direct: true } : undefined,
     );
   }
 

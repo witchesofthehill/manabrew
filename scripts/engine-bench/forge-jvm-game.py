@@ -140,6 +140,7 @@ REPLIES = {
     "mulliganPutBack": lambda p: {"type": "mulliganPutBackDecision",
                                   "cardIds": p["input"].get("handCardIds", [])[: p["input"].get("count", 0)]},
     "diceRolled": lambda p: {"type": "diceRolledAcknowledged"},
+    "chooseStartingPlayer": lambda p: {"type": "chooseStartingPlayerDecision", "playerId": p["decidingPlayerId"]},
     "revealCards": lambda p: {"type": "revealCardsAcknowledged"},
     "chooseAction": lambda p: {"type": "pass"},
     "chooseBoolean": lambda p: {"type": "decision", "value": False},

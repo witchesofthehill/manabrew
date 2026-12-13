@@ -14,6 +14,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::cleanup::cleanup_loop;
 use crate::connection::handle_connection;
+use crate::matchmaking::matchmaking_loop;
 use crate::protocol::ServerMessage;
 use crate::state::ServerState;
 
@@ -50,6 +51,7 @@ pub async fn serve(
     info!("[server] Max rooms: {}", state.max_rooms);
 
     tokio::spawn(cleanup_loop(state.clone()));
+    tokio::spawn(matchmaking_loop(state.clone()));
     tokio::spawn(run_health_listener(
         state.clone(),
         health_addr,
@@ -182,7 +184,8 @@ async fn run_health_listener(
     let app = Router::new()
         .route("/health", get(health_handler))
         .route("/metrics", get(metrics_handler))
-        .with_state((state, metrics_handle));
+        .with_state((state.clone(), metrics_handle))
+        .merge(crate::directory::router(state));
 
     let listener = match TcpListener::bind(addr).await {
         Ok(l) => l,
@@ -193,7 +196,12 @@ async fn run_health_listener(
     };
     info!("[server] health endpoint on http://{}/health", addr);
 
-    if let Err(e) = axum::serve(listener, app).await {
+    if let Err(e) = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    {
         error!("[server] health listener stopped: {}", e);
     }
 }

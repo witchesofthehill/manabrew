@@ -3,6 +3,7 @@ export declare const SIGNAL_IDLE: 0;
 export declare const SIGNAL_PROMPT_READY: 1;
 export declare const SIGNAL_RESPONSE_READY: 2;
 export declare const SIGNAL_PROMPT_ACKNOWLEDGED: 3;
+export declare const SIGNAL_PROMPT_PART: 4;
 
 export interface ForgeSeat {
   readonly buffer: SharedArrayBuffer;

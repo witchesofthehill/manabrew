@@ -159,9 +159,13 @@ export function HubDeckPreviewDialog({
       }
       return;
     }
-    addSavedDeck(detail.deck as EditorDeck);
-    toast.success(`"${detail.name}" saved to My Decks`);
-    onClose();
+    try {
+      addSavedDeck(detail.deck as EditorDeck);
+      toast.success(`"${detail.name}" saved to My Decks`);
+      onClose();
+    } catch {
+      toast.error("Couldn't save the deck on this device.");
+    }
   }
   function handleOpen() {
     if (!detail) return;

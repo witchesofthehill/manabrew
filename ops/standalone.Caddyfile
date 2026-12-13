@@ -43,6 +43,11 @@
 		header Cross-Origin-Resource-Policy "same-origin"
 	}
 
+	handle /collection-scanner/* {
+		header Cache-Control "private, no-cache"
+		file_server
+	}
+
 	handle {
 		header {
 			Cross-Origin-Opener-Policy "same-origin"

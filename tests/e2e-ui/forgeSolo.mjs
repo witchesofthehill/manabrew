@@ -75,6 +75,10 @@ export function answerPrompt(page, overrides = {}) {
         },
         revealCards: { type: "revealCardsAcknowledged" },
         diceRolled: { type: "diceRolledAcknowledged" },
+        chooseStartingPlayer: {
+          type: "chooseStartingPlayerDecision",
+          playerId: state.currentPrompt.decidingPlayerId,
+        },
         chooseBoolean: { type: "decision", value: false },
         chooseAttackers: { type: "declareAttackers", assignments: [] },
         chooseBlockers: { type: "declareBlockers", assignments: [] },

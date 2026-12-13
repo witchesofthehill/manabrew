@@ -19,6 +19,7 @@ import {
   localSets,
 } from "@/lib/localCardRecords";
 import { bestCachedName, cachedNameMatches } from "@/lib/localCardSearch";
+import { hasUnsupportedTreatment, isRealisticOnlySet } from "@/lib/cardLayout";
 import { scryfallAssetUrl, scryfallAssetsMirrored } from "@/lib/scryfallAssets";
 import {
   enqueueCardLookup,
@@ -69,14 +70,6 @@ export function scryfallCardKey(name: string, setCode?: string, collectorNumber?
   return setCode && collectorNumber ? `${base}::${collectorNumber.toLowerCase()}` : base;
 }
 
-async function waitForScryfallSlot(signal?: AbortSignal | null): Promise<void> {
-  const now = Date.now();
-  const earliestRequestAt = Math.max(nextScryfallRequestAt, scryfallCooldownUntil);
-  const waitMs = Math.max(earliestRequestAt - now, 0);
-  nextScryfallRequestAt = Math.max(now, earliestRequestAt) + SCRYFALL_REQUEST_INTERVAL_MS;
-  if (waitMs > 0) await sleep(waitMs, signal);
-}
-
 function applyScryfallCooldown(response: Response): number {
   const retryAfterMs =
     parseRetryAfterMs(response.headers.get("retry-after")) ??
@@ -87,15 +80,25 @@ function applyScryfallCooldown(response: Response): number {
 }
 
 async function queuedScryfallFetch(url: string, init?: RequestInit): Promise<Response> {
-  const scheduled = scryfallQueue.then(
-    () => waitForScryfallSlot(init?.signal),
-    () => waitForScryfallSlot(init?.signal),
-  );
-  scryfallQueue = scheduled.catch(() => undefined);
-  await scheduled;
   const headers = new Headers(init?.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json;q=0.9,*/*;q=0.8");
-  return platformFetch(url, { ...init, headers });
+  const scheduled = scryfallQueue.then(async () => {
+    for (;;) {
+      init?.signal?.throwIfAborted();
+      const now = Date.now();
+      const waitMs = Math.max(nextScryfallRequestAt, scryfallCooldownUntil) - now;
+      if (waitMs <= 0) {
+        nextScryfallRequestAt = now + SCRYFALL_REQUEST_INTERVAL_MS;
+        return { response: platformFetch(url, { ...init, headers }) };
+      }
+      await sleep(waitMs, init?.signal);
+    }
+  });
+  scryfallQueue = scheduled.then(
+    () => undefined,
+    () => undefined,
+  );
+  return (await scheduled).response;
 }
 
 export async function scryfallFetch<T>(
@@ -120,11 +123,28 @@ export async function scryfallFetch<T>(
   throw new Error(errorMsg);
 }
 
+export async function autocompleteCardNames(query: string, signal: AbortSignal): Promise<string[]> {
+  try {
+    const { data } = await scryfallFetch<{ data: string[] }>(
+      `${SCRYFALL_API}/cards/autocomplete?q=${encodeURIComponent(query)}`,
+      "Failed to autocomplete card names",
+      { signal },
+    );
+    return data;
+  } catch {
+    signal.throwIfAborted();
+    const names = await localCardNames();
+    signal.throwIfAborted();
+    return names ? (cachedNameMatches(query, names, true) ?? []) : [];
+  }
+}
+
 export async function searchCards(
   query: string,
   page: number = 1,
   order?: string,
   dir?: string,
+  offlineNameQuery?: string,
 ): Promise<ScryfallListResponse> {
   const orderParam = order || "cmc";
   const dirParam = dir && dir !== "auto" ? `&dir=${dir}` : "";
@@ -138,11 +158,7 @@ export async function searchCards(
     if (error instanceof Error && error.message.endsWith("(HTTP 404)")) {
       return { object: "list", total_cards: 0, has_more: false, data: [] };
     }
-    // A cache is keyed by name, so the only query it can answer is words in a
-    // title. Scryfall's operators (`t:`, `c:`, `cmc>=`) have no offline
-    // equivalent and the search stays failed rather than answering something
-    // narrower than what was asked.
-    const cached = await searchCachedNames(query, page);
+    const cached = await searchCachedNames(offlineNameQuery ?? query, page);
     if (cached) return cached;
     throw error;
   }
@@ -329,7 +345,30 @@ export async function fetchCardCollection(
       }
     });
   }
+  const scanOnly = unique.flatMap((c) => {
+    const card = c.setCode ? undefined : result.get(scryfallCardKey(c.name));
+    return card?.oracle_id && !rendersNatively(card)
+      ? [{ key: scryfallCardKey(c.name), card }]
+      : [];
+  });
+  if (scanOnly.length > 0) {
+    const prints = await fetchPrintsByOracleIds(
+      scanOnly.map(({ card }) => card.oracle_id),
+      undefined,
+      signal,
+    ).catch(() => new Map<string, ScryfallCard[]>());
+    for (const { key, card } of scanOnly) {
+      const renderable = prints
+        .get(card.oracle_id)
+        ?.find((p) => p.lang === card.lang && !p.digital && !p.oversized && rendersNatively(p));
+      if (renderable) result.set(key, renderable);
+    }
+  }
   return result;
+}
+
+function rendersNatively(card: ScryfallCard): boolean {
+  return !isRealisticOnlySet(card.set) && !hasUnsupportedTreatment(card);
 }
 export function getScryfallManaCost(card: ScryfallCard): string | undefined {
   const sc = card as unknown as {

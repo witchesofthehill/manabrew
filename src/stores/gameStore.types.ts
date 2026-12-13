@@ -57,11 +57,16 @@ export interface DeferredSnapshot {
   prompt: Prompt | null;
 }
 
+export type GamePurpose = "match" | "playtest" | "manual";
+
 export interface GameState {
   gameView: ClientGameView | null;
   currentPrompt: Prompt | null;
   protocolError: ProtocolError | null;
   isGameActive: boolean;
+  gamePurpose: GamePurpose | null;
+  gameLaunchReady: boolean;
+  gameLaunchHandle: string | null;
   activeEngine: EngineKind | null;
   debugInfo: string;
   /** Set when the host engine fails fatally (crash / invalid deck / can't
@@ -98,6 +103,7 @@ export interface GameState {
   /** Set at concede click, before the engine confirms via `status: "conceded"`. */
   selfConceded: boolean;
   isMultiplayer: boolean;
+  isSpectator: boolean;
   isHost: boolean;
   myPlayerSlot: string | null;
   /** Active game's decks keyed by player slot id ("player-0", "player-1", ...).
@@ -113,6 +119,7 @@ export interface GameState {
   updateGameView: (view: ClientGameView) => void;
   setGameConfig: (config: GameConfig) => void;
   startGame: (
+    purpose: GamePurpose,
     deck: Deck,
     formatId?: string,
     commanderName?: string,

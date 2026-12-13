@@ -20,3 +20,16 @@ export function platformFetch(input: string, init?: RequestInit): Promise<Respon
   }
   return fetch(input, merged);
 }
+
+export async function withRequestTimeout<T>(
+  milliseconds: number,
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), milliseconds);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}

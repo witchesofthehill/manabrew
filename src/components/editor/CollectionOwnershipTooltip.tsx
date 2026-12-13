@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, ExternalLink, Layers3 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ROUTES } from "@/lib/constants";
-import { collectionCardKey } from "@/lib/collection";
+import { COLLECTION_CONDITIONS, collectionCardKey } from "@/lib/collection";
 import { cn } from "@/lib/utils";
 import type { DeckCard } from "@/protocol/deck";
 import {
@@ -111,7 +111,10 @@ export function CollectionOwnershipTooltip({
               <PrintingRow
                 key={`${key}-${index}`}
                 quantity={printing.quantity}
-                label={printingLabel(printing.setCode, printing.collectorNumber, printing.foil)}
+                label={
+                  printingLabel(printing.setCode, printing.collectorNumber, printing.foil) +
+                  (printing.condition ? ` · ${COLLECTION_CONDITIONS[printing.condition]}` : "")
+                }
                 exact={exactKeys.has(key)}
               />
             );

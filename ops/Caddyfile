@@ -16,12 +16,19 @@ docs.manabrew.app {
     reverse_proxy manabrew:80
 }
 
+# Port 9444 also serves /metrics: keep the directory matcher to this one path.
 relay.manabrew.app {
-    reverse_proxy manabrew-server:9443 {
-        health_uri /health
-        health_port 9444
-        health_interval 15s
-        health_timeout 3s
+    @directory path /api/v1/rooms
+    handle @directory {
+        reverse_proxy manabrew-server:9444
+    }
+    handle {
+        reverse_proxy manabrew-server:9443 {
+            health_uri /health
+            health_port 9444
+            health_interval 15s
+            health_timeout 3s
+        }
     }
 }
 
@@ -49,11 +56,17 @@ staging.manabrew.app {
 }
 
 relay-staging.manabrew.app {
-    reverse_proxy manabrew-server-staging:9443 {
-        health_uri /health
-        health_port 9444
-        health_interval 15s
-        health_timeout 3s
+    @directory path /api/v1/rooms
+    handle @directory {
+        reverse_proxy manabrew-server-staging:9444
+    }
+    handle {
+        reverse_proxy manabrew-server-staging:9443 {
+            health_uri /health
+            health_port 9444
+            health_interval 15s
+            health_timeout 3s
+        }
     }
 }
 

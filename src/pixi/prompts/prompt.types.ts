@@ -17,6 +17,7 @@ export interface DamageOrderPromptSpec {
 }
 
 export interface GameOverPromptSpec {
+  spectator?: boolean;
   winnerId: string | null | undefined;
   me: PlayerDto;
   opponents: PlayerDto[];
@@ -24,6 +25,7 @@ export interface GameOverPromptSpec {
   engineCrash: string | null;
   statusMessage: string | null;
   playerStatuses: Readonly<Record<string, string>>;
+  rematchRequests: readonly string[];
   ready: boolean;
   busy: boolean;
   onPlayAgain: (() => void) | null;
@@ -52,6 +54,7 @@ export interface PromptOverlaySpec {
   currentPrompt: Prompt | null;
   localPlayerId: string;
   gameView: ClientGameView;
+  playerAvatars?: Readonly<Record<string, string | null>>;
   turnColor: string;
   turnHandoff: TurnHandoffSpec | null;
   sourceDeckCard?: DeckCard;

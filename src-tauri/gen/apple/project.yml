@@ -53,6 +53,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.0.0
         CFBundleVersion: "0.0.0"
+        NSCameraUsageDescription: Manabrew uses the camera to scan Magic cards for your collection. Photos stay on your device.
         NSLocalNetworkUsageDescription: Manabrew looks for a relay or a table hosted on your network, so you can play with nobody typing an address.
         NSBonjourServices:
           - _manabrew._tcp

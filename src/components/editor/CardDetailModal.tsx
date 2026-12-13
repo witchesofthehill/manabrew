@@ -1,11 +1,13 @@
 import { CardFoilOverlay } from "@/components/game/CardFoilOverlay";
 import { CardCustomizerModal } from "@/components/editor/CardCustomizerModal";
 import { isEtchedOnlyPrinting } from "@/lib/cardFinish";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Modal } from "@/components/game/modals/Modal";
+import { CollectionAddCard } from "@/components/collection/CollectionAddCard";
 import { ManaSymbols } from "@/components/game/ManaSymbols";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import {
@@ -24,6 +26,7 @@ import {
 import { GameIcon } from "@/components/game/GameIcon";
 import { Input } from "@/components/ui/input";
 import {
+  chooseImageUrisForCard,
   useCard,
   useCardRulings,
   useScryfallStore,
@@ -49,7 +52,7 @@ import type { ScryfallCard } from "@/types/scryfall";
 import type { DeckCard, DeckCardIdentity } from "@/protocol/deck";
 import { localizedCardDetailsKey, type LocalizedCardDetails } from "@/lib/localizedCardDetails";
 import { useCollectionStore } from "@/stores/useCollectionStore";
-import { collectionOwnership, collectionQuantityForName } from "@/lib/collection";
+import { collectionOwnership, collectionQuantityForName, paperPrinting } from "@/lib/collection";
 import { useIsUnsupported } from "@/stores/useCardSupportStore";
 interface DeckEditorActions {
   onAddOne: (cardName: string) => void;
@@ -71,6 +74,8 @@ interface CardDetailContentProps {
   onClose: () => void;
   deckEditorActions?: DeckEditorActions;
   readOnly?: boolean;
+  collection?: Pick<ComponentProps<typeof CollectionAddCard>, "disabled" | "onAdd">;
+  printingSelection?: { label: string; onSelect: (card: ScryfallCard) => void };
   navigation?: {
     position: number;
     total: number;
@@ -83,6 +88,29 @@ export function CardDetailModal({
   name,
   ...props
 }: Omit<CardDetailContentProps, "card"> & { card: ScryfallCard | null; name?: string }) {
+  const previousFocus = useRef<HTMLElement | null>(null);
+  if (card && props.printingSelection) {
+    return (
+      <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+        <DialogContent
+          data-modal-panel=""
+          aria-describedby={undefined}
+          className="flex max-w-4xl flex-col gap-0 overflow-hidden p-0"
+          onOpenAutoFocus={() => {
+            previousFocus.current =
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            previousFocus.current?.focus({ preventScroll: true });
+          }}
+        >
+          <DialogTitle className="sr-only">{card.name}</DialogTitle>
+          <CardDetailContent card={card} {...props} />
+        </DialogContent>
+      </Dialog>
+    );
+  }
   return (
     <Modal
       onClose={props.onClose}
@@ -138,6 +166,8 @@ function CardDetailContent({
   onClose,
   deckEditorActions,
   readOnly = false,
+  collection,
+  printingSelection,
   navigation,
 }: CardDetailContentProps) {
   const [showPrints, setShowPrints] = useState(false);
@@ -145,6 +175,7 @@ function CardDetailContent({
   const [showDeckPicker, setShowDeckPicker] = useState(false);
   const [newTagInput, setNewTagInput] = useState("");
   const [selectedPrint, setSelectedPrint] = useState<ScryfallCard | null>(null);
+  const [collectionFoil, setCollectionFoil] = useState(false);
   const [faceIndex, setFaceIndex] = useState<0 | 1>(0);
   const [englishMode, setEnglishMode] = useState<{ key: string; enabled: boolean } | null>(null);
   const [displayResult, setDisplayResult] = useState<{
@@ -168,6 +199,7 @@ function CardDetailContent({
   if (prevCardId !== cardId) {
     setPrevCardId(cardId);
     setSelectedPrint(null);
+    setCollectionFoil(false);
     setShowPrints(false);
     setShowDeckPicker(false);
     setCustomizing(false);
@@ -265,19 +297,24 @@ function CardDetailContent({
   }, [customizationSetCode, customizationCardNumber, initialCard]);
   const matchingDeckCard =
     exactDeckCard ?? deckCards.find((candidate) => candidate.identity.name === deckCardName);
-  const foil = !!(
-    customizationCard?.identity.foil ??
-    deckEditorActions?.printing?.foil ??
-    (deckEditorActions ? matchingDeckCard?.identity.foil : false)
-  );
+  const foil = collection
+    ? !card.nonfoil || (card.foil && collectionFoil)
+    : !!(
+        customizationCard?.identity.foil ??
+        deckEditorActions?.printing?.foil ??
+        (deckEditorActions ? matchingDeckCard?.identity.foil : false)
+      );
   const cosmetics = customizationCard?.identity.cosmetics;
-  const renderedCard = scryfallToDeckCard(card);
-  const renderCard = {
-    ...renderedCard,
-    identity: { ...renderedCard.identity, foil, cosmetics },
-  };
+  const renderCard =
+    generated && chooseImageUrisForCard(card, { frontOnly: true })
+      ? scryfallToDeckCard(card)
+      : null;
+  if (renderCard) Object.assign(renderCard.identity, { foil, cosmetics });
   const unsupported = useIsUnsupported(deckCardName);
-  const owned = collectionQuantityForName(collectionQuantities, deckCardName);
+  const owned = collectionQuantityForName(
+    collectionQuantities,
+    collection ? card.name : deckCardName,
+  );
   const exactOwnership = matchingDeckCard
     ? collectionOwnership(
         collectionQuantities,
@@ -386,7 +423,7 @@ function CardDetailContent({
   function handleSelectPrint(print: ScryfallCard) {
     setSelectedPrint(print);
     setFaceIndex(0);
-    if (!deckEditorActions) {
+    if (!deckEditorActions && !collection && !printingSelection) {
       const newEntry = updatePrinting(print);
       setPreferredPrint(initialCard.oracle_id, {
         set: print.set,
@@ -397,7 +434,10 @@ function CardDetailContent({
   }
   return (
     <>
-      <Modal.Header onClose={onClose}>
+      <Modal.Header
+        onClose={printingSelection ? undefined : onClose}
+        className={printingSelection && "pr-14"}
+      >
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-bold truncate">{displayName}</h2>
           {locale !== "en" && (
@@ -454,7 +494,7 @@ function CardDetailContent({
                   isHorizontalActiveFace ? "max-w-96 sm:w-96" : "max-w-64 sm:w-64",
                 )}
               >
-                {generated ? (
+                {renderCard ? (
                   <div
                     className={cn(
                       "relative w-full rounded-lg shadow-lg",
@@ -539,12 +579,26 @@ function CardDetailContent({
                     onClick={() => setShowPrints((shown) => !shown)}
                   >
                     <ImageIcon className="h-3.5 w-3.5" />
-                    {showPrints ? "Hide Printings" : "Show All Printings"}
+                    {showPrints
+                      ? "Hide Printings"
+                      : collection || printingSelection
+                        ? "Choose printing"
+                        : "Show All Printings"}
                   </Button>
                 )}
               </div>
 
               <div className="flex-1 min-w-0 space-y-3">
+                {collection && (
+                  <CollectionAddCard
+                    card={card}
+                    owned={owned}
+                    foil={foil}
+                    onFoilChange={setCollectionFoil}
+                    {...collection}
+                  />
+                )}
+
                 <div>
                   <div className="text-ui-label font-semibold text-muted-foreground">Type</div>
                   <div className="text-ui-body">{typeLine}</div>
@@ -694,7 +748,8 @@ function CardDetailContent({
               <CardPrintingPicker
                 cardName={card.name}
                 token={token}
-                printing={renderCard.identity}
+                printing={{ setCode: card.set, cardNumber: card.collector_number }}
+                filterPrint={collection || printingSelection ? paperPrinting : undefined}
                 onSelect={handleSelectPrint}
               />
             )}
@@ -754,7 +809,11 @@ function CardDetailContent({
 
       <Modal.Footer>
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          {deckEditorActions && !readOnly ? (
+          {printingSelection ? (
+            <Button variant="primary" size="sm" onClick={() => printingSelection.onSelect(card)}>
+              {printingSelection.label}
+            </Button>
+          ) : deckEditorActions && !readOnly ? (
             <div className="flex items-center gap-1">
               <div className="flex items-center rounded-md border bg-muted/30 p-0.5">
                 <Button
@@ -912,7 +971,7 @@ function CardDetailContent({
                 </div>
               )}
             </div>
-          ) : !readOnly ? (
+          ) : !readOnly && !collection ? (
             <div className="relative">
               <Button
                 variant="primary"

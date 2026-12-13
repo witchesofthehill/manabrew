@@ -17,6 +17,7 @@ import {
   SAB_SIZE,
   SIGNAL_PROMPT_READY,
   SIGNAL_PROMPT_ACKNOWLEDGED,
+  SIGNAL_PROMPT_PART,
   SIGNAL_RESPONSE_READY,
 } from "@forge-wasm/seat.js";
 
@@ -40,17 +41,20 @@ function reportFailure(error: unknown): void {
 }
 
 function takeFrame(signal: Int32Array, data: Uint8Array): string {
+  let json = "";
   for (;;) {
-    const current = Atomics.load(signal, 0);
-    if (current === SIGNAL_PROMPT_READY) break;
-    Atomics.wait(signal, 0, current);
+    let current = Atomics.load(signal, 0);
+    while (current !== SIGNAL_PROMPT_READY && current !== SIGNAL_PROMPT_PART) {
+      Atomics.wait(signal, 0, current);
+      current = Atomics.load(signal, 0);
+    }
+    const length = Atomics.load(signal, 1);
+    // A copy: TextDecoder refuses a view on shared memory.
+    json += decoder.decode(data.slice(0, length), { stream: current === SIGNAL_PROMPT_PART });
+    Atomics.store(signal, 0, SIGNAL_PROMPT_ACKNOWLEDGED);
+    Atomics.notify(signal, 0);
+    if (current === SIGNAL_PROMPT_READY) return json;
   }
-  const length = Atomics.load(signal, 1);
-  // A copy: TextDecoder refuses a view on shared memory.
-  const json = decoder.decode(data.slice(0, length));
-  Atomics.store(signal, 0, SIGNAL_PROMPT_ACKNOWLEDGED);
-  Atomics.notify(signal, 0);
-  return json;
 }
 
 function writeFrame(signal: Int32Array, data: Uint8Array, json: string): void {

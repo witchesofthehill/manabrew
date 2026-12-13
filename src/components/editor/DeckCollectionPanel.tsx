@@ -9,13 +9,16 @@ import {
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { scryfallCardKey } from "@/api/scryfall";
 import { collectionQuantityForName, deckOwnershipByName } from "@/lib/collection";
+import { ROUTES } from "@/lib/constants";
 import type { DeckCard } from "@/protocol/deck";
-import { useCollectionStore } from "@/stores/useCollectionStore";
+import { useAuthStore } from "@/stores/useAuthStore";
+import { PendingCollectionSyncError, useCollectionStore } from "@/stores/useCollectionStore";
 import { EDITOR_PANEL_CLASS, EDITOR_SUBTLE_BLOCK_CLASS } from "./deckEditor.styles";
 import { useScryfallStore } from "@/stores/useScryfallStore";
 import { useDeckStore } from "@/stores/useDeckStore";
@@ -36,7 +39,17 @@ export function DeckCollectionPanel({
   const [view, setView] = useState<"text" | "grid">("text");
   const deck = useDeckStore((state) => state.currentDeck);
   const quantities = useCollectionStore((state) => state.quantities);
-  const accountId = useCollectionStore((state) => state.accountId);
+  const accountId = useAuthStore((state) => state.account?.id ?? null);
+  const sessionExpired = useAuthStore((state) => !!state.expiredAccountId);
+  const collectionAvailable = useCollectionStore((state) =>
+    accountId
+      ? state.accountId === accountId && state.accountLoaded
+      : !sessionExpired && !state.accountId,
+  );
+  const loadError = useCollectionStore((state) => state.loadError);
+  const syncError = useCollectionStore((state) => state.syncError);
+  const pending = useCollectionStore((state) => state.pendingSync);
+  const replacing = useCollectionStore((state) => state.replacing);
   const loading = useCollectionStore((state) => state.loading);
   const setQuantity = useCollectionStore((state) => state.setQuantity);
   const setEditorMetadata = useDeckStore((state) => state.setEditorMetadata);
@@ -125,9 +138,12 @@ export function DeckCollectionPanel({
   function setOwnedQuantity(key: string, name: string, quantity: number) {
     const currentTotal = collectionQuantityForName(quantities, name);
     const printingTotal = currentTotal - (quantities[key] ?? 0);
-    void setQuantity(key, Math.max(0, quantity - printingTotal)).catch(() => {
-      toast.error(`Account sync failed. This change is preserved locally.`);
-    });
+    void setQuantity(key, Math.max(0, quantity - printingTotal), accountId).catch(
+      (error: unknown) => {
+        if (!(error instanceof PendingCollectionSyncError))
+          toast.error("Couldn’t save this change.");
+      },
+    );
   }
   function exportMissing() {
     const csv = [
@@ -166,7 +182,23 @@ export function DeckCollectionPanel({
           <div>
             <h3 className="text-ui-label font-semibold">Collection coverage</h3>
             <p className="text-ui-meta text-muted-foreground">
-              {accountId ? `Synced to your account` : `Saved on this device`}
+              {sessionExpired || loadError || syncError ? (
+                <Link to={ROUTES.MY_COLLECTION} className="underline underline-offset-2">
+                  {sessionExpired
+                    ? "Sign in again to load your collection"
+                    : loadError
+                      ? "Collection needs to reload"
+                      : "Review collection sync"}
+                </Link>
+              ) : pending ? (
+                "Changes waiting to sync"
+              ) : loading || !collectionAvailable ? (
+                "Loading your collection…"
+              ) : accountId ? (
+                "Synced to your account"
+              ) : (
+                "Saved on this device"
+              )}
             </p>
           </div>
         </div>
@@ -177,8 +209,10 @@ export function DeckCollectionPanel({
               missing.length > 0 ? "text-warning" : "text-legality-legal",
             )}
           >
-            {loading
-              ? `Syncing\u2026`
+            {loading || !collectionAvailable
+              ? loadError || sessionExpired
+                ? "Coverage unavailable"
+                : "Loading…"
               : missing.length === 0
                 ? otherPrintingCount > 0
                   ? otherPrintingCount === 1
@@ -187,24 +221,26 @@ export function DeckCollectionPanel({
                   : `Deck complete`
                 : `${missing.length} cards missing`}
           </span>
-          {missing.length > 0 && estimatedTotal > 0 && (
+          {collectionAvailable && missing.length > 0 && estimatedTotal > 0 && (
             <span className="text-ui-meta font-mono text-muted-foreground">
               est. {provider === "cardmarket" ? "€" : provider === "cardhoarder" ? "" : "$"}
               {estimatedTotal.toFixed(2)}
               {provider === "cardhoarder" ? " tix" : ""}
             </span>
           )}
-          {(missing.length > 0 || otherPrintingCount > 0) && onOptimizeOwnedPrintings && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="h-auto touch:min-h-11 touch:min-w-11 whitespace-normal text-ui-label"
-              onClick={onOptimizeOwnedPrintings}
-            >
-              <Sparkles className="h-3.5 w-3.5" /> Use owned printings
-            </Button>
-          )}
-          {missing.length > 0 && (
+          {collectionAvailable &&
+            (missing.length > 0 || otherPrintingCount > 0) &&
+            onOptimizeOwnedPrintings && (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="h-auto touch:min-h-11 touch:min-w-11 whitespace-normal text-ui-label"
+                onClick={onOptimizeOwnedPrintings}
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Use owned printings
+              </Button>
+            )}
+          {collectionAvailable && missing.length > 0 && (
             <Button
               size="xs"
               variant="ghost"
@@ -233,7 +269,7 @@ export function DeckCollectionPanel({
           </div>
         </div>
       </div>
-      {missing.length > 0 && (
+      {collectionAvailable && missing.length > 0 && (
         <div
           className={cn(
             "mt-4",
@@ -277,6 +313,13 @@ export function DeckCollectionPanel({
                   className="min-h-9 h-auto touch:min-h-11 touch:min-w-11 w-20 text-right font-mono text-ui-input"
                   aria-label={`Owned copies of ${entry.name}`}
                   value={collectionQuantityForName(quantities, entry.name)}
+                  readOnly={
+                    loading ||
+                    !!loadError ||
+                    replacing ||
+                    syncError === "unconfirmed" ||
+                    (syncError === "storage" && !pending)
+                  }
                   onChange={(event) =>
                     setOwnedQuantity(key, entry.name, Number(event.target.value))
                   }

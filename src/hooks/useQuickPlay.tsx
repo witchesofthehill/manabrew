@@ -14,11 +14,19 @@ import { resolveOfflineEngine } from "@/lib/offlineEngine";
 import { presetSupportsEngine, type PresetDeck } from "@/lib/presetDecks";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { useGameStore } from "@/stores/useGameStore";
+import { noteClientMatchSource } from "@/lib/clientAnalyticsFunnel";
 import { useHubStore } from "@/stores/useHubStore";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { prefetchPresetDecks, usePresetDecksStore } from "@/stores/usePresetDecksStore";
 import type { Deck } from "@/protocol/deck";
 import type { EngineKind } from "@/protocol";
+
+function unavailableDeckMessage(engines: EngineKind[] | undefined) {
+  return engines?.includes("Ironsmith")
+    ? "This deck needs Ironsmith. Start an Ironsmith table from Multiplayer."
+    : "This deck is not available for play on Forge.";
+}
+
 async function ensurePresets(engine: EngineKind): Promise<PresetDeck[]> {
   if (usePresetDecksStore.getState().decks.length === 0) {
     await prefetchPresetDecks();
@@ -105,9 +113,11 @@ export function useQuickPlay() {
           });
           return;
         }
+        noteClientMatchSource("my_deck");
         const started = await useGameStore
           .getState()
           .startGame(
+            "match",
             deck,
             formatId,
             deck.commanders?.[0]?.identity.name,
@@ -152,9 +162,11 @@ export function useQuickPlay() {
         toast.error(`No AI deck available for this format \u2014 pick one yourself.`);
         return;
       }
+      noteClientMatchSource("preset");
       const started = await useGameStore
         .getState()
         .startGame(
+          "match",
           preset,
           formatId,
           preset.commanders?.[0]?.identity.name,
@@ -192,9 +204,11 @@ export function useQuickPlay() {
         toast.error(`No AI deck available for this format \u2014 pick one yourself.`);
         return;
       }
+      noteClientMatchSource("community");
       const started = await useGameStore
         .getState()
         .startGame(
+          "match",
           deck,
           formatId,
           deck.commanders?.[0]?.identity.name,
@@ -235,6 +249,7 @@ export function useQuickPlay() {
           formatId,
           commanderName: saved.deck.commanders?.[0]?.identity.name,
         };
+        noteClientMatchSource("my_deck");
         navigate(ROUTES.PLAY_OFFLINE_CONSTRUCTED, { state: { preSelectedDeck } });
         return;
       }
@@ -251,9 +266,7 @@ export function useQuickPlay() {
         return;
       }
       if (!presetSupportsEngine(preset, resolveOfflineEngine())) {
-        toast.error(
-          `This deck is built for the ${preset.engines?.[0] ?? "Ironsmith"} engine — start a table with that engine from Multiplayer.`,
-        );
+        toast.error(unavailableDeckMessage(preset.engines));
         return;
       }
       if (isOfflinePodFormat(formatId)) {
@@ -270,6 +283,7 @@ export function useQuickPlay() {
           commanderName: preset.commanders?.[0]?.identity.name,
           coverCardName: preset.coverCardName,
         };
+        noteClientMatchSource("preset");
         navigate(ROUTES.PLAY_OFFLINE_CONSTRUCTED, { state: { preSelectedDeck } });
         return;
       }
@@ -292,9 +306,7 @@ export function useQuickPlay() {
         }
         const engine = resolveOfflineEngine();
         if (entry.engines?.length && !entry.engines.includes(engine)) {
-          toast.error(
-            `This deck is built for the ${entry.engines[0]} engine — start a table with that engine from Multiplayer.`,
-          );
+          toast.error(unavailableDeckMessage(entry.engines));
           return;
         }
         if (isOfflinePodFormat(formatId)) {
@@ -308,6 +320,7 @@ export function useQuickPlay() {
             commanderName: entry.deck.commanders?.[0]?.identity.name,
             coverCardName: entry.deck.coverCardName,
           };
+          noteClientMatchSource("community");
           navigate(ROUTES.PLAY_OFFLINE_CONSTRUCTED, { state: { preSelectedDeck } });
           return;
         }

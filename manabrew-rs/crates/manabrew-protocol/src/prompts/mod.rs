@@ -14,6 +14,7 @@ pub mod choose_combat_damage_assignment;
 pub mod choose_damage_assignment_order;
 pub mod choose_from_selection;
 pub mod choose_number;
+pub mod choose_starting_player;
 pub mod dice_rolled;
 pub mod game_over;
 pub mod mulligan;
@@ -40,6 +41,7 @@ pub use choose_from_selection::{
     ChooseFromSelectionInput, ChooseFromSelectionOutput, SelectionOption,
 };
 pub use choose_number::{ChooseNumberInput, ChooseNumberOutput};
+pub use choose_starting_player::{ChooseStartingPlayerInput, ChooseStartingPlayerOutput};
 pub use common::{
     ActivatableAbilityInfo, AlternativeCostKind, AvailableAction, AvailableActionKind, LevelUpKind,
     PaymentAction, PaymentActionKind, PaymentResourceKind, PlayCardMode,
@@ -57,6 +59,7 @@ pub use scry::{ScryInput, ScryOutput};
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "prompts/promptInput.ts")]
 pub enum PromptInput {
+    ChooseStartingPlayer(ChooseStartingPlayerInput),
     Mulligan(mulligan::MulliganInput),
     MulliganPutBack(mulligan_put_back::MulliganPutBackInput),
     ChooseAction(choose_action::ChooseActionInput),
@@ -84,6 +87,7 @@ pub enum PromptInput {
 #[serde(tag = "type", content = "output", rename_all = "camelCase")]
 #[ts(export, export_to = "prompts/promptOutput.ts")]
 pub enum PromptOutput {
+    ChooseStartingPlayer(ChooseStartingPlayerOutput),
     Mulligan(mulligan::MulliganOutput),
     MulliganPutBack(mulligan_put_back::MulliganPutBackOutput),
     ChooseAction(choose_action::ChooseActionOutput),
@@ -121,6 +125,14 @@ impl PromptInput {
         use PromptInput as I;
         use PromptOutput as O;
         match (self, output) {
+            (I::ChooseStartingPlayer(input), O::ChooseStartingPlayer(out)) => {
+                let ChooseStartingPlayerOutput::ChooseStartingPlayerDecision { player_id } = out;
+                if input.player_ids.contains(player_id) {
+                    Ok(())
+                } else {
+                    Err(ResponseViolation::UnknownActionId(player_id.clone()))
+                }
+            }
             (I::ChooseAction(input), O::ChooseAction(out)) => match out {
                 ChooseActionOutput::Act { action_id }
                     if !input.actions.iter().any(|a| a.id == *action_id) =>
@@ -130,6 +142,9 @@ impl PromptInput {
                 _ => Ok(()),
             },
             (I::PayManaCost(input), O::PayManaCost(out)) => match out {
+                PayManaCostOutput::Cancel if !input.cancellable => {
+                    Err(ResponseViolation::CancelNotAllowed)
+                }
                 PayManaCostOutput::Act { action_id }
                     if !input.actions.iter().any(|a| a.id == *action_id) =>
                 {

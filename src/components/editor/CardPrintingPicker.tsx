@@ -20,13 +20,15 @@ export function CardPrintingPicker({
   printing,
   disabled = false,
   layout = "grid",
+  filterPrint,
   onSelect,
 }: {
   cardName: string;
   token?: DeckCard;
-  printing?: DeckCardIdentity;
+  printing?: Pick<DeckCardIdentity, "setCode" | "cardNumber">;
   disabled?: boolean;
   layout?: "grid" | "row";
+  filterPrint?: (print: ScryfallCard) => boolean;
   onSelect: (print: ScryfallCard) => void;
 }) {
   const [prints, setPrints] = useState<ScryfallCard[]>([]);
@@ -62,6 +64,7 @@ export function CardPrintingPicker({
       mounted = false;
     };
   }, [resolvedName, token]);
+  const availablePrints = filterPrint ? prints.filter(filterPrint) : prints;
 
   if (isLoading)
     return (
@@ -76,7 +79,7 @@ export function CardPrintingPicker({
         {error}
       </p>
     );
-  if (prints.length === 0)
+  if (availablePrints.length === 0)
     return (
       <p role="status" className="py-8 text-center text-ui-body text-muted-foreground">
         No printings available.
@@ -92,7 +95,7 @@ export function CardPrintingPicker({
           : "grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-4",
       )}
     >
-      {prints.map((print) => {
+      {availablePrints.map((print) => {
         const face = print.card_faces
           ? print.card_faces.find(
               (face) => face.name.toLowerCase() === resolvedName.toLowerCase(),

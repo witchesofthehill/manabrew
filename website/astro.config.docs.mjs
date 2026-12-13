@@ -89,7 +89,11 @@ export default defineConfig({
                 },
                 {
                   label: "Mulligan",
-                  items: ["protocol/mulligan", "protocol/mulligan-put-back"],
+                  items: [
+                    "protocol/choose-starting-player",
+                    "protocol/mulligan",
+                    "protocol/mulligan-put-back",
+                  ],
                 },
                 {
                   label: "Combat & targeting",

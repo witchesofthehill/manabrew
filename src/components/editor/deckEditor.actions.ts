@@ -19,7 +19,7 @@ function zoneCards(zone: DeckSourceZone): DeckCard[] {
   return deck.sideboard;
 }
 
-function removeCard(card: DeckCard, zone: DeckSourceZone) {
+export function removeCard(card: DeckCard, zone: DeckSourceZone) {
   const store = useDeckStore.getState();
   if (zone === "main") store.removeFromMain(card.identity.id);
   else if (zone === "side" || zone === "special") store.removeFromSide(card.identity.id);

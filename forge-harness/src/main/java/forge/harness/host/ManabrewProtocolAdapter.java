@@ -46,6 +46,12 @@ final class ManabrewProtocolAdapter {
                 : new JsonObject();
         final JsonObject flat = new JsonObject();
         switch (type) {
+            case "chooseStartingPlayer":
+                flat.addProperty("kind", "choose_starting_player");
+                if (output.has("playerId")) {
+                    flat.add("player_id", output.get("playerId"));
+                }
+                return flat;
             case "mulligan":
                 flat.addProperty("kind", "mulligan_decision");
                 flat.addProperty("keep", output.has("keep") && output.get("keep").getAsBoolean());

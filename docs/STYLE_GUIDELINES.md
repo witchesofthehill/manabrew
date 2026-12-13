@@ -155,10 +155,22 @@ import { DynamicTextRender } from "@/components/game/DynamicTextRender";
 
 If 2+ components share the same `useState` + `useEffect` pattern, extract a custom hook:
 
-- **`useModalKeyboard(handlers)`** — for Enter/Escape key handling in modals
+- **`useKeybindings(handlers, scope)`** — configurable shortcuts scoped to the active dialog
 - **`useCardSelection(options)`** — for toggle-to-select card sets with min/max constraints
 - **`useCardPreview(dismissDeps)`** — unified mouse hover → card preview pattern with sticky & action support
 - **`HoverCardPreview`** — standard component to render the preview portal
+
+### Escape ownership
+
+One Escape press performs one eligible action after focused controls have handled it: dismiss the card preview, close the topmost dialog, handle the active game prompt, or clear background deck selection. Local edits and search controls consume Escape with `preventDefault()` and `stopPropagation()` when they act. Composition is ignored; held Escape does not dismiss successive layers.
+
+Global Escape handlers register through `src/lib/escapeKey.ts`, using the existing modal stack for scope. `Modal` owns dialog dismissal and its exit transition; `Modal.CloseShortcut` retains remappable closing shortcuts. Previews retain the configurable `preview-dismiss` shortcut as well as Escape. Hidden and closing previews yield ownership.
+
+Pixi board preview shortcuts yield to focused text controls and active virtual text inputs.
+
+Escape uses an active engine-supported Cancel action for cancellable targeting and mana payment. Hiding an engine modal is not cancellation: its pending decision and reopen control remain intact. Required choices, including sacrifice, must not submit an invented cancellation response.
+
+Browser fullscreen controls share `useBrowserFullscreen`. After entering fullscreen, supported web browsers are asked to lock only Escape. Unsupported or denied keyboard locking leaves ordinary browser fullscreen behavior intact; never force re-entry. The fullscreen toggle remains an explicit exit path. Native fullscreen and companion focus mode are separate.
 
 ### Hook file naming
 
@@ -376,10 +388,11 @@ and add a semantic theme key instead.
 
 Available width determines columns and panels. Available height determines compact chrome and scrolling. Touch capability determines hit targets and gesture support; primary-pointer accuracy determines typography density.
 
-- **Shared capability queries.** `src/lib/responsive.ts` owns `DESKTOP_QUERY`, `SHORT_SCREEN_QUERY`, `COARSE_POINTER_QUERY`, `TOUCH_CAPABLE_QUERY`, `MOBILE_GAME_QUERY`, and long-press timings. Use `useHasTouchPointer` and the `touch:` variant for hit targets and touch affordances on any touch-capable device, including one with an attached mouse. Typography tiers use `pointer: coarse`. Play home uses `useIsShortScreen`: compact at any width up to 520px tall, regardless of pointer type. Desktop windows keep the full tile layout. In-game scene selection uses `useIsMobileGame`: coarse-pointer viewports with a shorter edge of at most 640px use the smartphone board in either orientation. Larger viewports, including iPad minis and unfolded phones, use the full tablet/desktop board. Narrow split views follow the same viewport cutoff. Other height-constrained touch layouts retain `useIsShortTouchScreen`.
+- **Shared capability queries.** `src/lib/responsive.ts` owns `DESKTOP_QUERY`, `SHORT_SCREEN_QUERY`, `SIDE_COLUMN_DIALOG_QUERY`, `COARSE_POINTER_QUERY`, `TOUCH_CAPABLE_QUERY`, `MOBILE_GAME_QUERY`, and long-press timings. Use `useHasTouchPointer` and the `touch:` variant for hit targets and touch affordances on any touch-capable device, including one with an attached mouse. Typography tiers use `pointer: coarse`. Play home uses `useIsShortScreen`: compact at any width up to 520px tall, regardless of pointer type. Desktop windows keep the full tile layout. In-game scene selection uses `useIsMobileGame`: coarse-pointer viewports with a shorter edge of at most 640px use the smartphone board in either orientation. Larger viewports, including iPad minis and unfolded phones, use the full tablet/desktop board. Narrow split views follow the same viewport cutoff. Other height-constrained touch layouts retain `useIsShortTouchScreen`.
 - **Viewport and safe areas.** Use `100dvh`, explicit scroll owners, and `var(--safe-area-inset-*)` at the existing layout roots. `useVisualViewport` publishes `--visual-viewport-height/width/top/left` for keyboard-visible bounds. Shared Dialog, Sheet and game Modal own those bounds; callers must not replace them with a taller viewport limit or a stale centered width.
 - **Touch has a non-hover path.** Reveal touch actions with `touch:opacity-100 touch:pointer-events-auto`; keep mouse hover and keyboard support on hybrid devices. Long-press preview uses the shared 450ms timing and 10px slop through `useLongPressPreview` or `LongPressGesture`.
 - **Card action placement.** Commander and token thumbnails use a top-right action row on desktop and a bottom-right stack on touch. Keep these layout rules separate from typography adjustments.
+- **Deck editor Grid and Stacks.** Leave card faces free of menu buttons, including command-zone cards. Open actions by right-click, stationary long press, or Shift+F10. List rows keep their inline menu and tokens keep their long-press preview.
 - **Hover handlers on card tiles use `onPointerEnter`/`onPointerLeave` with an `e.pointerType === "touch"` early-return** — plain `onMouseEnter` fires on tap and strands the preview (no mouseleave ever comes on touch).
 - **Tap targets.** Use `touch:min-h-11 touch:min-w-11` or a non-overlapping hit expander for at least 44 CSS pixels. Shared Button, Input, AppSelect, menu rows and close controls apply the policy. Grow geometry with text instead of clipping a readable label in a fixed-height box.
 - **Native fields.** Use `text-ui-input` for raw inputs, textareas and selects. It remains at least 16px on touch at every width; a tablet-width `md:text-sm` must not override it.

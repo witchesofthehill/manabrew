@@ -14,6 +14,8 @@ export type CardIdentifier =
   | { name: string; set?: string }
   | { set: string; collector_number: string };
 
+export class CardNotFoundError extends Error {}
+
 interface PendingBatchItem {
   identifier: CardIdentifier;
   promise: Promise<ScryfallCard>;
@@ -107,15 +109,15 @@ function nameOnly(id: CardIdentifier): CardIdentifier {
   return "name" in id ? { name: id.name } : id;
 }
 
-async function resolveFromCache(items: PendingBatchItem[], error?: unknown): Promise<void> {
+async function resolveFromCache(
+  items: PendingBatchItem[],
+  rejection: (identifier: CardIdentifier) => unknown,
+): Promise<void> {
   const cached = await Promise.all(items.map((item) => cachedCard(item.identifier)));
   items.forEach((item, index) => {
     const card = cached[index];
     if (card && matchesIdentifier(card, nameOnly(item.identifier))) item.resolve(card);
-    else
-      item.reject(
-        error ?? new Error(`Card not found in collection: ${identifierKey(item.identifier)}`),
-      );
+    else item.reject(rejection(item.identifier));
   });
 }
 
@@ -142,9 +144,15 @@ async function flushScryfallBatch(): Promise<void> {
         if (found) item.resolve(found);
         else missed.push(item);
       }
-      if (missed.length > 0) await resolveFromCache(missed);
+      if (missed.length > 0) {
+        await resolveFromCache(
+          missed,
+          (identifier) =>
+            new CardNotFoundError(`Card not found in collection: ${identifierKey(identifier)}`),
+        );
+      }
     } catch (err) {
-      await resolveFromCache(slice, err);
+      await resolveFromCache(slice, () => err);
     }
   }
 }

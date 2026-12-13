@@ -1,10 +1,11 @@
-import { Gauge, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDeckAnalysisStore } from "@/stores/useDeckAnalysisStore";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { Button } from "@/components/ui/button";
 import { BRACKET_INFO, bracketAdvice, type Bracket } from "@/lib/brackets";
 import { EDITOR_PANEL_CLASS, EDITOR_SUBTLE_BLOCK_CLASS } from "./deckEditor.styles";
+import { DeckInsightSection } from "./DeckInsightSection";
 const BRACKET_STYLE: Record<
   Bracket,
   {
@@ -30,11 +31,12 @@ export function DeckBracketPanel() {
   const style = bracket ? BRACKET_STYLE[bracket.bracket] : null;
   const advice = bracket ? bracketAdvice(bracket) : null;
   return (
-    <section className={EDITOR_PANEL_CLASS}>
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <Gauge className="h-4 w-4 text-muted-foreground shrink-0" />
-        <h3 className="text-ui-label font-semibold">Bracket</h3>
-        <div className="ml-auto flex items-center gap-2">
+    <DeckInsightSection
+      id="bracket"
+      label="Bracket"
+      bodyClassName={EDITOR_PANEL_CLASS}
+      summary={
+        <span className="ml-auto flex items-center gap-2">
           {loading && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
           {bracket && info && style && (
             <span
@@ -46,9 +48,9 @@ export function DeckBracketPanel() {
               {bracket.bracket} &middot; {info.name}
             </span>
           )}
-        </div>
-      </div>
-
+        </span>
+      }
+    >
       {error && (
         <div className="mb-3 space-y-1 text-ui-body text-muted-foreground">
           <p>{error}</p>
@@ -140,6 +142,6 @@ export function DeckBracketPanel() {
           </p>
         </div>
       )}
-    </section>
+    </DeckInsightSection>
   );
 }

@@ -78,6 +78,13 @@ export default function Play() {
     typeof routeState.preSelectedDeck === "object"
       ? (routeState.preSelectedDeck as SelectedDeck)
       : undefined;
+  const gamePurpose =
+    routeState &&
+    typeof routeState === "object" &&
+    "gamePurpose" in routeState &&
+    routeState.gamePurpose === "playtest"
+      ? "playtest"
+      : "match";
   const singlePlayerSetup =
     routeState &&
     typeof routeState === "object" &&
@@ -130,8 +137,14 @@ export default function Play() {
     if (gameWasActive.current && mpState?.multiplayer) {
       gameWasActive.current = false;
       multiplayerStarted.current = false;
-      navigate(ROUTES.LOBBY, {
-        replace: true,
+      const server = useServerStore.getState();
+      const cleanup = server.currentRoom?.matchmade_bracket
+        ? server.leaveRoom()
+        : Promise.resolve();
+      void cleanup.finally(() => {
+        navigate(ROUTES.LOBBY, {
+          replace: true,
+        });
       });
       return;
     }
@@ -220,8 +233,8 @@ export default function Play() {
         replace: true,
       });
     };
-    const engineIndex = parseInt(myPlayerSlot.replace("player-", ""), 10);
-    if (Number.isNaN(engineIndex) || engineIndex < 0) {
+    const engineIndex = mpState.spectator ? -1 : parseInt(myPlayerSlot.replace("player-", ""), 10);
+    if (!mpState.spectator && (Number.isNaN(engineIndex) || engineIndex < 0)) {
       void recoverFromFailedStart();
       return;
     }
@@ -305,6 +318,7 @@ export default function Play() {
           preSelectedDeck={preSelectedDeck}
           onStart={(playerDeck, opponentDecks, formatId, commanderName, setup) =>
             startGame(
+              gamePurpose,
               playerDeck,
               formatId,
               commanderName,

@@ -4,6 +4,7 @@ import {
   DESKTOP_QUERY,
   MOBILE_GAME_QUERY,
   SHORT_SCREEN_QUERY,
+  SIDE_COLUMN_DIALOG_QUERY,
   TOUCH_CAPABLE_QUERY,
 } from "@/lib/responsive";
 
@@ -21,6 +22,10 @@ export function useIsDesktop(): boolean {
 
 export function useIsShortScreen(): boolean {
   return useMediaQuery(SHORT_SCREEN_QUERY);
+}
+
+export function useFitsSideColumnDialog(): boolean {
+  return useMediaQuery(SIDE_COLUMN_DIALOG_QUERY);
 }
 
 export function useIsShortTouchScreen(): boolean {

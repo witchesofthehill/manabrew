@@ -124,6 +124,11 @@ await page.evaluate(() => {
           ? ["target", { type: "boardTargets", chosen: [{ kind: t.kind, id: t.id }] }]
           : ["targetCancel", { type: "cancel" }];
       }
+      case "chooseStartingPlayer":
+        return [
+          "playDraw",
+          { type: "chooseStartingPlayerDecision", playerId: store.getState().myPlayerSlot },
+        ];
       case "mulligan":
         return ["mulligan", { type: "mulliganDecision", keep: true }];
       case "mulliganPutBack":

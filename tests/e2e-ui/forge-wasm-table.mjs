@@ -211,7 +211,12 @@ try {
           const type = state.currentPrompt?.input?.type;
           if (!type || state.waitingForResponse) return false;
           if (type === "diceRolled") state.respond({ type: "diceRolledAcknowledged" });
-          else if (type === "mulligan") state.respond({ type: "mulliganDecision", keep: true });
+          else if (type === "chooseStartingPlayer") {
+            state.respond({
+              type: "chooseStartingPlayerDecision",
+              playerId: state.currentPrompt.decidingPlayerId,
+            });
+          } else if (type === "mulligan") state.respond({ type: "mulliganDecision", keep: true });
           else return false;
           return true;
         })

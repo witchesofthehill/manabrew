@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Manabrew uses the camera to scan Magic cards for your collection. Photos stay on your device.</string>
 	<!-- Merged into the bundle by tauri. macOS asks for local network access the
 	     first time the app browses mDNS; without a reason the prompt is bare, and
 	     a "Don't Allow" makes every LAN lookup return nothing, silently. -->

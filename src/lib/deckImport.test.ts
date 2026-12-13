@@ -1,6 +1,11 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import { mergeDeckImportIntoDeck, parseDeckListText, suggestedDeckName } from "./deckImport";
+import {
+  mergeDeckImportIntoDeck,
+  parseDeckListText,
+  parseDeckListTextReview,
+  suggestedDeckName,
+} from "./deckImport";
 import type { DeckCard } from "@/protocol/deck";
 
 vi.hoisted(() => vi.stubGlobal("__APP_VERSION__", "test"));
@@ -56,9 +61,50 @@ Maybeboard
     ]);
   });
 
-  it("ignores malformed lines instead of creating partial cards", () => {
-    expect(parseDeckListText("not a card\nLightning Bolt\n4 Counterspell")).toEqual([
-      expect.objectContaining({ name: "Counterspell", count: 4 }),
+  it("locates repeated malformed lines without importing them", () => {
+    const text = "Deck\r\n  Lightning Bolt  \r\n4 Counterspell\r\n\tLightning Bolt\r\n0 Opt";
+    const { entries, unrecognizedLines } = parseDeckListTextReview(text, true);
+    expect(entries).toEqual([expect.objectContaining({ name: "Counterspell", count: 4 })]);
+    expect(unrecognizedLines).toEqual([
+      { line: 2, from: 8, to: 22, problem: "entry" },
+      { line: 4, from: 43, to: 57, problem: "entry" },
+      { line: 5, from: 59, to: 64, problem: "quantity" },
+    ]);
+  });
+
+  it("marks only parsed syntax in pasted exports, including empty sections and split card names", () => {
+    const text = [
+      "  //Main",
+      "  2x Fire // Ice (MH2) 290 *F* [Mainboard] ^Utility,#123456^ # note",
+      "  1 [DOM#1] Karn, Scion of Urza",
+      "  1 Opt (ELD) 59 F",
+      "  [Sideboard]:",
+    ].join("\r\n");
+    const { entries, syntax } = parseDeckListTextReview(text, true);
+    expect(entries.map((entry) => entry.name)).toEqual([
+      "Fire // Ice",
+      "Karn, Scion of Urza",
+      "Opt",
+    ]);
+    expect(syntax?.map(({ kind, from, to }) => [kind, text.slice(from, to)])).toEqual([
+      ["section", "//Main"],
+      ["quantity", "2x"],
+      ["printing", "(MH2) 290"],
+      ["foil", "*F*"],
+      ["annotation", "[Mainboard]"],
+      ["annotation", "^Utility,#123456^"],
+      ["annotation", "# note"],
+      ["quantity", "1"],
+      ["printing", "[DOM#1]"],
+      ["quantity", "1"],
+      ["printing", "(ELD) 59"],
+      ["foil", "F"],
+      ["section", "[Sideboard]:"],
+    ]);
+    expect(syntax?.filter((span) => span.kind === "printing").map((span) => span.setCode)).toEqual([
+      "mh2",
+      "dom",
+      "eld",
     ]);
   });
 

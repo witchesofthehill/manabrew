@@ -1,110 +1,134 @@
-import type { MouseEvent } from "react";
+import { useMemo, type PointerEvent } from "react";
 import { ImageIcon } from "lucide-react";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { COLLECTION_CONDITIONS, type CollectionCondition } from "@/lib/collection";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
+import { cn } from "@/lib/utils";
 import type { DeckCard } from "@/protocol/deck";
-import { useCard } from "@/stores/useScryfallStore";
+import { chooseImageUrisForCard, useCard } from "@/stores/useScryfallStore";
 interface CollectionCardProps {
   name: string;
   setCode?: string;
   collectorNumber?: string;
   foil?: boolean;
+  condition?: CollectionCondition;
   quantity: number;
-  view: "text" | "grid";
-  onQuantityChange: (quantity: number) => void;
-  onHover: (card: DeckCard, event: MouseEvent) => void;
-  onLeave: () => void;
+  view: "list" | "grid";
+  cardWidth: number;
+  editorId?: string;
+  saving: boolean;
+  onEdit: (trigger: HTMLButtonElement) => void;
+  onHover: (card: DeckCard | null, event: PointerEvent<HTMLElement>) => void;
+  onLeave?: () => void;
 }
 export function CollectionCard({
   name,
   setCode,
   collectorNumber,
   foil,
+  condition,
   quantity,
   view,
-  onQuantityChange,
+  cardWidth,
+  editorId,
+  saving,
+  onEdit,
   onHover,
   onLeave,
 }: CollectionCardProps) {
   const result = useCard({ name, setCode, collectorNumber });
-  const baseCard = result?.info ? scryfallToDeckCard(result.info) : null;
-  const card = baseCard
-    ? { ...baseCard, identity: { ...baseCard.identity, foil: foil ?? false } }
-    : null;
+  const info = result?.info;
+  const card = useMemo(() => {
+    if (!info || !chooseImageUrisForCard(info, { frontOnly: true })) return null;
+    const printing = scryfallToDeckCard(info);
+    printing.identity.foil = foil ?? false;
+    return printing;
+  }, [info, foil]);
   const displayName = card?.identity.name ?? name;
-  const quantityInput = (
-    <Input
-      type="number"
-      min="0"
-      className="w-20 shrink-0 text-right font-mono"
-      value={quantity}
-      aria-label={`Owned copies of ${displayName}`}
-      onChange={(event) => onQuantityChange(Number(event.target.value))}
-    />
-  );
-  if (view === "text") {
-    return (
-      <div
-        className="flex min-w-0 items-center gap-3 border-b px-4 py-3 last:border-b-0 hover:bg-muted/30"
-        onMouseEnter={(event) => card && onHover(card, event)}
-        onMouseLeave={onLeave}
-      >
-        <div className="min-w-0 flex-1">
-          <span className="block truncate text-ui-label" title={displayName}>
-            {displayName}
-          </span>
-          <div className="flex flex-wrap gap-x-3 text-ui-meta text-muted-foreground">
-            {setCode && collectorNumber && (
-              <span className="break-words uppercase">
-                {setCode} #{collectorNumber}
-              </span>
-            )}
-            {foil !== undefined && <span>{foil ? `Foil` : `Non-foil`}</span>}
-          </div>
-        </div>
-        <label className="flex shrink-0 flex-col gap-1 text-ui-meta text-muted-foreground">
-          Owned
-          {quantityInput}
-        </label>
-      </div>
-    );
-  }
+  const printing = setCode && collectorNumber ? `${setCode.toUpperCase()} #${collectorNumber}` : "";
+  const finish = foil ? "Foil" : foil === undefined && printing ? "Finish unset" : "";
+  const caption = [printing, finish, condition?.toUpperCase()].filter(Boolean).join(" · ");
+  const details = [
+    printing,
+    foil === false ? "Non-foil" : finish,
+    condition && COLLECTION_CONDITIONS[condition],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const grid = view === "grid";
   return (
     <article
-      className="group min-w-0"
-      onMouseEnter={(event) => card && onHover(card, event)}
-      onMouseLeave={onLeave}
+      className={cn(
+        "group/card relative min-w-0",
+        grid
+          ? "grid w-full content-start gap-1.5 justify-self-center sm:justify-self-start"
+          : "flex items-center gap-3 rounded-md px-2 py-1.5",
+        !grid && (editorId ? "bg-selection" : "hover:bg-muted focus-within:bg-muted"),
+      )}
+      style={grid ? { maxWidth: cardWidth } : undefined}
+      onPointerMove={(event) => {
+        if (
+          event.pointerType !== "touch" &&
+          !(event.target as Element).closest("[data-collection-count]")
+        ) {
+          onHover(card, event);
+        }
+      }}
+      onPointerLeave={onLeave}
     >
-      <div className="aspect-[5/7] overflow-hidden rounded-lg border border-border/70 bg-muted/40 shadow-sm transition-[border-color,transform] group-hover:-translate-y-0.5 group-hover:border-primary/60">
-        {card ? (
-          <CardThumbnail card={card} loading="lazy" />
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-muted-foreground">
-            <ImageIcon className="h-8 w-8 opacity-40" />
-            <span className="text-ui-meta">Loading {name}…</span>
+      <div
+        className={cn(
+          "aspect-[5/7] bg-muted",
+          grid
+            ? cn(
+                "rounded-lg ring-2 motion-safe:transition-shadow",
+                editorId ? "ring-selection-border" : "ring-transparent group-hover/card:ring-ring",
+              )
+            : "w-10 shrink-0 rounded",
+        )}
+      >
+        <div className="h-full overflow-hidden rounded-[inherit]">
+          {card ? (
+            <CardThumbnail card={card} loading="lazy" />
+          ) : (
+            <div className="grid h-full place-items-center text-muted-foreground">
+              <ImageIcon aria-hidden="true" className={grid ? "size-7" : "size-4"} />
+            </div>
+          )}
+        </div>
+      </div>
+      <div className={cn("min-w-0", !grid && "flex-1")}>
+        <div className="truncate text-ui-label font-medium leading-tight" title={displayName}>
+          {displayName}
+        </div>
+        {caption && (
+          <div
+            className="truncate text-ui-meta leading-tight text-muted-foreground"
+            title={details}
+          >
+            {caption}
           </div>
         )}
       </div>
-      <div className="mt-2 space-y-2">
-        <span className="block min-w-0" title={displayName}>
-          <span className="block truncate text-ui-label font-medium">{displayName}</span>
-          {setCode && collectorNumber && (
-            <span className="block break-words text-ui-meta uppercase text-muted-foreground">
-              {setCode} #{collectorNumber}
-            </span>
-          )}
-          {foil !== undefined && (
-            <span className="block text-ui-meta text-muted-foreground">
-              {foil ? `Foil` : `Non-foil`}
-            </span>
-          )}
-        </span>
-        <label className="flex flex-wrap items-center justify-between gap-2 text-ui-meta text-muted-foreground">
-          Owned
-          {quantityInput}
-        </label>
-      </div>
+      <Button
+        variant={editorId ? "selected" : "ghost"}
+        size="xs"
+        className={cn(
+          "shrink-0 px-1.5 font-semibold tabular-nums",
+          grid ? "absolute right-1 top-1 min-w-8" : "min-w-10 touch:min-h-11 touch:min-w-11",
+          editorId ? "border-0 shadow-none" : "bg-card text-card-foreground",
+        )}
+        data-collection-count=""
+        aria-label={`${displayName}${details ? `, ${details}` : ""}: edit ${quantity} ${quantity === 1 ? "copy" : "copies"}`}
+        aria-expanded={!!editorId}
+        aria-controls={editorId}
+        disabled={saving}
+        onPointerEnter={onLeave}
+        onClick={(event) => onEdit(event.currentTarget)}
+      >
+        ×{quantity}
+      </Button>
     </article>
   );
 }

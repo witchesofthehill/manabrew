@@ -23,6 +23,8 @@ export const SIGNAL_PROMPT_READY = 1;
 export const SIGNAL_RESPONSE_READY = 2;
 /** We took the message, and have not answered yet. */
 export const SIGNAL_PROMPT_ACKNOWLEDGED = 3;
+/** One part of a message larger than the buffer; more follow. Keep in sync with SabTransport.send. */
+export const SIGNAL_PROMPT_PART = 4;
 
 const HEADER_BYTES = 8;
 
@@ -45,16 +47,24 @@ export function createSeat(buffer) {
     cancelled: false,
     awaitingResponse: false,
     pendingDirective: null,
+    decoder: new TextDecoder(),
+    received: "",
   };
 }
 
 /** Reads and acknowledges, so a second call does not see the same message. */
 export function readSeatMessage(seat) {
-  if (Atomics.load(seat.signal, 0) !== SIGNAL_PROMPT_READY) return null;
+  const signal = Atomics.load(seat.signal, 0);
+  if (signal !== SIGNAL_PROMPT_READY && signal !== SIGNAL_PROMPT_PART) return null;
   const length = Atomics.load(seat.signal, 1);
-  const json = new TextDecoder().decode(seat.data.slice(0, length));
+  seat.received += seat.decoder.decode(seat.data.slice(0, length), {
+    stream: signal === SIGNAL_PROMPT_PART,
+  });
   Atomics.store(seat.signal, 0, SIGNAL_PROMPT_ACKNOWLEDGED);
   Atomics.notify(seat.signal, 0);
+  if (signal === SIGNAL_PROMPT_PART) return null;
+  const json = seat.received;
+  seat.received = "";
   return json;
 }
 

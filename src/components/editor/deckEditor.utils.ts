@@ -17,6 +17,26 @@ export function commanderSlotFor(card: DeckCard | undefined, deckFormat?: string
     ? { noun: "signature spell", icon: "scroll-quill" }
     : { noun: "oathbreaker", icon: "overlord-helm" };
 }
+export function replacementSearchQuery(card: DeckCard, format: string | undefined): string {
+  const colors = card.colorIdentity.join("").toLowerCase();
+  const type = card.types[0];
+  const name = card.identity.name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const scryfallFormat =
+    format === "duelcommander" ? "duel" : format === "brawl" ? "standardbrawl" : format;
+  const parts = [
+    "game:paper",
+    colors ? `id<=${colors}` : "id:c",
+    `mv=${card.cmc}`,
+    `-name:/^${name}$/`,
+    "-t:attraction",
+    "-t:contraption",
+  ];
+  if (type) parts.push(`t:${type.toLowerCase()}`);
+  if (scryfallFormat && scryfallFormat !== "draft" && scryfallFormat !== "sealed") {
+    parts.push(`f:${scryfallFormat}`);
+  }
+  return parts.join(" ");
+}
 export interface OverlayAction {
   label: string;
   icon: LucideIcon;

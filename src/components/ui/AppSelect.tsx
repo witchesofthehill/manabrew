@@ -29,12 +29,14 @@ export function AppSelectOption(_props: AppSelectOptionProps) {
 type AppSelectProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "value" | "onChange"> & {
   value: string | number;
   onValueChange: (value: string) => void;
+  prefix?: string;
   children: ReactNode;
 };
 
 export function AppSelect({
   value,
   onValueChange,
+  prefix,
   children,
   className,
   disabled,
@@ -73,6 +75,7 @@ export function AppSelect({
           {...buttonProps}
         >
           <span className="flex min-w-0 items-center gap-2 whitespace-normal text-left break-words">
+            {prefix && <span className="shrink-0 text-muted-foreground">{prefix}:</span>}
             {selected?.props.children}
           </span>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

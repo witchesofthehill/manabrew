@@ -28,7 +28,7 @@ services:
     cpus: 0.25
 
   web:
-    image: ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3
+    image: ghcr.io/xuchengvcc/manabrew-web:3.102.1-private.1@sha256:301e2c2e3a05f666c8b1ca163d1dac532e5068f5f5ff5d2efcda75ce3db7dea3
     platform: linux/amd64
     restart: unless-stopped
     expose:

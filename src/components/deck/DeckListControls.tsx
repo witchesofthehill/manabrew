@@ -105,8 +105,10 @@ export function DeckListControls({
 
       <div
         className={cn(
-          "flex min-w-[min(100%,18rem)] flex-[1] flex-wrap items-center gap-2",
-          isTouch && "w-full flex-none gap-2 sm:w-auto sm:flex-1",
+          "flex items-center gap-2",
+          isTouch
+            ? "w-full min-w-[min(100%,18rem)] flex-none flex-wrap sm:w-auto sm:flex-1"
+            : "flex-none",
         )}
       >
         <DropdownMenu>

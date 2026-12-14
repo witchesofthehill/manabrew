@@ -3,6 +3,7 @@ package forge.harness.common;
 import forge.StaticData;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
+import forge.card.CardStateName;
 import forge.card.ColorSet;
 import forge.card.MagicColor;
 import forge.card.mana.ManaCost;
@@ -13,6 +14,7 @@ import forge.game.GameStage;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.ability.AbilityFactory;
+import forge.game.ability.AbilityKey;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
@@ -66,6 +68,8 @@ public final class ActionSpaceTest {
         twilightMireConverterAutoPaysTwoColors();
         cascadingCataractsComboAutoPaysFiveColors();
         equalSizeMultiManaPlainAbilitiesBothUsable();
+        graveyardCastDiscountIsOffered();
+        graveyardCastDiscountSkipsHandCasts();
         System.exit(0);
     }
 
@@ -257,6 +261,43 @@ public final class ActionSpaceTest {
         }
         p.getManaPool().refundMana(probe);
         return activated;
+    }
+
+    private static void graveyardCastDiscountIsOffered() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Island", p, ZoneType.Battlefield);
+        addGreenGoblin(p);
+        p.discard(add("Frantic Search", p, ZoneType.Hand), null, false, AbilityKey.newMap());
+        game.getAction().checkStaticAbilities();
+
+        for (final boolean lifePaymentFallback : new boolean[] {false, true}) {
+            if (!offered(p, lifePaymentFallback).contains("Frantic Search")) {
+                throw new AssertionError(
+                        "discarded Frantic Search castable for {U} through Green Goblin's mayhem and discount"
+                                + " was not offered (lifePaymentFallback=" + lifePaymentFallback + ")");
+            }
+        }
+    }
+
+    private static void graveyardCastDiscountSkipsHandCasts() {
+        final Game game = newGame();
+        final Player p = game.getPlayers().get(1);
+        add("Island", p, ZoneType.Battlefield);
+        addGreenGoblin(p);
+        add("Frantic Search", p, ZoneType.Hand);
+        game.getAction().checkStaticAbilities();
+
+        if (offered(p, true).contains("Frantic Search")) {
+            throw new AssertionError("Frantic Search in hand offered for {U} through Green Goblin's graveyard discount");
+        }
+    }
+
+    private static void addGreenGoblin(final Player p) {
+        final Card goblin = create("Norman Osborn", p);
+        goblin.setBackSide(true);
+        goblin.setState(CardStateName.Backside, true);
+        p.getZone(ZoneType.Battlefield).add(goblin);
     }
 
     private static void equipAlternateCostIsOffered() {

@@ -8,6 +8,10 @@ import type { PreviewFlipOptions, PreviewPointerInput } from "@/lib/cardPreview"
 import { stripUsernameTag } from "@/lib/username";
 import { gameBotAvatarUrls } from "@/lib/botAvatars";
 import { hiddenZoneCard } from "@/lib/gameCard";
+import {
+  opponentHandFanCards,
+  opponentVisibleHandCards,
+} from "@/components/game/opponentHandVisibility";
 import { nextHandOrderMode } from "@/lib/handOrder";
 import { type ZonePanelItem } from "@/stores/usePreferencesStore";
 import { type BoardCanvasLayout, type BoardCanvasRegion } from "@/pixi/BoardCanvas";
@@ -105,6 +109,7 @@ function graveyardCardTypeCount(cards: CardDto[]): number {
 }
 
 interface GameBoardProps {
+  isAiLabSpectator: boolean;
   me: ClientPlayerDto;
   opponents: ClientPlayerDto[];
   myPermanents: CardDto[];
@@ -232,6 +237,7 @@ interface GameBoardProps {
   boardSurfaceRef?: (el: HTMLDivElement | null) => void;
 }
 export function GameBoard({
+  isAiLabSpectator,
   me,
   opponents,
   myPermanents,
@@ -1094,7 +1100,7 @@ export function GameBoard({
             ringLevel: dev.ringLevel ?? player.ringLevel,
             speed: dev.speed ?? player.speed,
             handCount: dev.handCount ?? player.handCount,
-            revealedHand: isSelf ? [] : player.hand,
+            revealedHand: isSelf ? [] : opponentVisibleHandCards(player, isAiLabSpectator),
           },
           gameTheme.badges,
         ),
@@ -1260,6 +1266,7 @@ export function GameBoard({
     currentRoom,
     myPermanents,
     opponentPermanentsByPlayer,
+    isAiLabSpectator,
   ]);
   // Shared open-handlers for the local player's command / graveyard / exile
   // zones. Used by BOTH the on-grid Pixi tiles and the React panel so the
@@ -1580,14 +1587,9 @@ export function GameBoard({
   const opponentHands = useMemo(
     () =>
       new Map(
-        opponents.map((op) => [
-          op.id,
-          opponentHandFan === "always" || (opponentHandFan === "revealed" && op.hand.length > 0)
-            ? handWithHiddenCards(op)
-            : [],
-        ]),
+        opponents.map((op) => [op.id, opponentHandFanCards(op, opponentHandFan, isAiLabSpectator)]),
       ),
-    [opponents, opponentHandFan],
+    [opponents, opponentHandFan, isAiLabSpectator],
   );
   const unifiedRegions = useMemo((): BoardCanvasRegion[] => {
     const rowFields = (combatRow?: CombatRow): Partial<BattlefieldState> => ({
@@ -1718,7 +1720,9 @@ export function GameBoard({
                         ? () =>
                             onOpenZone(
                               `${sheetPlayer.name}'s hand`,
-                              handWithHiddenCards(sheetPlayer),
+                              sheetPlayer.id === me.id || isAiLabSpectator
+                                ? handWithHiddenCards(sheetPlayer)
+                                : opponentHandFanCards(sheetPlayer, "always", false),
                             )
                         : badge.onTap,
                   }
@@ -1737,18 +1741,18 @@ export function GameBoard({
           s.isEliminated ? "eliminated" : null,
           s.isDisconnected ? "disconnected" : null,
         ].filter(Boolean);
-        const who = s.isSelf && !isSpectator ? "You" : s.name;
+        const who = s.isSelf && !s.isBot && !isSpectator ? "You" : s.name;
         return `${who}: ${s.life} life${tags.length ? ` (${tags.join(", ")})` : ""}`;
       })
       .join(". ");
     const turn = active
-      ? `${active.isSelf && !isSpectator ? "Your" : `${active.name}'s`} turn. `
+      ? `${active.isSelf && !active.isBot && !isSpectator ? "Your" : `${active.name}'s`} turn. `
       : "";
     return `${turn}${players}.`;
   }, [playerBarSpecs, isSpectator]);
   const combatA11y = useMemo(() => {
     const nameOf = (id: string) =>
-      id === me.id && !isSpectator
+      id === me.id && me.isHuman && !isSpectator
         ? "You"
         : stripUsernameTag(
             id === me.id ? me.name : (opponents.find((o) => o.id === id)?.name ?? "a player"),
@@ -1780,7 +1784,7 @@ export function GameBoard({
           `${p.attacker} ${p.attacker === "You" ? "attack" : "attacks"} ${p.defender} with ${p.count} ${p.count === 1 ? "attacker" : "attackers"}`,
       )
       .join(". ")}.`;
-  }, [battlefield, opponents, me.id, me.name, isSpectator]);
+  }, [battlefield, opponents, me.id, me.name, me.isHuman, isSpectator]);
   const boardSceneProps = {
     regions: unifiedRegions,
     hand: pixiHand,

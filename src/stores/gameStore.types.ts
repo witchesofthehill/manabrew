@@ -102,6 +102,8 @@ export interface GameState {
   gameInstanceId: string | null;
   /** Set at concede click, before the engine confirms via `status: "conceded"`. */
   selfConceded: boolean;
+  /** True only while this client is spectating an offline AI Lab game. */
+  isAiLabSpectator: boolean;
   isMultiplayer: boolean;
   isSpectator: boolean;
   isHost: boolean;
@@ -127,6 +129,7 @@ export interface GameState {
     engine?: EngineKind,
     gauntletId?: string,
     setup?: SinglePlayerSetup,
+    watchOnly?: boolean,
   ) => Promise<boolean>;
   restartGame: () => Promise<boolean>;
   startManualTabletopGame: (deck: Deck, formatId?: string, commanderName?: string) => Promise<void>;

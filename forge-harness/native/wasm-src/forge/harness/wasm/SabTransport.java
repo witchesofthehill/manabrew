@@ -222,13 +222,14 @@ public final class SabTransport implements InteractiveBridge {
         }
         JsonObject message;
         while (true) {
-            while (!awaitAnswer(seat, LANE_POLL_MS)) {
+            if (!awaitAnswer(seat, LANE_POLL_MS)) {
                 final int lane = fullDirectiveLane();
                 if (lane >= 0) {
                     final JsonObject directive = new JsonObject();
                     directive.add("directive", JsonParser.parseString(takeDirective(lane)));
                     return decodeMessage(lane == hostDirectiveLane() ? HOST_SEAT : lane, directive);
                 }
+                continue;
             }
             message = readResponse(seat, promptJson);
             if (message != null) break;
@@ -309,7 +310,13 @@ public final class SabTransport implements InteractiveBridge {
         String result = null;
         for (int seat = 0; seat < seats; seat++) {
             JsonObject message;
-            do { message = readResponse(seat, promptJson); } while (message == null);
+            while (true) {
+                if (!awaitAnswer(seat, LANE_POLL_MS)) {
+                    continue;
+                }
+                message = readResponse(seat, promptJson);
+                if (message != null) break;
+            }
             if (result == null || message.has("directive")) {
                 result = decodeMessage(seat, message);
             }

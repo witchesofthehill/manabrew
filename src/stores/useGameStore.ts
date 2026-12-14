@@ -44,9 +44,11 @@ import {
 import { isHostedEngineAvailable } from "@/config/webRuntimeConfig";
 import {
   beginForgeWasmTrial,
+  forgeWasmStartError,
   hasForgeWasmVerdict,
-  isForgeWasmSupported,
+  resolveWebForgeLaunchRoute,
   recordForgeWasmVerdict,
+  retryTimedOutForgeWasmForSpectator,
 } from "@/lib/forgeWasm";
 import {
   FORGE_START_TIMEOUT_MESSAGE,
@@ -153,6 +155,7 @@ async function initializeGame({
   get,
   commanderName,
   engine,
+  watchOnly,
   aiController,
   isLaunchCurrent,
 }: {
@@ -161,6 +164,7 @@ async function initializeGame({
   formatId?: string;
   commanderName?: string;
   engine?: EngineKind;
+  watchOnly?: boolean;
   set: (partial: Partial<GameState>) => void;
   aiController: AiController;
   get: () => GameState;
@@ -171,12 +175,33 @@ async function initializeGame({
   const format = getFormat(selectedFormatId);
   const startingLife = format?.deckRules.startingLife ?? DEFAULT_STARTING_LIFE;
   const platformType = getPlatform().type;
+  if (watchOnly && engine === "Forge" && platformType === "web") {
+    retryTimedOutForgeWasmForSpectator();
+  }
   const tauriForgeRoomAvailable = platformType === "tauri" && isTauriForgeRoomAvailable();
+  const webForgeRoute =
+    engine === "Forge" && platformType === "web"
+      ? resolveWebForgeLaunchRoute(isHostedEngineAvailable())
+      : "local";
+  if (webForgeRoute === "unsupported") {
+    throw new Error(
+      forgeWasmStartError() ?? "Forge cannot start in this browser. Enable hosted Forge play.",
+    );
+  }
+  if (watchOnly && engine === "Forge" && webForgeRoute === "hosted") {
+    throw new Error(
+      "AI Lab spectator games require the local Forge WASM engine. Hosted Forge currently supports human-controlled seats only.",
+    );
+  }
   const useHostedForge =
-    (platformType === "tauri" && !tauriForgeRoomAvailable) ||
-    (platformType === "web" && !isForgeWasmSupported() && isHostedEngineAvailable());
+    (platformType === "tauri" && !tauriForgeRoomAvailable) || webForgeRoute === "hosted";
   setErrorReportingEngine(null);
-  if (engine === "Forge" && opponentDecks?.length && (tauriForgeRoomAvailable || useHostedForge)) {
+  if (
+    !watchOnly &&
+    engine === "Forge" &&
+    opponentDecks?.length &&
+    (tauriForgeRoomAvailable || useHostedForge)
+  ) {
     const launchForge = tauriForgeRoomAvailable ? startTauriForgeAiGame : startHostedAiGame;
     set({
       isGameActive: true,
@@ -299,6 +324,7 @@ async function initializeGame({
     recording: { type: "off" },
     repeatVote: null,
     myPlayerSlot: "player-0",
+    isAiLabSpectator: watchOnly === true,
     selfConceded: false,
     gameConfig: { formatId: selectedFormatId, startingLife },
     gameDecks,
@@ -318,7 +344,7 @@ async function initializeGame({
   });
   setErrorReportingEngine(engineLabel);
   const firstForgeStart = engine === "Forge" && platformType === "web" && !hasForgeWasmVerdict();
-  const firstPrompt = firstForgeStart ? firstGameSignal(true) : null;
+  const firstPrompt = firstForgeStart ? firstGameSignal(!watchOnly) : null;
   if (firstForgeStart) beginForgeWasmTrial();
   try {
     const start = runtime.api.startGame({
@@ -328,6 +354,7 @@ async function initializeGame({
       opponentDecks: opponentDecks ?? null,
       engine,
       aiController,
+      watchOnly,
     });
     const result = await (firstPrompt
       ? withForgeStartTimeout(start.then((started) => firstPrompt.signal.then(() => started)))
@@ -346,28 +373,29 @@ async function initializeGame({
     // A launch that never became a game must not be reported as the next one.
     abandonOfflineGame();
     clearLocalGame();
-    if (
-      firstForgeStart &&
-      isHostedEngineAvailable() &&
-      !(error instanceof GameLaunchCancelledError)
-    ) {
+    if (firstForgeStart && !(error instanceof GameLaunchCancelledError)) {
       const message = error instanceof Error ? error.message : String(error);
       recordForgeWasmVerdict(
         false,
         message === FORGE_START_TIMEOUT_MESSAGE ? "timeout" : "engine",
         message,
       );
-      return initializeGame({
-        deck,
-        opponentDecks,
-        formatId,
-        set,
-        get,
-        commanderName,
-        engine,
-        aiController,
-        isLaunchCurrent,
-      });
+      if (watchOnly) {
+        await runtime.api.endGame().catch(() => undefined);
+      } else if (isHostedEngineAvailable()) {
+        return initializeGame({
+          deck,
+          opponentDecks,
+          formatId,
+          set,
+          get,
+          commanderName,
+          engine,
+          watchOnly,
+          aiController,
+          isLaunchCurrent,
+        });
+      }
     }
     throw error;
   } finally {
@@ -410,6 +438,7 @@ export const useGameStore = create<GameState>()(
       isRestartingGame: false,
       gameInstanceId: null,
       selfConceded: false,
+      isAiLabSpectator: false,
       isMultiplayer: false,
       isSpectator: false,
       isHost: false,
@@ -443,6 +472,7 @@ export const useGameStore = create<GameState>()(
         engine,
         gauntletId,
         setup,
+        watchOnly,
       ) => {
         if (gameTeardownInFlight) await gameTeardownInFlight;
         if (get().isGameActive) return false;
@@ -503,6 +533,7 @@ export const useGameStore = create<GameState>()(
             commanderName,
             engine: launchEngine,
             aiController: singlePlayerSetup.aiController,
+            watchOnly,
             set,
             get,
             isLaunchCurrent: () => launchGeneration === gameLaunchGeneration,
@@ -516,6 +547,7 @@ export const useGameStore = create<GameState>()(
             isGameActive: false,
             gameLaunchReady: false,
             activeEngine: null,
+            isAiLabSpectator: false,
             gauntletId: null,
             debugInfo: `Start failed: ${e}`,
             isPrefetchingCards: false,
@@ -717,6 +749,7 @@ export const useGameStore = create<GameState>()(
             isGameActive: true,
             activeEngine: engine ?? server.currentRoom?.engine ?? null,
             fatalError: null,
+            isAiLabSpectator: false,
             isMultiplayer: true,
             singlePlayerSetup: null,
             isRestartingGame: false,
@@ -923,6 +956,7 @@ export const useGameStore = create<GameState>()(
             gamePurpose: null,
             gameLaunchReady: false,
             gameLaunchHandle: null,
+            isAiLabSpectator: false,
             singlePlayerSetup: options?.preserveRoom ? get().singlePlayerSetup : null,
             isRestartingGame:
               options?.preserveRoom || (get().isRestartingGame && get().isGameActive),

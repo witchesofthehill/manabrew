@@ -18,6 +18,7 @@ import { CARD_W, CARD_H } from "@/components/game/game.constants";
 import { hexToNum } from "../colorUtils";
 import { getFrameRatio, lerp, safeDestroy } from "./pixiHelpers";
 import { playStomp } from "../effects/stomp";
+import type { CombatParticipantHandle } from "../effects/combatStrike";
 import { animationsEnabled } from "../effects/enabled";
 import { playSound } from "@/lib/soundRuntime";
 import { DRAG_LIFT_SCALE, dragPositionBlend, dragTransformBlend } from "../dragMotion";
@@ -39,8 +40,6 @@ import {
   CARD_RADIUS,
   COMBAT_DIM_ALPHA,
   COMBAT_DIM_TINT_LEVEL,
-  DAMAGE_SHAKE_AMP_PX,
-  DAMAGE_SHAKE_FRAMES,
   EXIT_FADE_LERP,
   EXIT_SHRINK,
   GAP,
@@ -67,7 +66,6 @@ import {
   Z_ATTACH_FAN,
   Z_COMBAT_STAGED,
   Z_GRID_SKELETON,
-  Z_OVERLAY_OFFSET,
 } from "../constants";
 import type { BlockingRect, RegionHost, SceneCombatStaging, SpriteEntry } from "./types";
 import { COLLAPSED_OPPONENT_WIDTH_PX, type RegionOrientation } from "./boardLayout";
@@ -183,6 +181,7 @@ export class BoardRegion {
   private attackRowDebug = false;
   private attackRowDebugGfx = new Graphics();
   private combatRow: CombatRowRenderer;
+  private effectiveParentMap = new Map<string, string>();
   private effectiveChildrenMap = new Map<string, string[]>();
   private cardById = new Map<string, CardDto>();
   private selectableIdSet = new Set<string>();
@@ -548,6 +547,15 @@ export class BoardRegion {
     return !!s && (s.attackerIds.has(id) || s.blockerIds.has(id));
   }
 
+  private isCombatGuestId(cardId: string): boolean {
+    return (
+      this.combatRowAttackerIds.has(cardId) ||
+      this.combatForwardIds.has(cardId) ||
+      this.combatRowBlockerIds.has(cardId) ||
+      this.combatStaging?.blockerIds.has(cardId) === true
+    );
+  }
+
   private isDeclaredBlocker(cardId: string): boolean {
     if (this.combatStaging?.blockerIds.has(cardId)) return true;
     return this.combatRowBlocks.some((b) => b.blockerId === cardId);
@@ -660,6 +668,70 @@ export class BoardRegion {
     return !!entry && !entry.exiting;
   }
 
+  acquireCombatParticipant(cardId: string): CombatParticipantHandle | null {
+    const entry = this.entries.get(cardId);
+    if (!entry) return null;
+    const s = entry.sprite;
+    if (s.destroyed) return null;
+    entry.combatHold = true;
+    entry.stackFlight = undefined;
+    gsap.killTweensOf(entry.pose);
+    entry.pose.y = 0;
+    entry.pose.rotation = 0;
+    entry.pose.scale = 1;
+    s.alpha = 1;
+    const restScale = this.cardScale;
+    const startX = s.x;
+    const startY = s.y;
+    const restRotation = entry.targetRotation;
+    return {
+      cardId,
+      sprite: s,
+      startX,
+      startY,
+      restScale,
+      restRotation,
+      getRestPos: () => ({
+        x: entry.targetX,
+        y: entry.targetY,
+        scale: this.cardScale,
+        rotation: entry.targetRotation,
+      }),
+      release: (died: boolean) => {
+        const live = this.entries.get(cardId);
+        if (!live) return;
+        live.combatHold = false;
+        if (died) {
+          live.exiting = true;
+        } else if (!live.exiting && !live.sprite.destroyed) {
+          if (live.sprite.parent !== this.container) this.container.addChild(live.sprite);
+          live.sprite.zIndex = live.targetZIndex;
+          live.scaleBase = this.cardScale;
+        }
+      },
+    };
+  }
+
+  flashCardDamage(cardId: string): void {
+    const entry = this.entries.get(cardId);
+    if (!entry || entry.sprite.destroyed) return;
+    entry.sprite.playDamageHit(performance.now());
+  }
+
+  getDevCombatCardIds(): string[] {
+    const creatures: string[] = [];
+    const fallback: string[] = [];
+    for (const [id, entry] of this.entries) {
+      if (entry.exiting) continue;
+      if (entry.sprite.card.types?.some((t) => t.toLowerCase() === "creature")) {
+        creatures.push(id);
+      } else {
+        fallback.push(id);
+      }
+    }
+    return creatures.length > 0 ? creatures : fallback;
+  }
+
   hasLastState(): boolean {
     return this.lastState !== null;
   }
@@ -684,6 +756,10 @@ export class BoardRegion {
     this.combatRow.tick(now, motionEnabled);
     for (const [id, entry] of this.entries) {
       const s = entry.sprite;
+      if (entry.combatHold) {
+        s.tickEffects(now);
+        continue;
+      }
       if (entry.exiting) {
         if (!motionEnabled) {
           (exited ??= []).push(id);
@@ -779,12 +855,11 @@ export class BoardRegion {
         const dy = s.y - entry.targetY;
         if (dx * dx + dy * dy <= GLIDE_LAND_PX * GLIDE_LAND_PX) entry.gliding = false;
       }
+      const hostId = this.effectiveParentMap.get(id);
       const wantGuest =
-        this.combatRowAttackerIds.has(id) ||
-        this.combatForwardIds.has(id) ||
-        this.combatRowBlockerIds.has(id) ||
-        this.combatStaging?.blockerIds.has(id) === true ||
-        entry.gliding === true;
+        this.isCombatGuestId(id) ||
+        (hostId !== undefined && this.isCombatGuestId(hostId)) ||
+        (entry.gliding === true && hostId === undefined);
       const parent = wantGuest ? this.host.getCombatGuestLayer() : this.container;
       if (s.parent !== parent) parent.addChild(s);
       if (entry.pendingEntrance) {
@@ -796,14 +871,6 @@ export class BoardRegion {
           this.playEntranceFx(entry, s.card);
         }
       }
-      if (!motionEnabled) {
-        entry.shakeFrames = 0;
-      } else if (entry.shakeFrames > 0) {
-        const amp = DAMAGE_SHAKE_AMP_PX * (entry.shakeFrames / DAMAGE_SHAKE_FRAMES);
-        s.x += (Math.random() - 0.5) * 2 * amp;
-        s.y += (Math.random() - 0.5) * 2 * amp;
-        entry.shakeFrames = Math.max(0, entry.shakeFrames - frameRatio);
-      }
       const targetRotation = entry.targetRotation + (dragTilt ?? 0) + entry.pose.rotation;
       if (dragging && motionEnabled) {
         s.rotation += (targetRotation - s.rotation) * dragTransformBlend(deltaMs);
@@ -812,7 +879,12 @@ export class BoardRegion {
           ? lerp(s.rotation, targetRotation, ROTATION_LERP, SNAP_ROT)
           : targetRotation;
       }
-      s.zIndex = dragging ? 1000 : entry.targetZIndex;
+      const hostDragging = hostId !== undefined && this.host.getDragTilt(hostId) !== null;
+      s.zIndex = dragging
+        ? 1000
+        : hostDragging
+          ? 990 + (entry.targetZIndex % 20) * 0.4
+          : entry.targetZIndex;
 
       // Alpha is owned here (not in updateCard), so a state update mid-combat
       // doesn't snap a dimmed/phased card back to 1 and re-fade it (flicker).
@@ -880,7 +952,7 @@ export class BoardRegion {
           entry.overlay.x = s.x;
           entry.overlay.y = s.y;
           entry.overlay.scale.set(entry.scaleBase);
-          entry.overlay.zIndex = entry.targetZIndex + Z_OVERLAY_OFFSET;
+          entry.overlay.zIndex = s.zIndex + 0.0001;
           entry.overlay.alpha = lerp(
             entry.overlay.alpha,
             overlayActive ? 1 : 0,
@@ -980,6 +1052,7 @@ export class BoardRegion {
       list.push(childId);
       effectiveChildren.set(parentId, list);
     }
+    this.effectiveParentMap = effectiveParent;
     this.effectiveChildrenMap = effectiveChildren;
     const topLevelCards = state.cards.filter((c) => !effectiveParent.has(c.id));
 
@@ -1018,18 +1091,42 @@ export class BoardRegion {
         steps.set(child.id, step);
       }
       const hostCenterY = center.y;
+      const cell = this.gridInfo ? cellFromPoint(this.gridInfo, center.x, center.y) : null;
+      const rowBand = Math.max(
+        0,
+        Math.min(
+          12,
+          cell
+            ? cell.row
+            : Math.floor((hostCenterY - this.zone.y) / Math.max(1, this.gridInfo?.cellH ?? 100)),
+        ),
+      );
+      const baseZ = 1 + rowBand * 20;
+      const attachCount = attachIdx;
+      const nonAttachCount = children.length - attachCount;
+      let nonAttachOrder = 0;
+      let attachOrder = 0;
 
-      const topZ = Z_ATTACH_FAN + children.length;
       for (let i = 0; i < children.length; i++) {
         const child = children[i]!;
         const isAttach = child.attachedTo === card.id;
-        const zIndex = !isAttach
-          ? i + 1
-          : this.hoveredCardId === child.id
-            ? topZ + 2
-            : expanded
-              ? Z_ATTACH_FAN + (children.length - 1 - i)
-              : children.length - i;
+        let zIndex: number;
+        if (!isAttach) {
+          const rank = nonAttachOrder++;
+          zIndex = expanded
+            ? Z_ATTACH_FAN + ((rank + 1) / (children.length + 2)) * 40
+            : baseZ + ((rank + 1) / (children.length + 2)) * 18;
+        } else {
+          const pos = attachOrder++;
+          if (this.hoveredCardId === child.id) {
+            zIndex = Z_ATTACH_FAN + 82;
+          } else if (expanded) {
+            zIndex = Z_ATTACH_FAN + 40 + ((attachCount - pos) / (attachCount + 1)) * 38;
+          } else {
+            const rank = nonAttachCount + (attachCount - 1 - pos);
+            zIndex = baseZ + ((rank + 1) / (children.length + 2)) * 18;
+          }
+        }
         this.placeBattlefieldCard(
           child,
           center.x,
@@ -1044,7 +1141,7 @@ export class BoardRegion {
         card,
         center.x,
         hostCenterY,
-        expanded ? topZ + 1 : children.length + 1,
+        expanded ? Z_ATTACH_FAN + 80 : baseZ + 19,
         state,
         guest,
       );
@@ -1080,12 +1177,7 @@ export class BoardRegion {
         }
         const delta = (card.damage ?? 0) - (prev.damage ?? 0);
         if (delta > 0) {
-          // The damage number always shows (it's info); only the flash + shake
-          // are suppressed by the animation toggle.
-          if (fx) {
-            entry.sprite.playDamageHit(now);
-            entry.shakeFrames = DAMAGE_SHAKE_FRAMES;
-          }
+          if (fx) entry.sprite.playDamageHit(now);
           const c = this.localToCanvas(entry.targetX, entry.targetY);
           this.host.spawnFloatingText(c.x, c.y - cardHalfH, `-${delta}`, lethal);
         }
@@ -1276,7 +1368,9 @@ export class BoardRegion {
 
     const isStackable = (c: CardDto): boolean =>
       !c.isAttacking &&
+      !this.combatRowAttackerIds.has(c.id) &&
       !this.combatForwardIds.has(c.id) &&
+      !this.combatRowBlockerIds.has(c.id) &&
       !this.combatStaging?.blockerIds.has(c.id) &&
       !c.attachedTo &&
       !c.isBestowed &&
@@ -1297,9 +1391,9 @@ export class BoardRegion {
 
     for (const group of byIdentity.values()) {
       if (group.length < 2) continue;
-      const parent = group[0]!;
-      for (let i = 1; i < group.length; i++) {
-        const child = group[i]!;
+      const parent = group.find((c) => this.userSlots.has(c.id)) ?? group[0]!;
+      for (const child of group) {
+        if (child.id === parent.id) continue;
         this.uiParent.set(child.id, parent.id);
         this.nameGroupChildren.add(child.id);
       }
@@ -1676,6 +1770,9 @@ export class BoardRegion {
     entry.targetX = centerX;
     entry.targetY = centerY;
     entry.targetZIndex = zIndex;
+    if (!entry.combatHold && !entry.stackFlight && this.host.getDragTilt(card.id) === null) {
+      entry.sprite.zIndex = zIndex;
+    }
     const overriddenCard =
       card.id === DEBUG_KEYWORD_CARD_ID
         ? applyCardOverrides(card, useGameDevStore.getState().cardOverrides)
@@ -1749,7 +1846,6 @@ export class BoardRegion {
       targetRotation: sprite.rotation,
       etbGlowAlpha: 0,
       scaleBase: sprite.scale.x,
-      shakeFrames: 0,
       pose: { y: 0, rotation: 0, scale: 1 },
       exitDirection: 1,
       pendingEntrance: false,

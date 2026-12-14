@@ -72,7 +72,7 @@ Deep subsystem docs split out of this file:
 - Inbound channel is `ClientToServerMessage`: `Response { action }` (strictly prompt-paired) or `Directive { directive }` (`concede`, `requestRestore`, `restoreVote`, `startRecording`, `stopRecording`, `requestRepeat`, `repeatVote`). Hosts and relay must verify inner `fromPlayer` against the authenticated username.
 - `PlayerDto.isHuman` means "viewer" in Forge; resolve the local seat by `myPlayerSlot` and bot seats via `isBotSeat`.
 - `normalizeGameView` and `applyPrompt` merge inbound cards over `GAME_CARD_DEFAULTS` because Rust omits empty collections (`grantedKeywords`, `attachmentIds`, `mergedCardIds`).
-- Transitions and sounds derive from `gameView` diffs (`lib/gameViewTransitions.ts`) via `useFlashQueue` and `applySnapshot`, routed through `lib/soundRuntime.ts` (`playSound`). Only card-play flashes and battlefield landings trigger from animations; all other gameplay sounds fire in `applySnapshot`. Disable Pixi Sound pause-on-blur so notifications work unfocused.
+- Transitions and sounds derive from `gameView` diffs (`lib/gameViewTransitions.ts`) via `useFlashQueue` and `applySnapshot`, routed through `lib/soundRuntime.ts` (`playSound` / `playCombatImpactSound`). Card-play flashes, battlefield landings, and combat strike impacts trigger from animations; all other gameplay sounds fire in `applySnapshot`. Disable Pixi Sound pause-on-blur so notifications work unfocused.
 
 ## Collection scanner
 

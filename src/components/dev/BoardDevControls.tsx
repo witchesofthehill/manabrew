@@ -11,6 +11,8 @@ const ANIMATION_TRIGGERS: Array<{ kind: DevAnimationKind; label: string }> = [
   { kind: "drawSelf", label: "Redraw last hand card" },
   { kind: "drawSelfMulti", label: "Redraw last 3 hand cards" },
   { kind: "stackToBattlefield", label: "Stack to battlefield" },
+  { kind: "combatUnblocked", label: "Combat hit (unblocked)" },
+  { kind: "combatClash", label: "Combat clash (blocked)" },
 ];
 
 export function BoardDevControls() {

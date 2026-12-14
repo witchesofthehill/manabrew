@@ -78,9 +78,6 @@ export const SNAP_HAND_SCALE = 0.002;
 // of card width.
 export const COMBAT_STAGE_FAN_FRAC = 0.7;
 
-export const DAMAGE_SHAKE_FRAMES = 14;
-export const DAMAGE_SHAKE_AMP_PX = 4;
-
 export const FLOATER_LIFETIME_FRAMES = 48;
 export const FLOATER_RISE_PER_FRAME = 0.7;
 export const FLOATER_FONT_SIZE = 24;

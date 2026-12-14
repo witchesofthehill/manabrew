@@ -1,5 +1,7 @@
 import { Container } from "pixi.js";
 import type { Theme } from "@/hooks/useTheme";
+import { animationsEnabled } from "@/pixi/effects/enabled";
+import { gsap } from "@/pixi/effects/gsap";
 import { PlayerHudCapsule } from "./PlayerHudCapsule";
 import { PlayerHudTooltip } from "./PlayerHudTooltip";
 import type { PlayerHudSpec } from "./playerHud.types";
@@ -116,6 +118,21 @@ export class PlayerHudLayer {
 
   getPlayerAnchor(playerId: string): ScreenPos | null {
     return this.capsules.get(playerId)?.getAvatarCenter() ?? null;
+  }
+
+  pulseImpact(playerId: string, power: number): void {
+    if (!animationsEnabled()) return;
+    const capsule = this.capsules.get(playerId);
+    if (!capsule || capsule.container.destroyed) return;
+    const massive = power >= 12;
+    const kick = massive ? 17 : Math.min(14, 4 + power * 0.95);
+    const duration = massive ? 0.36 : power >= 6 ? 0.3 : 0.22;
+    gsap.killTweensOf(capsule.container.pivot);
+    gsap.fromTo(
+      capsule.container.pivot,
+      { y: kick },
+      { y: 0, duration, ease: massive ? "elastic.out(1.25, 0.38)" : "elastic.out(1.2, 0.42)" },
+    );
   }
 
   setPromptReference(playerId: string | null, color: string | null): void {

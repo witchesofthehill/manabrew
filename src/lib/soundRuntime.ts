@@ -37,6 +37,8 @@ const SOUNDS = {
   cardCounterAdd: soundDefinition("", 0),
   cardCounterRemove: soundDefinition("", 0),
   cardDamage: soundDefinition("resolvespell", 0.4),
+  combatAttack: soundDefinition("attack2", 0.45),
+  combatAttackHeavy: soundDefinition("attack3", 0.42),
   instantResolve: soundDefinition("", 0),
   sorceryResolve: soundDefinition("", 0),
   lifeGain: soundDefinition("", 0),
@@ -96,6 +98,191 @@ export function applySoundPreferences(soundMuted: boolean, soundVolume: number):
   lastPlayedAt.clear();
   sound.muteAll();
   sound.stopAll();
+}
+
+export interface CombatImpactSoundOptions {
+  damageVol?: number;
+  attackVol?: number;
+  pitchStep?: number;
+  pitchJitter?: number;
+  minGapMs?: number;
+  power?: number;
+  massive?: boolean;
+}
+
+const COMBAT_IMPACT_DEFAULTS = {
+  damageVol: 0.32,
+  attackVol: 0.48,
+  pitchStep: 0.065,
+  pitchJitter: 0.015,
+  minGapMs: 0,
+};
+
+let lastCombatAttackAt = 0;
+let lastCombatDamageAt = 0;
+let lastCombatDeathAt = 0;
+
+export function resetCombatImpactSoundTiming(): void {
+  lastCombatAttackAt = 0;
+  lastCombatDamageAt = 0;
+  lastCombatDeathAt = 0;
+}
+
+export function preloadCombatImpactSounds(): void {
+  void loadSoundAsset(SOUNDS.cardDamage);
+  void loadSoundAsset(SOUNDS.combatAttack);
+  void loadSoundAsset(SOUNDS.combatAttackHeavy);
+  void loadSoundAsset(SOUNDS.cardDestroy);
+}
+
+export function playCombatDeathSound(): void {
+  if (usePreferencesStore.getState().soundMuted) return;
+  const now = performance.now();
+  if (now - lastCombatDeathAt < 65) return;
+  lastCombatDeathAt = now;
+  const definition = SOUNDS.cardDestroy;
+  const playLoaded = (soundAsset: Sound | null) => {
+    if (!soundAsset || usePreferencesStore.getState().soundMuted) return;
+    try {
+      const playback = soundAsset.play({ volume: 0.55 });
+      void Promise.resolve(playback)
+        .then(() => logSoundPlayback(definition.src, "combatDeath"))
+        .catch(() => undefined);
+    } catch {
+      return;
+    }
+  };
+  const loaded = loadedAssets.get(definition.alias);
+  if (loaded) playLoaded(loaded);
+  else void loadSoundAsset(definition).then(playLoaded);
+}
+
+export function playCombatImpactSound(
+  hitIndex: number,
+  options?: CombatImpactSoundOptions,
+): boolean {
+  if (usePreferencesStore.getState().soundMuted) return false;
+
+  const damageVol = options?.damageVol ?? COMBAT_IMPACT_DEFAULTS.damageVol;
+  const attackVol = options?.attackVol ?? COMBAT_IMPACT_DEFAULTS.attackVol;
+  const pitchStep = options?.pitchStep ?? COMBAT_IMPACT_DEFAULTS.pitchStep;
+  const pitchJitter = options?.pitchJitter ?? COMBAT_IMPACT_DEFAULTS.pitchJitter;
+  const minGapMs = options?.minGapMs ?? COMBAT_IMPACT_DEFAULTS.minGapMs;
+  const power = options?.power ?? 0;
+  const massive = options?.massive === true || power >= 12;
+  const heavy = massive ? 1 : Math.max(0, Math.min(1, (power - 5) / 6));
+
+  const now = performance.now();
+  const playAttack = attackVol > 0 && (minGapMs <= 0 || now - lastCombatAttackAt >= minGapMs);
+  const damageGapMs = Math.max(200, minGapMs * 2.5);
+  const playDamage =
+    damageVol > 0 && (massive || heavy > 0.3 || now - lastCombatDamageAt >= damageGapMs);
+  if (!playAttack && !playDamage) return false;
+
+  if (playAttack) lastCombatAttackAt = now;
+  if (playDamage) lastCombatDamageAt = now;
+
+  const jitter = (Math.random() - 0.5) * 2 * pitchJitter;
+  const basePitch = massive ? 0.78 : heavy > 0 ? 0.94 - heavy * 0.05 : 1.07;
+  const climbScale = massive ? 0.12 : heavy > 0 ? 0.3 : 1;
+  const speed = Math.max(
+    0.72,
+    Math.min(1.85, basePitch + hitIndex * pitchStep * climbScale + jitter),
+  );
+  const gainScale = Math.max(0.65, 1 - hitIndex * 0.03);
+  const attackScale = attackVol / COMBAT_IMPACT_DEFAULTS.attackVol;
+
+  const layers: Array<{
+    definition: SoundDefinition;
+    volume: number;
+    speed: number;
+    delayMs: number;
+    reason: string;
+  }> = [];
+  if (playDamage) {
+    const mult = massive ? 1.8 : heavy > 0 ? 0.95 + heavy * 0.45 : 0.55;
+    layers.push({
+      definition: SOUNDS.cardDamage,
+      volume: Math.min(1, damageVol * mult),
+      speed: massive ? 0.76 : speed,
+      delayMs: 0,
+      reason: "combatDamage",
+    });
+  }
+  if (playAttack) {
+    if (massive) {
+      layers.push({
+        definition: SOUNDS.combatAttackHeavy,
+        volume: Math.min(1, 0.75 * attackScale),
+        speed: 0.78,
+        delayMs: 0,
+        reason: "combatAttackMassive",
+      });
+      layers.push({
+        definition: SOUNDS.combatAttack,
+        volume: Math.min(1, attackVol * 0.95),
+        speed: 0.76,
+        delayMs: 0,
+        reason: "combatAttack",
+      });
+      layers.push({
+        definition: SOUNDS.combatAttackHeavy,
+        volume: Math.min(1, 0.46 * attackScale),
+        speed: 0.68,
+        delayMs: 28,
+        reason: "combatAttackMassiveSub",
+      });
+    } else if (heavy > 0) {
+      layers.push({
+        definition: SOUNDS.combatAttack,
+        volume: Math.min(1, attackVol * 1.08),
+        speed,
+        delayMs: 0,
+        reason: "combatAttackHeavy",
+      });
+      layers.push({
+        definition: SOUNDS.combatAttackHeavy,
+        volume: Math.min(1, (0.2 + heavy * 0.16) * attackScale),
+        speed: 0.94,
+        delayMs: 0,
+        reason: "combatAttackHeavyAccent",
+      });
+    } else {
+      layers.push({
+        definition: SOUNDS.combatAttack,
+        volume: Math.min(1, attackVol * 0.95),
+        speed,
+        delayMs: 0,
+        reason: "combatAttack",
+      });
+    }
+  }
+
+  for (const layer of layers) {
+    const trigger = () => {
+      if (usePreferencesStore.getState().soundMuted) return;
+      const playLoaded = (soundAsset: Sound | null) => {
+        if (!soundAsset || usePreferencesStore.getState().soundMuted) return;
+        try {
+          const playback = soundAsset.play({
+            volume: layer.volume * gainScale,
+            speed: layer.speed,
+          });
+          void Promise.resolve(playback)
+            .then(() => logSoundPlayback(layer.definition.src, layer.reason))
+            .catch(() => undefined);
+        } catch {
+          return;
+        }
+      };
+      const loaded = loadedAssets.get(layer.definition.alias);
+      if (loaded) playLoaded(loaded);
+      else void loadSoundAsset(layer.definition).then(playLoaded);
+    };
+    if (layer.delayMs > 0) setTimeout(trigger, layer.delayMs);
+    else trigger();
+  }
+  return true;
 }
 
 export function playSound(...names: SoundName[]): void {

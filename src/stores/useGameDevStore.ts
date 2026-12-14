@@ -254,7 +254,12 @@ export const DEFAULT_DEV_CARD_OVERRIDES: DevCardOverrides = {
   damage: null,
 };
 
-export type DevAnimationKind = "drawSelf" | "drawSelfMulti" | "stackToBattlefield";
+export type DevAnimationKind =
+  | "drawSelf"
+  | "drawSelfMulti"
+  | "stackToBattlefield"
+  | "combatUnblocked"
+  | "combatClash";
 
 interface GameDevState {
   allowIllegalDecks: boolean;

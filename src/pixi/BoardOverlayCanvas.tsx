@@ -569,7 +569,8 @@ export function BoardOverlayCanvasSurface({
           onLongPressCard: showLongPressCard,
           isAutopassHeld: () =>
             stack?.hasPendingEntrances() === true ||
-            (sceneRef.current?.drawShowcaseRemainingMs() ?? 0) > 0,
+            (sceneRef.current?.drawShowcaseRemainingMs() ?? 0) > 0 ||
+            (sceneRef.current?.combatStrikeRemainingMs() ?? 0) > 0,
         });
         prompt = promptLayer ?? null;
         promptRef.current = promptLayer ?? null;

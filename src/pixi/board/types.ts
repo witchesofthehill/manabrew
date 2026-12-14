@@ -71,13 +71,13 @@ export interface SpriteEntry {
   /** Lerp state for the base (card + hover) scale, kept separate from the
    *  sprite's live scale so the entrance squash multiplier can compose with it. */
   scaleBase: number;
-  shakeFrames: number;
   pose: { y: number; rotation: number; scale: number };
   exitDirection: number;
   /** A freshly-entered card awaiting its landing stomp — fired once it lerps
    *  onto its battlefield slot (not at spawn, while it's still sliding in). */
   pendingEntrance: boolean;
   exiting?: boolean;
+  combatHold?: boolean;
   /** True while a cross-region arrival is still travelling to its home cell;
    *  the sprite renders in the unclipped guest layer until it lands. */
   gliding?: boolean;

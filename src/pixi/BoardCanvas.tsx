@@ -18,6 +18,8 @@ import { getTheme, subscribeTheme } from "@/hooks/useTheme";
 import { useHandScale } from "@/hooks/useHandScale";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useGameStore } from "@/stores/useGameStore";
+import { detectCombatStrikeWave } from "@/lib/combatStrikes";
+import type { ClientGameView } from "@/stores/gameStore.types";
 import { isCoarsePointer } from "@/lib/responsive";
 import { registerPixiApp } from "./visibility";
 import {
@@ -182,6 +184,8 @@ export function BoardCanvasSurface({
   const lockZoneTiles = usePreferencesStore((s) => s.lockZoneTiles);
   const handViewportScale = useHandScale();
   const promptType = useGameStore((s) => s.currentPrompt?.input.type);
+  const gameView = useGameStore((s) => s.gameView);
+  const prevGameViewRef = useRef<ClientGameView | null>(null);
   const cardPromptOpen =
     promptType === "chooseCards" ||
     promptType === "revealCards" ||
@@ -504,6 +508,14 @@ export function BoardCanvasSurface({
     }
     scene.pruneCardPositions(liveIds);
   }, [scene, regions]);
+
+  useEffect(() => {
+    const prev = prevGameViewRef.current;
+    prevGameViewRef.current = gameView;
+    if (!scene || !gameView) return;
+    const wave = detectCombatStrikeWave(prev, gameView);
+    if (wave) scene.playCombatWave(wave);
+  }, [scene, gameView]);
 
   useEffect(() => {
     scene?.setOpponentFocus(focusedOpponentId ?? null);

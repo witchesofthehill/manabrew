@@ -25,6 +25,8 @@ import { lerp, setFrameRatio } from "./pixiHelpers";
 import { BattlefieldDividers } from "./BattlefieldDividers";
 import { DELIMITER_EASE } from "./boardLayout";
 import { animationsEnabled } from "../effects/enabled";
+import { CombatStrikeController, type CombatStrikeTuning } from "../effects/combatStrike";
+import type { CombatStrikeWave } from "@/lib/combatStrikes";
 import { LongPressGesture } from "../LongPressGesture";
 import { PREVIEW_TIMING, type PreviewPointerInput } from "@/lib/cardPreview";
 import { topModal } from "@/lib/modalStack";
@@ -143,8 +145,17 @@ export class BoardScene {
   private promptReference: TargetRef | null = null;
 
   private floaterLayer: Container;
-  private floaters: { text: Text; age: number }[] = [];
+  private floaters: {
+    text: Text;
+    age: number;
+    vx: number;
+    vy: number;
+    gravity: number;
+    peakScale: number;
+    baseRot: number;
+  }[] = [];
   private combatGuestLayer: Container;
+  private combatStrikes: CombatStrikeController;
 
   private declareBlockers = false;
   private blockDragBlockerId: string | null = null;
@@ -306,6 +317,40 @@ export class BoardScene {
     this.floaterLayer.eventMode = "none";
     this.floaterLayer.zIndex = 9000;
     this.root.addChild(this.floaterLayer);
+
+    this.combatStrikes = new CombatStrikeController({
+      getTheme: () => this.theme,
+      getRoot: () => this.root,
+      getGuestLayer: () => this.combatGuestLayer,
+      acquireParticipant: (cardId) => {
+        for (const rec of this.regions.values()) {
+          const handle = rec.region.acquireCombatParticipant(cardId);
+          if (handle) return handle;
+        }
+        return null;
+      },
+      getTargetCanvasPos: (targetId, targetKind) => {
+        if (targetKind === "player") {
+          const anchor = this.playerBars.getPlayerAnchor(targetId);
+          if (anchor) return anchor;
+          const rec = this.regions.get(targetId);
+          return rec
+            ? { x: rec.zone.x + rec.zone.width / 2, y: rec.zone.y + rec.zone.height / 2 }
+            : null;
+        }
+        for (const rec of this.regions.values()) {
+          const pos = rec.region.getCardPosition(targetId);
+          if (pos) return pos;
+        }
+        return null;
+      },
+      flashTargetCard: (cardId) => {
+        for (const rec of this.regions.values()) rec.region.flashCardDamage(cardId);
+      },
+      onPlayerImpact: (playerId, intensity) => {
+        this.playerBars.pulseImpact(playerId, intensity);
+      },
+    });
 
     app.stage.on("pointerdown", this.onStageDown);
     app.stage.on("pointermove", this.onStageMove);
@@ -1298,8 +1343,54 @@ export class BoardScene {
     return this.hand?.drawShowcaseRemainingMs() ?? 0;
   }
 
+  combatStrikeRemainingMs(): number {
+    return this.combatStrikes.remainingMs();
+  }
+
+  playCombatWave(wave: CombatStrikeWave, tuning?: CombatStrikeTuning): void {
+    if (this.destroyed) return;
+    this.combatStrikes.playWave(wave, tuning);
+  }
+
   previewAnimation(kind: DevAnimationKind): void {
     if (this.destroyed) return;
+    if (kind === "combatUnblocked" || kind === "combatClash") {
+      const localId = this.localPlayerId;
+      const oppId = this.opponentIds[0] ?? null;
+      const localCards = localId
+        ? (this.regions.get(localId)?.region.getDevCombatCardIds() ?? [])
+        : [];
+      const oppCards = oppId ? (this.regions.get(oppId)?.region.getDevCombatCardIds() ?? []) : [];
+      const attackers = localCards.length > 0 ? localCards : oppCards;
+      const defenders = localCards.length > 0 ? oppCards : localCards;
+      const targetPlayerId = localCards.length > 0 ? oppId : localId;
+      if (attackers.length === 0 || !targetPlayerId) return;
+      const strikes = attackers.map((attackerId, idx) => {
+        const blockerId =
+          kind === "combatClash" ? defenders[idx % Math.max(1, defenders.length)] : undefined;
+        const useBlocker =
+          kind === "combatClash" &&
+          defenders.length > 0 &&
+          idx < defenders.length &&
+          blockerId != null;
+        return {
+          attackerId,
+          blockerIds: useBlocker ? [blockerId] : [],
+          targetId: targetPlayerId,
+          targetKind: "player" as const,
+          power: 4,
+          maxBlockerPower: useBlocker ? 3 : 0,
+          attackerDied: false,
+          diedBlockerIds: [],
+        };
+      });
+      this.combatStrikes.playWave({
+        key: `dev:${kind}:${performance.now()}`,
+        firstStrike: false,
+        strikes,
+      });
+      return;
+    }
     if (kind === "stackToBattlefield") {
       const seed = this.stackProvider?.getDefaultSeed();
       if (!seed) return;
@@ -1458,7 +1549,13 @@ export class BoardScene {
     };
   }
 
-  spawnFloatingText(canvasX: number, canvasY: number, content: string, color: number): void {
+  spawnFloatingText(
+    canvasX: number,
+    canvasY: number,
+    content: string,
+    color: number,
+    impulse?: { vx?: number; vy?: number; scale?: number },
+  ): void {
     if (this.destroyed) return;
     const text = new Text({
       text: content,
@@ -1472,18 +1569,54 @@ export class BoardScene {
     });
     text.anchor.set(0.5);
     text.position.set(canvasX, canvasY);
+    const nearTop = canvasY < 96;
+    const vx = impulse?.vx ?? (Math.random() - 0.5) * 4.4;
+    const rawVy =
+      impulse?.vy ?? (nearTop ? -(1.2 + Math.random() * 0.9) : -(4.0 + Math.random() * 1.4));
+    const vy = nearTop ? Math.max(rawVy, -1.5) : rawVy;
+    const gravity = nearTop ? 0.17 : 0.2;
+    const peakScale = impulse?.scale ?? 1.28;
+    const baseRot = Math.max(-0.22, Math.min(0.22, vx * 0.036));
+    if (animationsEnabled()) {
+      text.scale.set(0.55);
+      text.rotation = baseRot;
+    }
     this.floaterLayer.addChild(text);
-    this.floaters.push({ text, age: 0 });
+    this.floaters.push({ text, age: 0, vx, vy, gravity, peakScale, baseRot });
   }
 
   private animateFloaters(frameRatio: number): void {
     if (this.floaters.length === 0) return;
-    const survivors: { text: Text; age: number }[] = [];
+    const motion = animationsEnabled();
+    const maxX = Math.max(40, this.app.screen.width - 24);
+    const survivors: typeof this.floaters = [];
     for (const f of this.floaters) {
       f.age += frameRatio;
-      f.text.y -= FLOATER_RISE_PER_FRAME * frameRatio;
       const t = f.age / FLOATER_LIFETIME_FRAMES;
-      f.text.alpha = t < 0.5 ? 1 : Math.max(0, 1 - (t - 0.5) / 0.5);
+      if (motion) {
+        f.text.x = Math.max(24, Math.min(maxX, f.text.x + f.vx * frameRatio));
+        f.text.y = Math.max(18, f.text.y + f.vy * frameRatio);
+        f.vx *= Math.pow(0.955, frameRatio);
+        f.vy += f.gravity * frameRatio;
+        let scale: number;
+        if (t < 0.15) {
+          const u = t / 0.15;
+          scale = 0.55 + (f.peakScale - 0.55) * (1 - (1 - u) * (1 - u));
+        } else if (t < 0.38) {
+          const u = (t - 0.15) / 0.23;
+          scale = f.peakScale + (1 - f.peakScale) * u;
+        } else if (t > 0.7) {
+          const u = Math.min(1, (t - 0.7) / 0.3);
+          scale = 1 - 0.14 * u;
+        } else {
+          scale = 1;
+        }
+        f.text.scale.set(scale);
+        f.text.rotation = f.baseRot * Math.max(0, 1 - t * 1.6);
+      } else {
+        f.text.y -= FLOATER_RISE_PER_FRAME * frameRatio;
+      }
+      f.text.alpha = t < 0.62 ? 1 : Math.max(0, 1 - (t - 0.62) / 0.38);
       if (f.age >= FLOATER_LIFETIME_FRAMES) {
         this.floaterLayer.removeChild(f.text);
         f.text.destroy();
@@ -2169,6 +2302,7 @@ export class BoardScene {
     this.hand?.animate(deltaMs);
     for (const fan of this.opponentHands.values()) fan.animate();
     this.playerBars.tick();
+    this.combatStrikes.tick(deltaMs);
     this.animateFloaters(frameRatio);
     this.captureStackSeeds();
     const handReserve = this.handReserveBottom();
@@ -2485,6 +2619,7 @@ export class BoardScene {
     this.app.stage.off("pointerupoutside", this.onStageUp);
     this.app.stage.off("pointertapcapture", this.onStageTapCapture);
     try {
+      this.combatStrikes.clear();
       this.dragHandler.destroy();
       this.playerBars.destroy();
       this.hand?.destroy();

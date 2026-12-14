@@ -8,9 +8,9 @@ import { GAME_CARD_SIZES } from "@/components/game/game.constants";
 import { overlayResolution } from "@/pixi/overlay/overlayRuntime";
 import { cardSizeScale, usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useScryfallStore } from "@/stores/useScryfallStore";
+import { waitForInteractionQuiet } from "@/lib/interactionQuiet";
 
-const IDLE_FALLBACK_MS = 800;
-const WARM_CONCURRENCY = 2;
+const WARM_CONCURRENCY = 1;
 const LAST_PLAYABLE_RANK = 99;
 
 let warmGeneration = 0;
@@ -127,6 +127,8 @@ export async function warmDeckFaces(
   ];
   if (renders.length === 0) return;
   const started = performance.now();
+  await waitForInteractionQuiet();
+  if (generation !== warmGeneration) return;
   const scryfall = useScryfallStore.getState();
   await Promise.allSettled(
     cards
@@ -142,7 +144,7 @@ export async function warmDeckFaces(
   if (generation !== warmGeneration) return;
   let next = 0;
   const lane = async (): Promise<void> => {
-    await idle();
+    await waitForInteractionQuiet();
     const render = renders[next++];
     if (!render || generation !== warmGeneration) return;
     await render().catch(() => undefined);
@@ -153,13 +155,6 @@ export async function warmDeckFaces(
   console.info(
     `[card warm-up] ${renders.length} faces in ${((performance.now() - started) / 1000).toFixed(1)} s`,
   );
-}
-
-function idle(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve());
-    else setTimeout(resolve, IDLE_FALLBACK_MS);
-  });
 }
 
 export function warmLibraryTop(cards: readonly CardIdentity[]): void {

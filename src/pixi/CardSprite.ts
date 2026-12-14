@@ -764,7 +764,7 @@ export class CardSprite extends Container {
   private imageKey(card = this.card): string {
     if (this.hasHiddenIdentity(card)) return "hidden";
     const deckCard = this.deckCard(card);
-    const faceIndex = this.previewFace ?? gameCardFaceIndex(card);
+    const faceIndex = this.previewFace ?? gameCardFaceIndex(card, deckCard.layout);
     const style = this.cardStyle(card);
     const tier = this.selectRasterTier();
     return JSON.stringify([
@@ -826,8 +826,9 @@ export class CardSprite extends Container {
   // Scryfall serves horizontal-frame cards as upright 5:7 PNGs — rotate
   // the sprite 90° so the printed art reads in landscape inside the slot.
   private isHorizontal(): boolean {
-    const faceIndex = this.previewFace ?? gameCardFaceIndex(this.card);
-    return isHorizontalGameCard(this.card, this.deckCard().layout, faceIndex);
+    const layout = this.deckCard().layout;
+    const faceIndex = this.previewFace ?? gameCardFaceIndex(this.card, layout);
+    return isHorizontalGameCard(this.card, layout, faceIndex);
   }
   get horizontalFrame(): boolean {
     return this.cw > this.ch;
@@ -943,7 +944,7 @@ export class CardSprite extends Container {
     const deckCard = hidden ? undefined : this.deckCard();
     const style = this.cardStyle();
     const custom = style !== "realistic" && !hidden;
-    const faceIndex = this.previewFace ?? gameCardFaceIndex(card);
+    const faceIndex = this.previewFace ?? gameCardFaceIndex(card, deckCard?.layout);
     const tier = this.selectRasterTier();
     this.renderTier = tier;
     if (!hidden && deckCard) {
@@ -1047,6 +1048,7 @@ export class CardSprite extends Container {
     }
     this._imageSettled = true;
     if (texture === Texture.EMPTY) {
+      this.imageRequestKey = null;
       this.imageSpr.texture = Texture.EMPTY;
       this.foilSheen.setTexture(null);
       this.liveHighlight.setSource(null);

@@ -1,17 +1,33 @@
 import { APP_VERSION } from "@/lib/constants";
 import { CARD_GLINT_CACHE, offlineCacheAvailable } from "@/lib/cardGlintAssetCache";
 import { retainCardRaster, type CardRaster } from "@/lib/cardRenderTypes";
+import {
+  canUseCardAssetWorker,
+  clearCardFaceStoreOffThread,
+  storeCardFaceOffThread,
+} from "@/lib/cardAssetWorker";
+import { waitForInteractionQuiet } from "@/lib/interactionQuiet";
 
 const STORE_PREFIX = "manabrew-card-faces-";
 const STORE_NAME = `${STORE_PREFIX}${APP_VERSION}-${CARD_GLINT_CACHE}`;
 const MAX_STORED_FACES = 1500;
 const TRIM_EVERY_WRITES = 50;
 const FACE_QUALITY = 0.92;
+const MAX_PENDING_STORES = 64;
 
 const counters = { storeHits: 0, storeMisses: 0, storeWrites: 0, storeFailures: 0 };
 let store: Promise<Cache> | null = null;
 let generation = 0;
 let writes = 0;
+
+interface PendingStore {
+  key: string;
+  raster: CardRaster;
+  release: () => void;
+  generation: number;
+}
+const pendingStores: PendingStore[] = [];
+let drainingStores = false;
 
 function enabled(): boolean {
   return (
@@ -59,56 +75,103 @@ export async function readStoredCardFace(key: string): Promise<ImageBitmap | und
   }
 }
 
-function scheduleIdle(task: () => void): void {
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(() => task(), { timeout: 2000 });
-  } else {
-    setTimeout(task, 50);
+async function storeOnMainThread(entry: PendingStore): Promise<void> {
+  let canvas: OffscreenCanvas;
+  try {
+    canvas = new OffscreenCanvas(entry.raster.width, entry.raster.height);
+    canvas.getContext("2d")!.drawImage(entry.raster, 0, 0);
+  } catch {
+    counters.storeFailures++;
+    return;
+  } finally {
+    entry.release();
+  }
+  try {
+    const blob = await canvas.convertToBlob({ type: "image/webp", quality: FACE_QUALITY });
+    const [cache, url] = await Promise.all([openStore(), faceUrl(entry.key)]);
+    if (entry.generation !== generation) return;
+    await cache.put(url, new Response(blob, { headers: { "content-type": blob.type } }));
+    counters.storeWrites++;
+    if (++writes % TRIM_EVERY_WRITES !== 0) return;
+    const keys = await cache.keys();
+    await Promise.all(
+      keys
+        .slice(0, Math.max(0, keys.length - MAX_STORED_FACES))
+        .map((request) => cache.delete(request)),
+    );
+  } catch {
+    counters.storeFailures++;
+  }
+}
+
+async function drainStoreQueue(): Promise<void> {
+  if (drainingStores) return;
+  drainingStores = true;
+  try {
+    while (pendingStores.length > 0) {
+      await waitForInteractionQuiet();
+      const entry = pendingStores.shift();
+      if (!entry) break;
+      if (entry.generation !== generation) {
+        entry.release();
+        continue;
+      }
+      if (canUseCardAssetWorker()) {
+        let clone: ImageBitmap | null = null;
+        try {
+          clone = await createImageBitmap(entry.raster);
+        } catch {
+          clone = null;
+        } finally {
+          entry.release();
+        }
+        if (!clone) {
+          counters.storeFailures++;
+          continue;
+        }
+        if (entry.generation !== generation) {
+          clone.close();
+          continue;
+        }
+        const ok = await storeCardFaceOffThread({
+          key: entry.key,
+          storePrefix: STORE_PREFIX,
+          storeName: STORE_NAME,
+          maxStoredFaces: MAX_STORED_FACES,
+          trimEveryWrites: TRIM_EVERY_WRITES,
+          quality: FACE_QUALITY,
+          bitmap: clone,
+        });
+        if (ok) counters.storeWrites++;
+        else counters.storeFailures++;
+      } else {
+        await storeOnMainThread(entry);
+      }
+    }
+  } finally {
+    drainingStores = false;
   }
 }
 
 export function storeCardFace(key: string, raster: CardRaster): void {
   if (!enabled()) return;
-  const started = generation;
+  if (pendingStores.length >= MAX_PENDING_STORES) {
+    const dropped = pendingStores.shift();
+    dropped?.release();
+  }
   const release = retainCardRaster(raster);
-  scheduleIdle(() => {
-    if (started !== generation) {
-      release();
-      return;
-    }
-    let canvas: OffscreenCanvas;
-    try {
-      canvas = new OffscreenCanvas(raster.width, raster.height);
-      canvas.getContext("2d")!.drawImage(raster, 0, 0);
-    } catch {
-      counters.storeFailures++;
-      return;
-    } finally {
-      release();
-    }
-    void (async () => {
-      const blob = await canvas.convertToBlob({ type: "image/webp", quality: FACE_QUALITY });
-      const [cache, url] = await Promise.all([openStore(), faceUrl(key)]);
-      if (started !== generation) return;
-      await cache.put(url, new Response(blob, { headers: { "content-type": blob.type } }));
-      counters.storeWrites++;
-      if (++writes % TRIM_EVERY_WRITES !== 0) return;
-      const keys = await cache.keys();
-      await Promise.all(
-        keys
-          .slice(0, Math.max(0, keys.length - MAX_STORED_FACES))
-          .map((request) => cache.delete(request)),
-      );
-    })().catch(() => {
-      counters.storeFailures++;
-    });
-  });
+  pendingStores.push({ key, raster, release, generation });
+  void drainStoreQueue();
 }
 
 export function clearStoredCardFaces(): void {
   generation++;
   store = null;
-  if (enabled()) void caches.delete(STORE_NAME);
+  while (pendingStores.length > 0) pendingStores.shift()?.release();
+  if (enabled()) {
+    clearCardFaceStoreOffThread(STORE_NAME);
+    void caches.delete(STORE_NAME);
+  }
 }
 
 export function cardFaceStoreStats() {

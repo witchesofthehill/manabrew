@@ -5,6 +5,7 @@ import type { PreviewPointerInput } from "@/lib/cardPreview";
 import type { HandCardControlsSpec } from "../HandCardControls";
 import { CardSprite, isRealisticOnlyCard } from "../CardSprite";
 import { animationsEnabled } from "../effects/enabled";
+import { noteUserInteraction } from "@/lib/interactionQuiet";
 import { getTheme } from "@/hooks/useTheme";
 import type { HandState, ScreenBounds, ScreenPos } from "../types";
 import { hexToNum } from "../colorUtils";
@@ -729,6 +730,7 @@ export class HandController {
     }
     this.lastHoverX = x;
     this.lastHoverY = y;
+    noteUserInteraction(360);
     this.setHovered(hit, trigger);
   }
 
@@ -999,6 +1001,7 @@ export class HandController {
       return;
     }
     this.resetHoveredFace();
+    noteUserInteraction(360);
     this.hoveredIndex = hit.index;
     this.hoveredCardId = hit.card.id;
     this.recalcTargets();

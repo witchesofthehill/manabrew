@@ -65,15 +65,16 @@ function scheduleIdle(work: () => void): () => void {
 
 async function prefetchAllCards(visibleCards: DeckCard[], deckCards: DeckCard[]): Promise<void> {
   const printedCards = [...visibleCards, ...deckCards];
-  const total = printedCards.length + deckCards.length;
+  const needsArt = usePreferencesStore.getState().battlefieldCardStyle === "art";
+  const total = printedCards.length + (needsArt ? deckCards.length : 0);
   let loaded = 0;
   useGameStore.setState({ cardPrefetchProgress: { loaded, total } });
   const onSettled = () => {
     loaded += 1;
     useGameStore.setState({ cardPrefetchProgress: { loaded, total } });
   };
-  await prefetchCards(printedCards, "full", onSettled);
-  await prefetchCards(deckCards, "art", onSettled);
+  await prefetchCards(printedCards, "full", onSettled, { concurrency: 6 });
+  if (needsArt) await prefetchCards(deckCards, "art", onSettled, { concurrency: 6 });
 }
 
 async function renderOpeningCards(): Promise<void> {
@@ -152,12 +153,27 @@ export function useGamePrefetch(mode: GamePrefetchMode): void {
       renderDeckPools();
     });
     if (waitForDeck) return;
-    void prefetchCards(likelyCards).then(() => {
+    void prefetchCards(likelyCards, "full", undefined, {
+      concurrency: 3,
+      isCancelled: () => cancelled,
+    }).then(() => {
       if (cancelled) return;
       cancelIdle = scheduleIdle(() => {
-        void prefetchCards(deckCards).then(() => {
+        void prefetchCards(deckCards, "full", undefined, {
+          concurrency: 2,
+          waitForQuiet: true,
+          isCancelled: () => cancelled,
+        }).then(() => {
           if (cancelled) return;
-          cancelIdle = scheduleIdle(() => void prefetchCards(deckCards, "art"));
+          if (usePreferencesStore.getState().battlefieldCardStyle !== "art") return;
+          cancelIdle = scheduleIdle(
+            () =>
+              void prefetchCards(deckCards, "art", undefined, {
+                concurrency: 2,
+                waitForQuiet: true,
+                isCancelled: () => cancelled,
+              }),
+          );
         });
       });
     });

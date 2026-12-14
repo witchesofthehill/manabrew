@@ -47,6 +47,7 @@ import type {
   TargetRef,
 } from "@/protocol";
 import { animationsEnabled } from "@/pixi/effects/enabled";
+import { noteUserInteraction } from "@/lib/interactionQuiet";
 import { gsap } from "@/pixi/effects/gsap";
 import { createRollToken, setRollTokenValue } from "./dice/DiceGeometry";
 import {
@@ -779,6 +780,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
   protected scrollModal(event: FederatedWheelEvent): void {
     const state = this.modalBody;
     if (!state || this.modalScrollMax <= 0) return;
+    noteUserInteraction(300);
     event.preventDefault();
     event.stopPropagation();
     const rawDelta =

@@ -6,14 +6,29 @@ import { useScryfallStore } from "@/stores/useScryfallStore";
 import type { Deck, DeckCard } from "@/protocol/deck";
 
 export function useSharedDeck(code: string | null) {
-  const [result, setResult] = useState<{ code: string; deck?: Deck; error?: string }>();
+  const [result, setResult] = useState<{
+    code: string;
+    deck?: Deck;
+    error?: string;
+    retryable?: boolean;
+  }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (code === null) return;
     let active = true;
     async function resolve() {
+      let decoded: ReturnType<typeof deckCodeToManabrew>;
       try {
-        const decoded = deckCodeToManabrew(decodeDeckCode(code!), Number(code![3]));
+        decoded = deckCodeToManabrew(decodeDeckCode(code!), Number(code![3]));
+      } catch (error) {
+        if (active)
+          setResult({
+            code: code!,
+            error: error instanceof Error ? error.message : "Could not open this deck link.",
+          });
+        return;
+      }
+      try {
         const resolved = new Map<string, DeckCard>();
         const unique = [
           ...new Map(
@@ -62,7 +77,8 @@ export function useSharedDeck(code: string | null) {
         if (active)
           setResult({
             code: code!,
-            error: error instanceof Error ? error.message : "Could not open this deck link.",
+            error: error instanceof Error ? error.message : "Could not load this deck.",
+            retryable: true,
           });
       }
     }
@@ -74,6 +90,7 @@ export function useSharedDeck(code: string | null) {
   return {
     deck: result?.code === code ? result.deck : undefined,
     error: result?.code === code ? result.error : undefined,
+    retryable: result?.code === code && result.retryable === true,
     retry: () => {
       setResult(undefined);
       setAttempt((value) => value + 1);

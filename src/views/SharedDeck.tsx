@@ -28,7 +28,7 @@ export default function SharedDeck() {
   const params = new URLSearchParams(location.search);
   const code = params.get("d");
   const roomId = params.get("room");
-  const { deck, error, retry } = useSharedDeck(code);
+  const { deck, error, retryable, retry } = useSharedDeck(code);
   const isGameActive = useGameStore((state) => state.isGameActive);
   const signedIn = useAuthStore((state) => state.status === "signedIn");
   if (!code || error) {
@@ -40,7 +40,7 @@ export default function SharedDeck() {
             {error ?? "This link does not contain a deck."}
           </p>
           <div className="flex flex-wrap justify-center gap-2">
-            {code && (
+            {retryable && (
               <Button variant="outline" onClick={retry}>
                 Try again
               </Button>

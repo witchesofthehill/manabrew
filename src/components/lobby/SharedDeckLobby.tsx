@@ -18,7 +18,7 @@ interface SharedDeckLobbyProps {
 }
 
 export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDeckLobbyProps) {
-  const { deck, error: loadError, retry } = useSharedDeck(code);
+  const { deck, error: loadError, retryable, retry } = useSharedDeck(code);
   const location = useLocation();
   const navigate = useNavigate();
   const connected = useServerStore((state) => state.connected);
@@ -132,7 +132,7 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
           </p>
         )}
       </div>
-      {loadError && (
+      {retryable && (
         <Button variant="outline" onClick={retry}>
           Retry loading
         </Button>

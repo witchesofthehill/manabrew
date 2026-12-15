@@ -48,6 +48,7 @@ export const DECK_CODE_FORMATS = [
   "pennydreadful",
   "oldschool",
   "limited",
+  "centurion",
 ] as const;
 export type DeckCodeFormat = (typeof DECK_CODE_FORMATS)[number] | number;
 export interface DeckCodeEntry {

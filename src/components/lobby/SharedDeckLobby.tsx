@@ -6,7 +6,7 @@ import { useSharedDeck } from "@/hooks/useSharedDeck";
 import { useServerStore } from "@/stores/useServerStore";
 import { getFormat } from "@/lib/formats";
 import { trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
-import { USER_FACING_ERROR_MESSAGES } from "@/types/server";
+import { SERVER_ERROR_CODE, USER_FACING_ERROR_MESSAGES } from "@/types/server";
 import type { ServerErrorCode } from "@/types/server";
 import type { Deck } from "@/protocol/deck";
 
@@ -24,6 +24,10 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
   const connected = useServerStore((state) => state.connected);
   const room = useServerStore((state) => state.currentRoom);
   const username = useServerStore((state) => state.username);
+  const linkedRoom = useServerStore((state) =>
+    roomId ? state.rooms.find((candidate) => candidate.room_id === roomId) : undefined,
+  );
+  const [passwordRejected, setPasswordRejected] = useState(false);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -78,6 +82,7 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
       await useServerStore.getState().joinRoom(roomId, password || undefined);
     } catch (failure) {
       const code = failure instanceof Error ? failure.message : "";
+      if (code === SERVER_ERROR_CODE.IncorrectPassword) setPasswordRejected(true);
       setError(
         USER_FACING_ERROR_MESSAGES[code as ServerErrorCode] ??
           "Could not join this table. It may have closed or already started.",
@@ -122,7 +127,7 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
                         : room
                           ? "Use this deck at your table."
                           : roomId
-                            ? "Join the linked table with this deck."
+                            ? `Join ${linkedRoom?.room_name ?? "the linked table"} with this deck.`
                             : "Choose or create a table below. This deck will be selected when you join."}
           </p>
         )}
@@ -140,14 +145,16 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
             void join();
           }}
         >
-          <Input
-            type="password"
-            autoComplete="off"
-            placeholder="Table password (if needed)"
-            aria-label="Table password (if needed)"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          {(linkedRoom?.password_protected || passwordRejected) && (
+            <Input
+              type="password"
+              autoComplete="off"
+              placeholder="Table password"
+              aria-label="Table password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
           <Button variant="primary" type="submit" disabled={!connected || busy}>
             Join table
           </Button>

@@ -1111,7 +1111,7 @@ export function DeckBuilder({
     try {
       await navigator.clipboard.writeText(deckShareLink(currentDeck));
       trackClientEvent("feature_used", { feature: "deck_export" });
-      toast.success("Play link copied. Only playable cards and their printings are included.");
+      toast.success("Play link copied");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not copy the play link.");
     }

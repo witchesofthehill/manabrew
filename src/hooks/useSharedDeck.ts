@@ -20,26 +20,24 @@ export function useSharedDeck(code: string | null) {
             decoded.entries.map((entry) => [`${entry.setCode}:${entry.collectorNumber}`, entry]),
           ).values(),
         ];
-        for (let i = 0; i < unique.length; i += 8) {
-          if (!active) return;
-          await Promise.all(
-            unique.slice(i, i + 8).map(async (entry) => {
-              try {
-                const { info } = await useScryfallStore.getState().getCard(entry);
-                if (
-                  info.set.toLowerCase() !== entry.setCode ||
-                  info.collector_number.toLowerCase() !== entry.collectorNumber.toLowerCase()
-                )
-                  throw new Error("Printing mismatch");
-                resolved.set(`${entry.setCode}:${entry.collectorNumber}`, scryfallToDeckCard(info));
-              } catch {
-                throw new Error(
-                  `Could not load ${entry.setCode.toUpperCase()} #${entry.collectorNumber}. Check your connection or ask for a new link.`,
-                );
-              }
-            }),
-          );
-        }
+        await Promise.all(
+          unique.map(async (entry) => {
+            try {
+              const { info } = await useScryfallStore.getState().getCard(entry);
+              if (
+                info.set.toLowerCase() !== entry.setCode ||
+                info.collector_number.toLowerCase() !== entry.collectorNumber.toLowerCase()
+              )
+                throw new Error("Printing mismatch");
+              resolved.set(`${entry.setCode}:${entry.collectorNumber}`, scryfallToDeckCard(info));
+            } catch {
+              throw new Error(
+                `Could not load ${entry.setCode.toUpperCase()} #${entry.collectorNumber}. Check your connection or ask for a new link.`,
+              );
+            }
+          }),
+        );
+        if (!active) return;
         const deck: Deck = {
           name: decoded.name || "Shared deck",
           format: decoded.format,

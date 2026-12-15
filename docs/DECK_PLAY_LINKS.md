@@ -259,11 +259,13 @@ format, never the default for an unrecognized one.
 | 22        | `pennydreadful`      |
 | 23        | `oldschool`          |
 | 24        | `limited`            |
+| 25        | `centurion`          |
 
 The registry covers all [25 ArcaneMetriX formats](https://github.com/witchesofthehill/manabrew/pull/1321#issuecomment-7420602350).
 ID 9 (`brawl`) means Historic Brawl; ID 14 (`standardbrawl`) means the separate
 60-card Standard Brawl format. ID 24 (`limited`) is the generic Limited label,
-distinct from Draft and Sealed. Existing IDs and the v4 wire layout stay unchanged.
+distinct from Draft and Sealed. ID 25 (`centurion`) is Manabrew's Centurion
+Commander format. Existing IDs and the v4 wire layout stay unchanged.
 
 Manabrew's internal `brawl` format uses 60-card Standard Brawl rules. The app
 adapter exports it as `standardbrawl` and maps that label back on import. V4

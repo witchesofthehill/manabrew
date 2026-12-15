@@ -13,6 +13,7 @@ const SUPPORTED_FORMATS = [
   "premodern",
   "commander",
   "paupercommander",
+  "centurion",
   "brawl",
   "oathbreaker",
   "draft",

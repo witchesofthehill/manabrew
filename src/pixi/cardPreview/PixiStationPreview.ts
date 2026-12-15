@@ -6,7 +6,7 @@ import {
   rulesEntryMatchesStackAbility,
   type StationRulesTier,
 } from "./rulesCardPreviewPresentation";
-import { hexToNum } from "@/pixi/colorUtils";
+import { hexToNum, mixNum } from "@/pixi/colorUtils";
 
 const TIER_INSET = 4;
 const TIER_GAP = 8;
@@ -15,7 +15,7 @@ const ACTIVE_TIER_ALPHA = 0.2;
 
 export class PixiStationPreview extends Container {
   readonly contentHeight: number;
-  readonly highlightedRows: Container[] = [];
+  readonly highlightedFlashes: Graphics[] = [];
   readonly highlightedRowTop: number | null;
 
   constructor({
@@ -90,14 +90,25 @@ export class PixiStationPreview extends Container {
       const badgeHeight = badge.height + BADGE_PADDING * 2;
       const height = Math.max(badgeHeight, textHeight + TIER_INSET * 2);
       if (active || highlighted) {
-        const tint = new Graphics().rect(0, 0, width, height).fill({
-          color: hexToNum(
-            highlighted ? theme.gameTheme.activeAction.active : theme.gameTheme.counter.charge,
-          ),
-          alpha: highlighted ? 0.28 : ACTIVE_TIER_ALPHA,
-        });
+        const color = hexToNum(
+          highlighted ? theme.gameTheme.activeAction.active : theme.gameTheme.counter.charge,
+        );
+        const tint = new Graphics();
+        if (highlighted) {
+          tint.roundRect(0, 0, width, height, 6).fill({ color, alpha: 0.44 });
+        } else {
+          tint.rect(0, 0, width, height).fill({ color, alpha: ACTIVE_TIER_ALPHA });
+        }
         row.addChild(tint);
-        this.highlightedRows.push(tint);
+        if (highlighted) {
+          const flashColor = mixNum(hexToNum(theme.appTheme.foreground), color, 0.25);
+          const flash = new Graphics()
+            .roundRect(0, 0, width, height, 6)
+            .fill({ color: flashColor, alpha: 0.95 });
+          flash.alpha = 0;
+          row.addChild(flash);
+          this.highlightedFlashes.push(flash);
+        }
       }
       const plate = new Graphics()
         .roundRect(0, (height - badgeHeight) / 2, badgeWidth, badgeHeight, BADGE_PADDING)

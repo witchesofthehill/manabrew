@@ -18,7 +18,7 @@ import { getTheme, subscribeTheme } from "@/hooks/useTheme";
 import { useHandScale } from "@/hooks/useHandScale";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useGameStore } from "@/stores/useGameStore";
-import { detectCombatStrikeWave } from "@/lib/combatStrikes";
+import { detectCombatStrikeWave, type CombatStrikeWave } from "@/lib/combatStrikes";
 import type { ClientGameView } from "@/stores/gameStore.types";
 import { isCoarsePointer } from "@/lib/responsive";
 import { registerPixiApp } from "./visibility";
@@ -487,6 +487,37 @@ export function BoardCanvasSurface({
   const lastRegionStateRef = useRef(new Map<string, BattlefieldState>());
   const lastRegionHandRef = useRef(new Map<string, CardDto[]>());
   const lastRegionSceneRef = useRef<BoardScene | null>(null);
+  const pendingCombatWaveRef = useRef<CombatStrikeWave | null>(null);
+  const localPlayerId = regions.find((r) => r.isLocal)?.playerId ?? null;
+
+  useEffect(() => {
+    const prev = prevGameViewRef.current;
+    prevGameViewRef.current = gameView;
+    if (!scene || !gameView) return;
+    const wave = detectCombatStrikeWave(prev, gameView);
+    if (wave) {
+      scene.prepareCombatWave(wave);
+      pendingCombatWaveRef.current = wave;
+    }
+    if (prev && prev.gameId === gameView.gameId && localPlayerId) {
+      const prevMe = prev.players.find((p) => p.id === localPlayerId);
+      const nextMe = gameView.players.find((p) => p.id === localPlayerId);
+      if (prevMe && nextMe) {
+        const prevHandIds = new Set(prevMe.hand.map((c) => c.id));
+        const prevStackSourceIds = new Set(prev.stack.map((s) => s.sourceId));
+        const libraryShrank = nextMe.libraryCount < prevMe.libraryCount;
+        const suppressed: string[] = [];
+        for (const card of nextMe.hand) {
+          if (prevHandIds.has(card.id)) continue;
+          if (prevStackSourceIds.has(card.id) || !libraryShrank) {
+            suppressed.push(card.id);
+          }
+        }
+        if (suppressed.length > 0) scene.suppressNextHandDraws(suppressed);
+      }
+    }
+  }, [scene, gameView, localPlayerId]);
+
   useEffect(() => {
     if (!scene) return;
     const seeding = lastRegionSceneRef.current !== scene;
@@ -510,14 +541,6 @@ export function BoardCanvasSurface({
   }, [scene, regions]);
 
   useEffect(() => {
-    const prev = prevGameViewRef.current;
-    prevGameViewRef.current = gameView;
-    if (!scene || !gameView) return;
-    const wave = detectCombatStrikeWave(prev, gameView);
-    if (wave) scene.playCombatWave(wave);
-  }, [scene, gameView]);
-
-  useEffect(() => {
     scene?.setOpponentFocus(focusedOpponentId ?? null);
   }, [scene, focusedOpponentId]);
 
@@ -536,6 +559,13 @@ export function BoardCanvasSurface({
   useEffect(() => {
     scene?.setPlayerBars(playerBars ?? [], showPlayerBars ?? false);
   }, [scene, playerBars, showPlayerBars]);
+
+  useEffect(() => {
+    if (!scene || !pendingCombatWaveRef.current) return;
+    const wave = pendingCombatWaveRef.current;
+    pendingCombatWaveRef.current = null;
+    scene.playCombatWave(wave);
+  }, [scene, gameView, regions, playerBars]);
 
   useEffect(() => {
     scene?.setZoneTiles(zoneTiles ?? {});

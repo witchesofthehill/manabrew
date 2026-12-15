@@ -259,7 +259,8 @@ export class DialogCardPickerScene {
         previewFace: state.face,
         handRulesView: state.rules && !isFacelessCard(item.card),
         handRulesScale: this.props.cardSize / CARD_W,
-        immediatePlaceholder: true,
+        graceVisual: "cardBack",
+        onVisualChange: this.request,
       });
       const feedback = new Graphics();
       feedback.alpha = 0;

@@ -47,8 +47,8 @@ const SINGLE_DRAW_TUCK_MS = 320;
 const MULTI_DRAW_DURATION_MS = 400;
 const MULTI_DRAW_MAX_STAGGER_MS = 68;
 const MULTI_DRAW_MAX_BATCH_STAGGER_MS = 420;
-const DRAW_BATCH_MAX_WAIT_MS = 280;
-const SINGLE_DRAW_MAX_WAIT_MS = 240;
+const DRAW_BATCH_MAX_WAIT_MS = 1500;
+const SINGLE_DRAW_MAX_WAIT_MS = 900;
 
 interface DrawSweepBatch {
   waitMs: number;
@@ -88,6 +88,8 @@ export class HandController {
   private sprites = new Map<string, CardSprite>();
   private targets = new Map<string, HandTarget>();
   private drawFlights = new Map<string, DrawFlight>();
+  private suppressedDrawIds = new Set<string>();
+  private recentCastIds = new Set<string>();
   private hitZones: HandHitZone[] = [];
   private hoveredIndex: number | null = null;
   private hoveredCardId: string | null = null;
@@ -201,6 +203,10 @@ export class HandController {
     if (this.lastState) this.updateHand(this.lastState);
   }
 
+  suppressNextDraws(cardIds: Iterable<string>): void {
+    for (const id of cardIds) this.suppressedDrawIds.add(id);
+  }
+
   updateHand(state: HandState): void {
     if (this.host.isDestroyed() || !state || !Array.isArray(state.cards)) return;
     if (!this.host.showsHand()) {
@@ -208,6 +214,10 @@ export class HandController {
       return;
     }
     this.lastState = state;
+    if (state.castingCardId) this.recentCastIds.add(state.castingCardId);
+    if (state.draggingCardId && state.draggingCardId !== state.reorderingCardId) {
+      this.recentCastIds.add(state.draggingCardId);
+    }
     if (
       this.reorderIndex !== null &&
       (state.draggingCardId == null ||
@@ -249,15 +259,22 @@ export class HandController {
     const hitZones: HandHitZone[] = [];
     let reorderIndicatorShown = false;
     let newCardCount = 0;
+    let animatedNewCardCount = 0;
     for (let i = 0; i < cards.length; i++) {
-      if (!this.sprites.has(cards[i]!.id)) newCardCount++;
+      const id = cards[i]!.id;
+      if (!this.sprites.has(id)) {
+        newCardCount++;
+        if (!this.suppressedDrawIds.has(id) && !this.recentCastIds.has(id)) {
+          animatedNewCardCount++;
+        }
+      }
     }
     const isFullHandReplacement =
       previousSpriteCount >= 4 &&
       cards.length >= 4 &&
       removedCount >= Math.ceil(previousSpriteCount * 0.5) &&
       newCardCount >= Math.ceil(cards.length * 0.5);
-    const dealCount = isFullHandReplacement ? cards.length : newCardCount;
+    const dealCount = isFullHandReplacement ? cards.length : animatedNewCardCount;
     const animateDraws = animationsEnabled();
     const drawStaggerMs =
       dealCount > 1
@@ -293,7 +310,15 @@ export class HandController {
       } else {
         sprite.updateCardContent(card);
       }
-      if (isNewSprite || isFullHandReplacement) {
+      const suppressDraw =
+        isNewSprite &&
+        !isFullHandReplacement &&
+        (this.suppressedDrawIds.has(card.id) || this.recentCastIds.has(card.id));
+      if (suppressDraw) {
+        sprite.x = destX;
+        sprite.y = destY;
+        sprite.scale.set(targetScaleX, targetScaleY);
+      } else if (isNewSprite || isFullHandReplacement) {
         if (libraryOrigin) {
           if (sweepBatch) {
             this.startSweepDraw(
@@ -387,6 +412,12 @@ export class HandController {
       this.applyHighlight(sprite, card, selectionMode, isSelected);
     }
     if (!reorderIndicatorShown) this.reorderIndicator.hide();
+    for (const card of cards) {
+      this.suppressedDrawIds.delete(card.id);
+      if (card.id !== state.castingCardId && card.id !== state.draggingCardId) {
+        this.recentCastIds.delete(card.id);
+      }
+    }
     this.hitZones = hitZones;
     this.drawHoverDebug();
   }
@@ -960,6 +991,7 @@ export class HandController {
     const sprite = new CardSprite(card, "hand", {
       handRulesView: this.rulesViewDefault && !isRealisticOnlyCard(card),
       handRulesScale: initialScale,
+      graceVisual: "cardBack",
     });
     sprite.eventMode = "static";
     sprite.cursor = "grab";

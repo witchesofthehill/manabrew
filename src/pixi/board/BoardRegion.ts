@@ -171,6 +171,8 @@ export class BoardRegion {
   private attackTargetRingPulsing = false;
   private promptReferenceCardId: string | null = null;
   private promptReferenceColor: number | null = null;
+  private deferredCombatDamageIds = new Set<string>();
+  private deferredCombatDamageCards = new Map<string, CardDto>();
   private combatRowAttackerIds = new Set<string>();
   private combatForwardIds = new Set<string>();
   private combatRowBlocks: CombatAssignmentDto[] = [];
@@ -718,6 +720,32 @@ export class BoardRegion {
     entry.sprite.playDamageHit(performance.now());
   }
 
+  deferCombatDamage(cardIds: Set<string>): void {
+    for (const id of cardIds) this.deferredCombatDamageIds.add(id);
+  }
+
+  revealCombatDamage(cardId: string): void {
+    this.deferredCombatDamageIds.delete(cardId);
+    const pending = this.deferredCombatDamageCards.get(cardId);
+    if (!pending) return;
+    this.deferredCombatDamageCards.delete(cardId);
+    const entry = this.entries.get(cardId);
+    if (entry && !entry.sprite.destroyed) {
+      entry.sprite.updateCardContent(pending);
+    }
+  }
+
+  flushDeferredCombatDamage(): void {
+    for (const [cardId, pending] of this.deferredCombatDamageCards) {
+      const entry = this.entries.get(cardId);
+      if (entry && !entry.sprite.destroyed) {
+        entry.sprite.updateCardContent(pending);
+      }
+    }
+    this.deferredCombatDamageCards.clear();
+    this.deferredCombatDamageIds.clear();
+  }
+
   getDevCombatCardIds(): string[] {
     const creatures: string[] = [];
     const fallback: string[] = [];
@@ -1176,7 +1204,7 @@ export class BoardRegion {
           this.playTapFx(entry, !!card.tapped);
         }
         const delta = (card.damage ?? 0) - (prev.damage ?? 0);
-        if (delta > 0) {
+        if (delta > 0 && !this.deferredCombatDamageIds.has(card.id)) {
           if (fx) entry.sprite.playDamageHit(now);
           const c = this.localToCanvas(entry.targetX, entry.targetY);
           this.host.spawnFloatingText(c.x, c.y - cardHalfH, `-${delta}`, lethal);
@@ -1777,7 +1805,18 @@ export class BoardRegion {
       card.id === DEBUG_KEYWORD_CARD_ID
         ? applyCardOverrides(card, useGameDevStore.getState().cardOverrides)
         : card;
-    if (entry.sprite.card !== overriddenCard) entry.sprite.updateCardContent(overriddenCard);
+    if (this.deferredCombatDamageIds.has(card.id)) {
+      const prevDamage = entry.sprite.card.damage ?? 0;
+      const nextDamage = overriddenCard.damage ?? 0;
+      if (nextDamage > prevDamage) {
+        this.deferredCombatDamageCards.set(card.id, overriddenCard);
+        entry.sprite.updateCardContent({ ...overriddenCard, damage: prevDamage });
+      } else if (entry.sprite.card !== overriddenCard) {
+        entry.sprite.updateCardContent(overriddenCard);
+      }
+    } else if (entry.sprite.card !== overriddenCard) {
+      entry.sprite.updateCardContent(overriddenCard);
+    }
     const stackCount = this.stackCounts.get(card.id) ?? 1;
     entry.sprite.setStackCount(stackCount);
     entry.sprite.setStackBadgeInteractive(

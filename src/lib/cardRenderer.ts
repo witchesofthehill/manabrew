@@ -163,6 +163,15 @@ function takeLargerFinished(faceKey: string, tier: CardRenderTier): CardRaster |
   return undefined;
 }
 
+function takeSmallerFinished(faceKey: string, tier: CardRenderTier): CardRaster | undefined {
+  const smaller = CARD_RENDER_TIERS.slice(0, CARD_RENDER_TIERS.indexOf(tier));
+  for (let i = smaller.length - 1; i >= 0; i--) {
+    const raster = takeFinished(tierKey(faceKey, smaller[i]!));
+    if (raster) return raster;
+  }
+  return undefined;
+}
+
 function resizeRaster(source: CardRaster, tier: CardRenderTier): Promise<ImageBitmap> {
   const width = CARD_RENDER_TIER_WIDTH[tier];
   return createImageBitmap(source, {
@@ -315,14 +324,11 @@ function recordSyncLookup(
   }
 }
 
-export function peekRenderedCard(
+function lookupCachedEntry(
   request: CardRenderRequest,
-  {
-    rulesText = true,
-    standardFrameFallback = false,
-    tier = "native",
-  }: Pick<CardRenderOptions, "rulesText" | "standardFrameFallback" | "tier"> = {},
-): CardRaster | undefined {
+  rulesText: boolean,
+  standardFrameFallback: boolean,
+): { key: string; faceKey: string } | undefined {
   let entry: { key: string; faceKey: string } | undefined;
   try {
     entry = inputIndex.get(inputLookupKey(request, rulesText, standardFrameFallback));
@@ -338,8 +344,37 @@ export function peekRenderedCard(
     );
     if (baseKey) entry = baseFaceIndex.get(baseKey);
   }
+  return entry;
+}
+
+export function peekRenderedCard(
+  request: CardRenderRequest,
+  {
+    rulesText = true,
+    standardFrameFallback = false,
+    tier = "native",
+  }: Pick<CardRenderOptions, "rulesText" | "standardFrameFallback" | "tier"> = {},
+): CardRaster | undefined {
+  const entry = lookupCachedEntry(request, rulesText, standardFrameFallback);
   if (!entry) return undefined;
   return takeFinished(tierKey(entry.faceKey, tier)) ?? takeLargerFinished(entry.faceKey, tier);
+}
+
+export function peekAnyRenderedCard(
+  request: CardRenderRequest,
+  {
+    rulesText = true,
+    standardFrameFallback = false,
+    tier = "native",
+  }: Pick<CardRenderOptions, "rulesText" | "standardFrameFallback" | "tier"> = {},
+): { raster: CardRaster; exact: boolean } | undefined {
+  const entry = lookupCachedEntry(request, rulesText, standardFrameFallback);
+  if (!entry) return undefined;
+  const exact =
+    takeFinished(tierKey(entry.faceKey, tier)) ?? takeLargerFinished(entry.faceKey, tier);
+  if (exact) return { raster: exact, exact: true };
+  const fallback = takeSmallerFinished(entry.faceKey, tier);
+  return fallback ? { raster: fallback, exact: false } : undefined;
 }
 
 export function peekRulesCard(
@@ -347,6 +382,17 @@ export function peekRulesCard(
   options: Pick<CardRenderOptions, "tier"> = {},
 ): CardRaster | undefined {
   return peekRenderedCard(request, {
+    rulesText: false,
+    standardFrameFallback: true,
+    ...options,
+  });
+}
+
+export function peekAnyRulesCard(
+  request: CardRenderRequest,
+  options: Pick<CardRenderOptions, "tier"> = {},
+): { raster: CardRaster; exact: boolean } | undefined {
+  return peekAnyRenderedCard(request, {
     rulesText: false,
     standardFrameFallback: true,
     ...options,

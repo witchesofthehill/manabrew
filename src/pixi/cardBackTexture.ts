@@ -27,6 +27,10 @@ function createRoundedCardTexture(image: HTMLImageElement): Texture {
   return new Texture({ source: new ImageSource({ resource: image }) });
 }
 
+export function peekCardBack(): Texture | null {
+  return cardBackTexture && !cardBackTexture.destroyed ? cardBackTexture : null;
+}
+
 export function loadCardBack(): Promise<Texture> {
   if (cardBackTexture && !cardBackTexture.destroyed) return Promise.resolve(cardBackTexture);
   cardBackTexture = null;

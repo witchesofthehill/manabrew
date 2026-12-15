@@ -278,7 +278,10 @@ export class CommandZonePreviewLayer {
       entry.castButton.destroy({ children: true });
     }
     this.entries = cards.map((card) => {
-      const sprite = new CardSprite(card, "hand");
+      const sprite = new CardSprite(card, "hand", {
+        handRulesView: this.spec?.style === "rules" && !isRealisticOnlyCard(card),
+        graceVisual: "cardBack",
+      });
       sprite.onVisualChange = () => {
         this.callbacks.onRenderRequested();
         if (this.flip.isReady()) this.spec?.flip?.onReady();

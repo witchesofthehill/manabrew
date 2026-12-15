@@ -681,7 +681,7 @@ const createTextureFromImage = async (
   return new Texture({ source });
 };
 
-const MAX_TEXTURE_CACHE_ENTRIES = 256;
+const MAX_TEXTURE_CACHE_ENTRIES = 640;
 const textureCache = new Map<string, Texture>();
 const pendingTexturePromises = new Map<string, Promise<Texture>>();
 let textureCacheGeneration = 0;

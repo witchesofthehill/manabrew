@@ -1,4 +1,5 @@
-import { Container, Graphics } from "pixi.js";
+import { Container, Graphics, Sprite, type Texture } from "pixi.js";
+import { CARD_H, CARD_W } from "@/components/game/game.constants";
 import type { Theme } from "@/hooks/useTheme";
 import type { CombatStrike, CombatStrikeWave } from "@/lib/combatStrikes";
 import {
@@ -23,6 +24,17 @@ export interface CombatParticipantHandle {
   release: (died: boolean) => void;
 }
 
+export interface CombatImpactPoint {
+  x: number;
+  y: number;
+  ux: number;
+  uy: number;
+  stampedeLead?: boolean;
+  stampede?: boolean;
+  massive?: boolean;
+  stampedeTotalDamage?: number;
+}
+
 export interface CombatStrikeHost {
   getTheme(): Theme;
   getRoot(): Container;
@@ -34,6 +46,9 @@ export interface CombatStrikeHost {
   ): { x: number; y: number } | null;
   flashTargetCard(cardId: string): void;
   onPlayerImpact(playerId: string, intensity: number): void;
+  onCombatImpact(strike: CombatStrike, impactPoint: CombatImpactPoint): void;
+  onCombatWaveEnd(): void;
+  snapshotSprite(sprite: CardSprite): { texture: Texture; width: number; height: number } | null;
 }
 
 export interface CombatStrikeTuning {
@@ -56,19 +71,7 @@ export interface CombatStrikeTuning {
     staggerMs?: number;
   };
   shakeMultiplier?: number;
-  onImpact?: (
-    strike: CombatStrike,
-    impactPoint: {
-      x: number;
-      y: number;
-      ux: number;
-      uy: number;
-      stampedeLead?: boolean;
-      stampede?: boolean;
-      massive?: boolean;
-      stampedeTotalDamage?: number;
-    },
-  ) => void;
+  onImpact?: (strike: CombatStrike, impactPoint: CombatImpactPoint) => void;
   onDeath?: (cardId: string) => void;
 }
 
@@ -194,6 +197,67 @@ interface ActiveWave {
 const MAX_SHAKE_AMP_PX = 36;
 const SPARK_COUNT = 6;
 const MAX_ANIMATED_STAMPEDE_FLYERS = 16;
+const DEATH_CRACK_FREEZE_SEC = 0.055;
+const DEATH_SPLIT_DUR_SEC = 0.29;
+
+interface CrackGeometry {
+  strokePts: Array<{ x: number; y: number }>;
+  maskPts: Array<{ x: number; y: number }>;
+  hw: number;
+  hh: number;
+  pad: number;
+}
+
+function hashCardId(cardId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < cardId.length; i++) {
+    h ^= cardId.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function buildCrackGeometry(
+  width: number,
+  height: number,
+  slopeSign: number,
+  cardId: string,
+): CrackGeometry {
+  const hw = width / 2;
+  const hh = height / 2;
+  const pad = 4;
+  const h = hashCardId(cardId);
+  const yBias = ((h % 13) / 12 - 0.5) * hh * 0.16;
+  const y0 = slopeSign * (-hh * 0.36) + yBias;
+  const y4 = slopeSign * (hh * 0.4) - yBias * 0.6;
+  const kinkA = ((h % 5) - 2) * 0.014;
+  const kinkB = (((h >> 3) % 5) - 2) * 0.014;
+  const lerpY = (t: number) => y0 + (y4 - y0) * t;
+  const strokePts = [
+    { x: -hw, y: y0 },
+    { x: -hw * 0.46, y: lerpY(0.27) + hh * (0.075 + kinkA) * slopeSign },
+    { x: hw * 0.04, y: lerpY(0.52) - hh * (0.068 + kinkB) * slopeSign },
+    { x: hw * 0.52, y: lerpY(0.76) + hh * (0.06 - kinkA) * slopeSign },
+    { x: hw, y: y4 },
+  ];
+  const maskPts = [{ x: -hw - pad, y: y0 }, ...strokePts.slice(1, -1), { x: hw + pad, y: y4 }];
+  return { strokePts, maskPts, hw, hh, pad };
+}
+
+function strokePolyline(
+  gfx: Graphics,
+  pts: Array<{ x: number; y: number }>,
+  color: number,
+  width: number,
+  alpha: number,
+): void {
+  if (pts.length < 2) return;
+  gfx.moveTo(pts[0]!.x, pts[0]!.y);
+  for (let i = 1; i < pts.length; i++) {
+    gfx.lineTo(pts[i]!.x, pts[i]!.y);
+  }
+  gfx.stroke({ color, width, alpha, cap: "round", join: "miter" });
+}
 
 function heavyWeight(power: number): number {
   return Math.max(0, Math.min(1, (power - 5) / 6));
@@ -207,6 +271,8 @@ export class CombatStrikeController {
   private readonly host: CombatStrikeHost;
   private activeWaves = new Set<ActiveWave>();
   private transientEffects = new Set<Container>();
+  private transientTextures = new Set<Texture>();
+  private transientTimelines = new Set<gsap.core.Timeline>();
   private shake: CameraShakeState | null = null;
   private lastWaveKey: string | null = null;
 
@@ -220,7 +286,7 @@ export class CombatStrikeController {
     for (const wave of this.activeWaves) {
       maxRemaining = Math.max(maxRemaining, wave.endAtMs - now);
     }
-    return Math.min(1400, Math.max(0, maxRemaining));
+    return Math.min(2200, Math.max(0, maxRemaining));
   }
 
   playWave(wave: CombatStrikeWave, tuning?: CombatStrikeTuning): boolean {
@@ -307,6 +373,9 @@ export class CombatStrikeController {
     preloadCombatImpactSounds();
     resetCombatImpactSoundTiming();
     prepared.sort((a, b) => {
+      const aUnblocked = a.blockers.length === 0 ? 1 : 0;
+      const bUnblocked = b.blockers.length === 0 ? 1 : 0;
+      if (aUnblocked !== bUnblocked) return aUnblocked - bUnblocked;
       const aHeavy = heavyWeight(Math.max(a.strike.power, a.strike.maxBlockerPower)) > 0 ? 1 : 0;
       const bHeavy = heavyWeight(Math.max(b.strike.power, b.strike.maxBlockerPower)) > 0 ? 1 : 0;
       if (aHeavy !== bHeavy) return aHeavy - bHeavy;
@@ -402,23 +471,98 @@ export class CombatStrikeController {
 
     let blockedIdx = 0;
     let unblockedIdx = 0;
+    let blockedStageEndSec = 0;
+    let unblockedStageScheduled = false;
     let lastUnblockedLaunchAt: number | null = null;
     let lastUnblockedHeavy = 0;
     let impactSoundIdx = 0;
     let maxEndSec = 0;
 
+    const scheduleDeath = (
+      handle: CombatParticipantHandle,
+      deathAt: number,
+      knockX: number,
+      knockY: number,
+      slopeSign: number,
+    ) => {
+      const sprite = handle.sprite;
+      let crack: CrackGeometry | null = null;
+      timeline.call(
+        () => {
+          if (sprite.destroyed) return;
+          sprite.setDoomed(true);
+          const w = sprite.pivot.x > 0 ? sprite.pivot.x * 2 : CARD_W;
+          const h = sprite.pivot.y > 0 ? sprite.pivot.y * 2 : CARD_H;
+          crack = buildCrackGeometry(w, h, slopeSign, handle.cardId);
+          this.spawnCrackFlash(
+            sprite.x,
+            sprite.y,
+            sprite.rotation,
+            sprite.scale.x,
+            sprite.scale.y,
+            sprite.zIndex + 2,
+            crack,
+          );
+        },
+        [],
+        deathAt,
+      );
+      const splitAt = deathAt + DEATH_CRACK_FREEZE_SEC;
+      timeline.call(
+        () => {
+          if (sprite.destroyed) {
+            releaseOnce(handle, true);
+            return;
+          }
+          sprite.setDoomed(true);
+          const snap = this.host.snapshotSprite(sprite);
+          if (snap) {
+            const x = sprite.x;
+            const y = sprite.y;
+            const rot = sprite.rotation;
+            const sx = sprite.scale.x;
+            const sy = sprite.scale.y;
+            const zIndex = sprite.zIndex;
+            const geom =
+              crack &&
+              Math.abs(crack.hw * 2 - snap.width) < 1 &&
+              Math.abs(crack.hh * 2 - snap.height) < 1
+                ? crack
+                : buildCrackGeometry(snap.width, snap.height, slopeSign, handle.cardId);
+            sprite.alpha = 0;
+            sprite.setElevation(0);
+            releaseOnce(handle, true);
+            this.spawnDeathSplit(snap, x, y, rot, sx, sy, zIndex, knockX, knockY, slopeSign, geom);
+            return;
+          }
+          this.spawnDeathShatter(sprite.x, sprite.y, knockX, knockY);
+          const fallback = gsap.timeline({
+            onComplete: () => {
+              this.transientTimelines.delete(fallback);
+              if (!sprite.destroyed) sprite.setElevation(0);
+              releaseOnce(handle, true);
+            },
+          });
+          this.transientTimelines.add(fallback);
+          fallback.to(sprite, {
+            x: sprite.x + knockX * 28,
+            y: sprite.y + knockY * 28,
+            rotation: handle.restRotation + slopeSign * 0.28,
+            alpha: 0,
+            pixi: { scaleX: handle.restScale * 0.72, scaleY: handle.restScale * 0.72 },
+            duration: 0.24,
+            ease: "power2.in",
+          });
+        },
+        [],
+        splitAt,
+      );
+      maxEndSec = Math.max(maxEndSec, splitAt + DEATH_SPLIT_DUR_SEC);
+    };
+
     const triggerImpactSound = (
       strike: CombatStrike,
-      impactPoint: {
-        x: number;
-        y: number;
-        ux: number;
-        uy: number;
-        stampede?: boolean;
-        stampedeLead?: boolean;
-        massive?: boolean;
-        stampedeTotalDamage?: number;
-      },
+      impactPoint: CombatImpactPoint,
       soundPower: number,
     ) => {
       const hasDeath = strike.attackerDied || strike.diedBlockerIds.length > 0;
@@ -430,6 +574,7 @@ export class CombatStrikeController {
         }
         return;
       }
+      this.host.onCombatImpact(strike, impactPoint);
       if (hasDeath) {
         playCombatDeathSound();
         return;
@@ -463,7 +608,7 @@ export class CombatStrikeController {
       const attSprite = attacker.sprite;
       if (attSprite.parent !== guestLayer) guestLayer.addChild(attSprite);
       attSprite.position.set(attacker.startX, attacker.startY);
-      attSprite.zIndex = 2200 + index * 4;
+      attSprite.zIndex = !isBlocked && blockedCount > 0 ? 2000 + index : 2200 + index * 4;
 
       if (isBlocked) {
         const myBlockedIdx = blockedIdx++;
@@ -575,36 +720,11 @@ export class CombatStrikeController {
 
           const blockerDied = strike.diedBlockerIds.includes(blocker.cardId);
           if (blockerDied) {
-            const deathAt = impactAt + clashHold;
-            const spinDir = bankDir >= 0 ? 1 : -1;
-            timeline.call(
-              () => {
-                if (!bSprite.destroyed) {
-                  bSprite.setDoomed(true);
-                  this.spawnDeathShatter(bSprite.x, bSprite.y, -bux, -buy);
-                }
-              },
-              [],
-              deathAt,
+            scheduleDeath(blocker, impactAt + clashHold, -bux, -buy, bankDir >= 0 ? 1 : -1);
+            blockedStageEndSec = Math.max(
+              blockedStageEndSec,
+              impactAt + clashHold + DEATH_CRACK_FREEZE_SEC + DEATH_SPLIT_DUR_SEC * 0.82,
             );
-            timeline.to(
-              bSprite,
-              {
-                x: bLungeX - bux * 28,
-                y: bLungeY - buy * 28,
-                rotation: blocker.restRotation + spinDir * 0.28,
-                alpha: 0,
-                pixi: { scaleX: blocker.restScale * 0.72, scaleY: blocker.restScale * 0.72 },
-                duration: 0.24,
-                ease: "power2.in",
-                onComplete: () => {
-                  if (!bSprite.destroyed) bSprite.setElevation(0);
-                  releaseOnce(blocker, true);
-                },
-              },
-              deathAt,
-            );
-            maxEndSec = Math.max(maxEndSec, deathAt + 0.24);
           } else {
             timeline.to(
               bSprite,
@@ -621,6 +741,10 @@ export class CombatStrikeController {
                 },
               },
               impactAt + clashHold,
+            );
+            blockedStageEndSec = Math.max(
+              blockedStageEndSec,
+              impactAt + clashHold + returnDur * 0.85,
             );
           }
         }
@@ -665,36 +789,11 @@ export class CombatStrikeController {
         );
 
         if (strike.attackerDied) {
-          const deathAt = impactAt + clashHold;
-          const spinDir = bankDir >= 0 ? -1 : 1;
-          timeline.call(
-            () => {
-              if (!attSprite.destroyed) {
-                attSprite.setDoomed(true);
-                this.spawnDeathShatter(attSprite.x, attSprite.y, -ux, -uy);
-              }
-            },
-            [],
-            deathAt,
+          scheduleDeath(attacker, impactAt + clashHold, -ux, -uy, bankDir >= 0 ? -1 : 1);
+          blockedStageEndSec = Math.max(
+            blockedStageEndSec,
+            impactAt + clashHold + DEATH_CRACK_FREEZE_SEC + DEATH_SPLIT_DUR_SEC * 0.82,
           );
-          timeline.to(
-            attSprite,
-            {
-              x: contactX - ux * 28,
-              y: contactY - uy * 28,
-              rotation: attacker.restRotation + spinDir * 0.28,
-              alpha: 0,
-              pixi: { scaleX: attacker.restScale * 0.72, scaleY: attacker.restScale * 0.72 },
-              duration: 0.24,
-              ease: "power2.in",
-              onComplete: () => {
-                if (!attSprite.destroyed) attSprite.setElevation(0);
-                releaseOnce(attacker, true);
-              },
-            },
-            deathAt,
-          );
-          maxEndSec = Math.max(maxEndSec, deathAt + 0.24);
         } else {
           timeline.to(
             attSprite,
@@ -713,17 +812,36 @@ export class CombatStrikeController {
             impactAt + clashHold,
           );
           maxEndSec = Math.max(maxEndSec, impactAt + clashHold + returnDur);
+          blockedStageEndSec = Math.max(
+            blockedStageEndSec,
+            impactAt + clashHold + returnDur * 0.85,
+          );
         }
         return;
+      }
+
+      const unblockedBaseAt = blockedCount > 0 ? blockedStageEndSec : 0;
+      if (blockedCount > 0 && !unblockedStageScheduled) {
+        unblockedStageScheduled = true;
+        timeline.call(
+          () => {
+            impactSoundIdx = 0;
+            resetCombatImpactSoundTiming();
+          },
+          [],
+          unblockedBaseAt,
+        );
       }
 
       const myUnblockedIdx = unblockedIdx++;
       const massive = unblockedMassive || isMassivePower(strike.power);
       const heavy = massive || unblockedStampede ? 1 : heavyWeight(strike.power);
       const isStampedeLead = unblockedStampede && myUnblockedIdx === 0;
-      const raiseAt = unblockedStampede
-        ? myUnblockedIdx * Math.min(0.003, 0.025 / Math.max(1, unblockedCount - 1))
-        : myUnblockedIdx * unblockedPacing.raiseStagger;
+      const raiseAt =
+        unblockedBaseAt +
+        (unblockedStampede
+          ? myUnblockedIdx * Math.min(0.003, 0.025 / Math.max(1, unblockedCount - 1))
+          : myUnblockedIdx * unblockedPacing.raiseStagger);
       const myRaiseDur = unblockedPacing.raiseDur * (1 + heavy * 0.3 + (massive ? 0.14 : 0));
       const myPoiseHold = unblockedPacing.poiseHold + heavy * 0.045 + (massive ? 0.03 : 0);
       const myLungeDur = unblockedPacing.lungeDur * (1 + heavy * 0.1 + (massive ? 0.04 : 0));
@@ -765,7 +883,10 @@ export class CombatStrikeController {
 
       timeline.call(
         () => {
-          if (!attSprite.destroyed) attSprite.setElevation(1);
+          if (!attSprite.destroyed) {
+            attSprite.zIndex = 2200 + index * 4;
+            attSprite.setElevation(1);
+          }
         },
         [],
         raiseAt,
@@ -844,35 +965,7 @@ export class CombatStrikeController {
       );
 
       if (strike.attackerDied) {
-        const spinDir = bankDir >= 0 ? -1 : 1;
-        timeline.call(
-          () => {
-            if (!attSprite.destroyed) {
-              attSprite.setDoomed(true);
-              this.spawnDeathShatter(attSprite.x, attSprite.y, -ux, -uy);
-            }
-          },
-          [],
-          returnAt,
-        );
-        timeline.to(
-          attSprite,
-          {
-            x: contactX - ux * 28,
-            y: contactY - uy * 28,
-            rotation: attacker.restRotation + spinDir * 0.28,
-            alpha: 0,
-            pixi: { scaleX: attacker.restScale * 0.72, scaleY: attacker.restScale * 0.72 },
-            duration: 0.24,
-            ease: "power2.in",
-            onComplete: () => {
-              if (!attSprite.destroyed) attSprite.setElevation(0);
-              releaseOnce(attacker, true);
-            },
-          },
-          returnAt,
-        );
-        maxEndSec = Math.max(maxEndSec, returnAt + 0.24);
+        scheduleDeath(attacker, returnAt, -ux, -uy, bankDir >= 0 ? -1 : 1);
       } else {
         timeline.to(
           attSprite,
@@ -907,6 +1000,7 @@ export class CombatStrikeController {
       for (const handle of waveRecord.handles) {
         releaseOnce(handle, waveRecord.diedIds.has(handle.cardId));
       }
+      if (this.activeWaves.size === 0) this.host.onCombatWaveEnd();
     });
     return true;
   }
@@ -1005,11 +1099,13 @@ export class CombatStrikeController {
 
     const fx = gsap.timeline({
       onComplete: () => {
+        this.transientTimelines.delete(fx);
         this.transientEffects.delete(group);
         group.parent?.removeChild(group);
         group.destroy({ children: true });
       },
     });
+    this.transientTimelines.add(fx);
     fx.fromTo(
       ring,
       { alpha: 0.94, pixi: { scaleX: 0.45, scaleY: 0.45 } },
@@ -1083,6 +1179,314 @@ export class CombatStrikeController {
     }
   }
 
+  private spawnCrackFlash(
+    x: number,
+    y: number,
+    rotation: number,
+    scaleX: number,
+    scaleY: number,
+    zIndex: number,
+    crack: CrackGeometry,
+  ): void {
+    const theme = this.host.getTheme();
+    const guestLayer = this.host.getGuestLayer();
+    const lethal = hexToNum(theme.gameTheme.pt.lethal);
+    const core = mixNum(hexToNum(theme.appTheme.foreground), lethal, 0.16);
+
+    const group = new Container();
+    group.eventMode = "none";
+    group.position.set(x, y);
+    group.rotation = rotation;
+    group.scale.set(scaleX, scaleY);
+    group.zIndex = zIndex;
+
+    const gfx = new Graphics();
+    strokePolyline(gfx, crack.strokePts, lethal, 9, 0.88);
+    strokePolyline(gfx, crack.strokePts, core, 3, 1);
+    group.addChild(gfx);
+
+    guestLayer.addChild(group);
+    this.transientEffects.add(group);
+
+    const fx = gsap.timeline({
+      onComplete: () => {
+        this.transientTimelines.delete(fx);
+        this.transientEffects.delete(group);
+        group.parent?.removeChild(group);
+        group.destroy({ children: true });
+      },
+    });
+    this.transientTimelines.add(fx);
+    fx.fromTo(
+      gfx,
+      { alpha: 0.95, pixi: { scaleX: 0.84, scaleY: 0.84 } },
+      {
+        alpha: 1,
+        pixi: { scaleX: 1.05, scaleY: 1.05 },
+        duration: DEATH_CRACK_FREEZE_SEC,
+        ease: "power2.out",
+      },
+      0,
+    );
+    fx.to(
+      gfx,
+      {
+        alpha: 0,
+        duration: 0.085,
+        ease: "power2.in",
+      },
+      DEATH_CRACK_FREEZE_SEC,
+    );
+  }
+
+  private spawnDeathSplit(
+    snap: { texture: Texture; width: number; height: number },
+    x: number,
+    y: number,
+    rotation: number,
+    scaleX: number,
+    scaleY: number,
+    zIndex: number,
+    knockX: number,
+    knockY: number,
+    slopeSign: number,
+    crack: CrackGeometry,
+  ): void {
+    const theme = this.host.getTheme();
+    const guestLayer = this.host.getGuestLayer();
+    const lethal = hexToNum(theme.gameTheme.pt.lethal);
+    const core = mixNum(hexToNum(theme.appTheme.foreground), lethal, 0.22);
+    const maskColor = hexToNum(theme.appTheme.foreground);
+    const { hw, hh, pad, maskPts, strokePts } = crack;
+
+    const polyA: number[] = [-hw - pad, -hh - pad, hw + pad, -hh - pad];
+    for (let i = maskPts.length - 1; i >= 0; i--) {
+      polyA.push(maskPts[i]!.x, maskPts[i]!.y);
+    }
+    const polyB: number[] = [];
+    for (let i = 0; i < maskPts.length; i++) {
+      polyB.push(maskPts[i]!.x, maskPts[i]!.y);
+    }
+    polyB.push(hw + pad, hh + pad, -hw - pad, hh + pad);
+
+    const buildHalf = (poly: number[]) => {
+      const half = new Container();
+      half.eventMode = "none";
+      const mask = new Graphics().poly(poly).fill({ color: maskColor });
+      const spr = new Sprite(snap.texture);
+      spr.anchor.set(0.5, 0.5);
+      spr.mask = mask;
+      const seam = new Graphics();
+      strokePolyline(seam, strokePts, lethal, 4.5, 0.85);
+      strokePolyline(seam, strokePts, core, 2, 0.96);
+      half.addChild(mask, spr, seam);
+      return { half, spr, seam };
+    };
+
+    const group = new Container();
+    group.eventMode = "none";
+    group.position.set(x, y);
+    group.rotation = rotation;
+    group.scale.set(scaleX, scaleY);
+    group.zIndex = zIndex + 1;
+
+    const upper = buildHalf(polyA);
+    const lower = buildHalf(polyB);
+    group.addChild(lower.half, upper.half);
+
+    const p0 = strokePts[0]!;
+    const pLast = strokePts[strokePts.length - 1]!;
+    const dx = pLast.x - p0.x;
+    const dy = pLast.y - p0.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const tx = dx / len;
+    const ty = dy / len;
+    const nx = dy / len;
+    const ny = -dx / len;
+    const sep = Math.round(snap.height * 0.145);
+    const shear = Math.round(snap.height * 0.055);
+
+    guestLayer.addChild(group);
+    this.transientEffects.add(group);
+    this.transientTextures.add(snap.texture);
+    this.spawnSeamShards(x, y, rotation, scaleX, scaleY, zIndex + 2, knockX, knockY, crack);
+
+    const fx = gsap.timeline({
+      onComplete: () => {
+        this.transientTimelines.delete(fx);
+        this.transientEffects.delete(group);
+        this.transientTextures.delete(snap.texture);
+        upper.spr.mask = null;
+        lower.spr.mask = null;
+        group.parent?.removeChild(group);
+        group.destroy({ children: true });
+        snap.texture.destroy(true);
+      },
+    });
+    this.transientTimelines.add(fx);
+
+    fx.to(
+      group,
+      {
+        x: x + knockX * 20,
+        y: y + knockY * 20,
+        duration: DEATH_SPLIT_DUR_SEC,
+        ease: "power2.out",
+      },
+      0,
+    );
+    fx.to(
+      upper.half,
+      {
+        x: nx * sep + tx * shear,
+        y: ny * sep + ty * shear,
+        rotation: slopeSign * 0.22,
+        pixi: { scaleX: 0.88, scaleY: 0.88 },
+        duration: DEATH_SPLIT_DUR_SEC,
+        ease: "power2.out",
+      },
+      0,
+    );
+    fx.to(
+      lower.half,
+      {
+        x: -nx * sep - tx * shear,
+        y: -ny * sep - ty * shear,
+        rotation: -slopeSign * 0.24,
+        pixi: { scaleX: 0.88, scaleY: 0.88 },
+        duration: DEATH_SPLIT_DUR_SEC,
+        ease: "power2.out",
+      },
+      0,
+    );
+    fx.to(
+      [upper.seam, lower.seam],
+      {
+        alpha: 0,
+        duration: 0.14,
+        ease: "power2.out",
+      },
+      0,
+    );
+    fx.to(
+      [upper.half, lower.half],
+      {
+        alpha: 0,
+        duration: DEATH_SPLIT_DUR_SEC - 0.08,
+        ease: "power2.in",
+      },
+      0.08,
+    );
+  }
+
+  private spawnSeamShards(
+    x: number,
+    y: number,
+    rotation: number,
+    scaleX: number,
+    scaleY: number,
+    zIndex: number,
+    knockX: number,
+    knockY: number,
+    crack: CrackGeometry,
+  ): void {
+    const theme = this.host.getTheme();
+    const guestLayer = this.host.getGuestLayer();
+    const lethal = hexToNum(theme.gameTheme.pt.lethal);
+    const ember = mixNum(hexToNum(theme.appTheme.foreground), lethal, 0.45);
+    const shadow = hexToNum(theme.gameTheme.canvas.shadow);
+
+    const group = new Container();
+    group.eventMode = "none";
+    group.position.set(x, y);
+    group.rotation = rotation;
+    group.scale.set(scaleX, scaleY);
+    group.zIndex = zIndex;
+
+    const p0 = crack.strokePts[0]!;
+    const pLast = crack.strokePts[crack.strokePts.length - 1]!;
+    const len = Math.max(1, Math.hypot(pLast.x - p0.x, pLast.y - p0.y));
+    const nx = (pLast.y - p0.y) / len;
+    const ny = -(pLast.x - p0.x) / len;
+    const cosR = Math.cos(-rotation);
+    const sinR = Math.sin(-rotation);
+    const localKnockX = knockX * cosR - knockY * sinR;
+    const localKnockY = knockX * sinR + knockY * cosR;
+
+    const shardCount = 10;
+    const shards: Array<{
+      gfx: Graphics;
+      sx: number;
+      sy: number;
+      vx: number;
+      vy: number;
+      rot: number;
+    }> = [];
+    for (let i = 0; i < shardCount; i++) {
+      const segIdx = Math.min(
+        crack.strokePts.length - 2,
+        Math.floor((i / shardCount) * (crack.strokePts.length - 1)),
+      );
+      const a = crack.strokePts[segIdx]!;
+      const b = crack.strokePts[segIdx + 1]!;
+      const t = ((i * 0.37) % 1) * 0.8 + 0.1;
+      const sx = a.x + (b.x - a.x) * t;
+      const sy = a.y + (b.y - a.y) * t;
+      const side = i % 2 === 0 ? 1 : -1;
+      const w = 6 + (i % 3) * 3.5;
+      const h = 4 + ((i + 1) % 3) * 2.5;
+      const color = i % 3 === 0 ? ember : i % 3 === 1 ? lethal : shadow;
+      const shard = new Graphics()
+        .moveTo(-w / 2, -h / 2)
+        .lineTo(w / 2, -h * 0.2)
+        .lineTo(w * 0.25, h / 2)
+        .lineTo(-w * 0.4, h * 0.3)
+        .closePath()
+        .fill({ color });
+      const speed = 34 + (i % 3) * 18 + Math.random() * 18;
+      const jitterAngle = (Math.random() - 0.5) * 0.9;
+      const baseAngle = Math.atan2(ny * side, nx * side) + jitterAngle;
+      group.addChild(shard);
+      shards.push({
+        gfx: shard,
+        sx,
+        sy,
+        vx: Math.cos(baseAngle) * speed + localKnockX * 22,
+        vy: Math.sin(baseAngle) * speed + localKnockY * 22,
+        rot: (Math.random() - 0.5) * 5.2,
+      });
+    }
+
+    guestLayer.addChild(group);
+    this.transientEffects.add(group);
+
+    const fx = gsap.timeline({
+      onComplete: () => {
+        this.transientTimelines.delete(fx);
+        this.transientEffects.delete(group);
+        group.parent?.removeChild(group);
+        group.destroy({ children: true });
+      },
+    });
+    this.transientTimelines.add(fx);
+    for (const { gfx, sx, sy, vx, vy, rot } of shards) {
+      fx.fromTo(
+        gfx,
+        { x: sx, y: sy, alpha: 0.95, rotation: 0, pixi: { scaleX: 1, scaleY: 1 } },
+        {
+          x: sx + vx,
+          y: sy + vy,
+          alpha: 0,
+          rotation: rot,
+          pixi: { scaleX: 0.3, scaleY: 0.3 },
+          duration: 0.3,
+          ease: "power2.out",
+        },
+        0,
+      );
+    }
+  }
+
   private spawnDeathShatter(x: number, y: number, dirX: number, dirY: number): void {
     const theme = this.host.getTheme();
     const guestLayer = this.host.getGuestLayer();
@@ -1124,11 +1528,13 @@ export class CombatStrikeController {
 
     const fx = gsap.timeline({
       onComplete: () => {
+        this.transientTimelines.delete(fx);
         this.transientEffects.delete(group);
         group.parent?.removeChild(group);
         group.destroy({ children: true });
       },
     });
+    this.transientTimelines.add(fx);
     for (const { gfx, vx, vy, rot } of shards) {
       fx.fromTo(
         gfx,
@@ -1184,6 +1590,10 @@ export class CombatStrikeController {
       }
     }
     this.activeWaves.clear();
+    for (const tl of this.transientTimelines) {
+      tl.kill();
+    }
+    this.transientTimelines.clear();
     for (const fx of this.transientEffects) {
       gsap.killTweensOf(fx);
       for (const child of fx.children) gsap.killTweensOf(child);
@@ -1191,7 +1601,12 @@ export class CombatStrikeController {
       fx.destroy({ children: true });
     }
     this.transientEffects.clear();
+    for (const tex of this.transientTextures) {
+      tex.destroy(true);
+    }
+    this.transientTextures.clear();
     this.shake = null;
+    this.host.onCombatWaveEnd();
     this.host.getRoot().position.set(0, 0);
   }
 }

@@ -7,7 +7,8 @@ import type { CardRenderPriority } from "@/lib/cardRenderQueue";
 import { GAME_CARD_SIZES } from "@/components/game/game.constants";
 import { overlayResolution } from "@/pixi/overlay/overlayRuntime";
 import { cardSizeScale, usePreferencesStore } from "@/stores/usePreferencesStore";
-import { useScryfallStore } from "@/stores/useScryfallStore";
+import { prefetchCards, useScryfallStore } from "@/stores/useScryfallStore";
+import { useGameStore } from "@/stores/useGameStore";
 import { waitForInteractionQuiet } from "@/lib/interactionQuiet";
 
 const WARM_CONCURRENCY = 1;
@@ -20,6 +21,14 @@ const libraryTopWaiters = new Set<() => void>();
 
 const identityKey = (identity: { name: string; setCode: string; cardNumber: string }) =>
   `${identity.name}|${identity.setCode.toLowerCase()}|${identity.cardNumber}`;
+
+export function registerGameDecks(decks: Record<string, Deck>): void {
+  for (const deck of Object.values(decks)) {
+    for (const deckCard of getDeckCardPool(deck)) {
+      knownDeckCards.set(identityKey(deckCard.identity), deckCard);
+    }
+  }
+}
 
 function rulesTiers() {
   const cardSize = cardSizeScale(usePreferencesStore.getState().cardSizeMultiplier);
@@ -158,14 +167,30 @@ export async function warmDeckFaces(
 }
 
 export function warmLibraryTop(cards: readonly CardIdentity[]): void {
-  const deckCards = cards.flatMap((identity) => {
+  if (knownDeckCards.size === 0) {
+    registerGameDecks(useGameStore.getState().gameDecks);
+  }
+  let deckCards = cards.flatMap((identity) => {
     const deckCard = knownDeckCards.get(identityKey(identity));
     return deckCard ? [deckCard] : [];
   });
-  const renders = manabrewRenderVariants().flatMap((options) =>
-    renderFaces(deckCards, "visible", [options]).map((render) => render()),
-  );
-  libraryTop = { at: performance.now(), rendered: Promise.allSettled(renders) };
+  if (deckCards.length < cards.length) {
+    registerGameDecks(useGameStore.getState().gameDecks);
+    deckCards = cards.flatMap((identity) => {
+      const deckCard = knownDeckCards.get(identityKey(identity));
+      return deckCard ? [deckCard] : [];
+    });
+  }
+  const tasks: Promise<unknown>[] = [];
+  if (deckCards.length > 0) {
+    tasks.push(prefetchCards(deckCards, "full", undefined, { concurrency: 6 }));
+    for (const options of manabrewRenderVariants()) {
+      for (const render of renderFaces(deckCards, "visible", [options])) {
+        tasks.push(render());
+      }
+    }
+  }
+  libraryTop = { at: performance.now(), rendered: Promise.allSettled(tasks) };
   for (const waiter of libraryTopWaiters) waiter();
   libraryTopWaiters.clear();
 }

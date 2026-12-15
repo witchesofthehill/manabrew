@@ -113,6 +113,12 @@ export class HandRulesCardFace extends Container {
     this.highlightedEffect = text;
     this.sync();
   }
+  triggerHighlightFlash(): void {
+    this.preview.triggerHighlightFlash();
+  }
+  get animating(): boolean {
+    return this.preview.isAnimating();
+  }
   scrollBy(delta: number, mode: number, x: number, y: number): void {
     this.preview.scrollBy(delta, mode, x, y);
   }

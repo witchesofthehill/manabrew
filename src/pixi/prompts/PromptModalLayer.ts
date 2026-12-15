@@ -2126,7 +2126,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       handRulesView: state.rulesView,
       handRulesScale: initialScale,
       onVisualChange: this.callbacks.onRenderRequested,
-      immediatePlaceholder: true,
+      graceVisual: "cardBack",
     });
     this.configurePromptCardSprite(sprite, card);
     const placeSprite = () => {
@@ -2259,7 +2259,7 @@ export abstract class PromptModalLayer extends PromptLayerBase {
       ? "Activate to deselect this card"
       : "Activate to select this card";
     tile.tabIndex = disabled ? -1 : 0;
-    const sprite = new CardSprite(card, "zone");
+    const sprite = new CardSprite(card, "zone", { graceVisual: "cardBack" });
     const state = this.promptCardState(card);
     sprite.onVisualChange = this.callbacks.onRenderRequested;
     sprite.setPreviewFace(state.face);

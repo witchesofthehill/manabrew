@@ -429,10 +429,11 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
     if (newlyDead.length > 0) {
       for (const id of newlyDead) deadIdsRef.current.add(id);
       if (respawnTimerRef.current) clearTimeout(respawnTimerRef.current);
+      const respawnDelayMs = Math.max(1050, Math.ceil(scene.combatStrikeRemainingMs() + 300));
       respawnTimerRef.current = setTimeout(() => {
         respawnTimerRef.current = null;
         respawnDeadCards();
-      }, 1050);
+      }, respawnDelayMs);
     }
   };
 
@@ -490,6 +491,91 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
         };
       }),
     );
+  };
+
+  const fireMixedWithDeaths = () => {
+    fire(
+      myCreatures.slice(0, 5).map((c, i) => {
+        const blocker = i < 2 ? oppCreatures[i] : undefined;
+        return {
+          attackerId: c.id,
+          blockerIds: blocker ? [blocker.id] : [],
+          targetId: OPPONENT_ID,
+          targetKind: "player",
+          power: numericPower(c.power),
+          maxBlockerPower: blocker ? numericPower(blocker.power) : 0,
+          attackerDied: i === 0,
+          diedBlockerIds: blocker ? [blocker.id] : [],
+        };
+      }),
+    );
+  };
+
+  const fireMixedMassive = () => {
+    const blocked = myCreatures.slice(0, 2).map((c, i) => {
+      const blocker = oppCreatures[i]!;
+      return {
+        attackerId: c.id,
+        blockerIds: [blocker.id],
+        targetId: OPPONENT_ID,
+        targetKind: "player" as const,
+        power: numericPower(c.power),
+        maxBlockerPower: numericPower(blocker.power),
+        attackerDied: false,
+        diedBlockerIds: i === 0 ? [blocker.id] : [],
+      };
+    });
+    const unblocked = myCreatures.slice(2, 4).map((c) => ({
+      attackerId: c.id,
+      blockerIds: [],
+      targetId: OPPONENT_ID,
+      targetKind: "player" as const,
+      power: numericPower(c.power),
+      maxBlockerPower: 0,
+      attackerDied: false,
+      diedBlockerIds: [],
+    }));
+    fire([
+      ...blocked,
+      ...unblocked,
+      {
+        attackerId: MASSIVE_YOU_ID,
+        blockerIds: [],
+        targetId: OPPONENT_ID,
+        targetKind: "player",
+        power: 12,
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      },
+    ]);
+  };
+
+  const fireMixedStampede = () => {
+    const blocked = myCreatures.slice(0, 2).map((c, i) => {
+      const blocker = oppCreatures[i]!;
+      return {
+        attackerId: c.id,
+        blockerIds: [blocker.id],
+        targetId: OPPONENT_ID,
+        targetKind: "player" as const,
+        power: numericPower(c.power),
+        maxBlockerPower: numericPower(blocker.power),
+        attackerDied: i === 1,
+        diedBlockerIds: [blocker.id],
+      };
+    });
+    const stampede = myCreatures.slice(2, 10).map((c) => ({
+      attackerId: c.id,
+      blockerIds: [],
+      targetId: OPPONENT_ID,
+      targetKind: "player" as const,
+      power: numericPower(c.power),
+      maxBlockerPower: 0,
+      attackerDied: false,
+      diedBlockerIds: [],
+    }));
+    fire([...blocked, ...stampede]);
   };
 
   const fireHeavyUnblocked = () => {
@@ -672,6 +758,15 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
         </Button>
         <Button size="sm" variant="outline" onClick={fireMixed}>
           Mixed (2+2)
+        </Button>
+        <Button size="sm" variant="outline" onClick={fireMixedWithDeaths}>
+          Mixed (deaths)
+        </Button>
+        <Button size="sm" variant="outline" onClick={fireMixedMassive}>
+          Mixed + Massive
+        </Button>
+        <Button size="sm" variant="outline" onClick={fireMixedStampede}>
+          Mixed + Stampede
         </Button>
         <Button size="sm" variant="outline" onClick={fireEnemyHit}>
           Enemy hits you

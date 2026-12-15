@@ -277,6 +277,7 @@ export class StackCardSprite {
     this.pendingEnter = null;
     this.enterDelayPending = false;
     this.container.visible = true;
+    this.face.triggerHandRulesHighlightFlash();
     if (!pending) return;
     const targetAlpha = this.spec.isDimmed ? 0.6 : 1;
     if (!animationsEnabled()) {
@@ -402,7 +403,8 @@ export class StackCardSprite {
       gsap.isTweening(this.container.scale) ||
       gsap.isTweening(this.ring) ||
       this.promptReferenceTween?.isActive() === true ||
-      this.castingTween?.isActive() === true
+      this.castingTween?.isActive() === true ||
+      this.face.isHandRulesAnimating
     );
   }
 

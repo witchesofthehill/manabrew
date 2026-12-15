@@ -1,8 +1,11 @@
 import {
   collectionCardKey,
+  paperPrinting,
   parseCollectionCondition,
   type CollectionCondition,
 } from "@/lib/collection";
+import type { ParsedDeckEntry } from "@/lib/deckImport";
+import type { ScryfallCard } from "@/types/scryfall";
 
 export type CollectionImportSource = "manabox" | "moxfield" | "archidekt" | "generic";
 
@@ -166,6 +169,33 @@ export function parseCollectionFile(text: string): ParsedCollectionFile {
       conditionColumn,
     },
   };
+}
+
+export function collectionQuantitiesFromCardList(
+  printings: ReadonlyMap<ParsedDeckEntry, ScryfallCard>,
+) {
+  const quantities: Record<string, number> = {};
+  const unavailable: string[] = [];
+  let count = 0;
+  for (const [entry, printing] of printings) {
+    if (
+      !paperPrinting(printing) ||
+      (entry.foil === true && !printing.foil) ||
+      (entry.foil === false && !printing.nonfoil)
+    ) {
+      unavailable.push(entry.name);
+      continue;
+    }
+    const key = collectionCardKey(
+      printing.name,
+      printing.set,
+      printing.collector_number,
+      entry.foil,
+    );
+    quantities[key] = (quantities[key] ?? 0) + entry.count;
+    count += entry.count;
+  }
+  return { quantities, unavailable, count };
 }
 
 export function previewCollectionImport(

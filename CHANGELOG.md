@@ -58,6 +58,7 @@
 
 ### Features
 
+- **My Collection:** Paste a card list and use the same review and printing lookup as deck import. CSV and TSV imports still support column mapping.
 - **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
 - **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.

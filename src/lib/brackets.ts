@@ -1,17 +1,20 @@
 import type { Deck } from "@/protocol/deck";
 import type { SpellbookCombo } from "@/api/commanderSpellbook";
 import type { EdhrecComboVote } from "@/api/edhrec";
-import { normalizeCardName } from "@/lib/gameChangers";
+import { normalizeCardName, PERMANENT_FAST_MANA } from "@/lib/gameChangers";
 
 export type Bracket = 1 | 2 | 3 | 4 | 5;
 
 export const BRACKET_INFO: Record<Bracket, { name: string; blurb: string }> = {
   1: { name: "Exhibition", blurb: "Ultra-casual, theme over power." },
-  2: { name: "Core", blurb: "Unoptimized, precon-level." },
-  3: { name: "Upgraded", blurb: "Tuned; 1–3 Game Changers." },
-  4: { name: "Optimized", blurb: "High-power; no card restrictions." },
-  5: { name: "cEDH", blurb: "Built for the competitive metagame." },
+  2: { name: "Battlecruiser", blurb: "Precon-level. No Game Changers." },
+  3: { name: "Clash", blurb: "Tuned. Up to 3 Game Changers, no fast mana, no two-card combos." },
+  4: { name: "High-Power", blurb: "Up to 6 Game Changers. Combos and extra turns allowed." },
+  5: { name: "Unlimited", blurb: "No restrictions. Includes cEDH." },
 };
+
+const MAX_GAME_CHANGERS = { 3: 3, 4: 6 } as const;
+const MAX_FAST_MANA = { 3: 0, 4: 3 } as const;
 
 const MASS_LAND_DENIAL = new Set<string>([
   "armageddon",
@@ -36,46 +39,50 @@ const MASS_LAND_DENIAL = new Set<string>([
 ]);
 
 export interface BracketAssessment {
-  /** Estimated bracket, constrained to 2–4. Bracket 1 (deliberately casual) and
-   *  5 (self-declared cEDH) are not auto-assigned. */
+  /** Estimated bracket, 2–5. Bracket 1 (deliberately casual) is not auto-assigned. */
   bracket: Bracket;
   gameChangers: string[];
+  fastMana: string[];
   massLandDenial: string[];
-  earlyCombos: number;
-  lateCombos: number;
+  extraTurns: string[];
+  twoCardCombos: number;
   communityCombos: { id: string; names: string; vote: EdhrecComboVote }[];
   reasons: string[];
 }
 
-function isEarlyTwoCardCombo(combo: SpellbookCombo): boolean {
+function isTwoCardWinCombo(combo: SpellbookCombo): boolean {
   const distinct = new Set(combo.uses.map((u) => normalizeCardName(u.card.name)));
   if (distinct.size > 2) return false;
   return combo.produces.some((p) => /infinite|win the game|wins the game/i.test(p.feature.name));
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export function assessBracket(
   deck: Deck,
   gameChangers: Set<string>,
+  extraTurnCards: Set<string>,
   includedCombos: SpellbookCombo[],
   comboVotes: Map<string, EdhrecComboVote> = new Map(),
 ): BracketAssessment {
   const deckCards = [...deck.cards, ...(deck.commanders ?? [])];
 
-  const gcSeen = new Set<string>();
-  const mldSeen = new Set<string>();
+  const seen = new Set<string>();
   const gameChangerNames: string[] = [];
+  const fastMana: string[] = [];
   const massLandDenial: string[] = [];
+  const extraTurns: string[] = [];
   for (const card of deckCards) {
     const { name } = card.identity;
     const key = normalizeCardName(name);
-    if (gameChangers.has(key) && !gcSeen.has(key)) {
-      gcSeen.add(key);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (gameChangers.has(key)) {
       gameChangerNames.push(name);
+      if (PERMANENT_FAST_MANA.has(key)) fastMana.push(name);
     }
-    if (MASS_LAND_DENIAL.has(key) && !mldSeen.has(key)) {
-      mldSeen.add(key);
-      massLandDenial.push(name);
-    }
+    if (MASS_LAND_DENIAL.has(key)) massLandDenial.push(name);
+    if (extraTurnCards.has(key)) extraTurns.push(name);
   }
 
   const communityCombos = includedCombos.flatMap((combo) => {
@@ -84,53 +91,52 @@ export function assessBracket(
       ? [{ id: combo.id, names: combo.uses.map((u) => u.card.name).join(" + "), vote }]
       : [];
   });
-  const fallbackCombos = includedCombos.filter(
-    (combo) => !comboVotes.has(combo.id) && isEarlyTwoCardCombo(combo),
-  ).length;
-  const earlyCombos =
-    communityCombos.filter((combo) => combo.vote.bracket === 4).length + fallbackCombos;
-  const lateCombos = communityCombos.filter((combo) => combo.vote.bracket === 3).length;
-  const reasons: string[] = [];
-  let bracket: Bracket;
+  // EDHREC votes predate the 2026-12-14 update, where Bracket 3 lost the "after turn six"
+  // combo allowance. Only an "any bracket" vote still clears a two-card combo.
+  const twoCardCombos = includedCombos.filter((combo) => {
+    const vote = comboVotes.get(combo.id);
+    return vote ? vote.bracket !== 2 : isTwoCardWinCombo(combo);
+  }).length;
 
-  if (gameChangerNames.length >= 4) {
+  const gc = gameChangerNames.length;
+  const unlimited: string[] = [];
+  if (gc > MAX_GAME_CHANGERS[4]) unlimited.push(`${gc} Game Changers (more than 6)`);
+  if (fastMana.length > MAX_FAST_MANA[4])
+    unlimited.push(`${fastMana.length} fast mana Game Changers (more than 3)`);
+  if (massLandDenial.length > 0) unlimited.push(`Mass land denial: ${massLandDenial.join(", ")}`);
+
+  const highPower: string[] = [];
+  if (gc > MAX_GAME_CHANGERS[3] && gc <= MAX_GAME_CHANGERS[4])
+    highPower.push(`${gc} Game Changers (4 to 6)`);
+  if (fastMana.length > 0 && fastMana.length <= MAX_FAST_MANA[4])
+    highPower.push(`Fast mana Game Changers: ${fastMana.join(", ")}`);
+  if (twoCardCombos > 0) highPower.push(plural(twoCardCombos, "two-card combo"));
+  if (extraTurns.length > 1)
+    highPower.push(`${extraTurns.length} extra-turn cards: ${extraTurns.join(", ")}`);
+
+  let bracket: Bracket;
+  let reasons: string[];
+  if (unlimited.length > 0) {
+    bracket = 5;
+    reasons = [...unlimited, ...highPower];
+  } else if (highPower.length > 0) {
     bracket = 4;
-    reasons.push(`${gameChangerNames.length} Game Changers (4 or more)`);
-  } else if (massLandDenial.length > 0) {
-    bracket = 4;
-    reasons.push(`Mass land denial: ${massLandDenial.join(", ")}`);
-  } else if (earlyCombos > 0) {
-    bracket = 4;
-    reasons.push(`${earlyCombos} combo${earlyCombos === 1 ? "" : "s"} requiring Bracket 4`);
-  } else if (gameChangerNames.length >= 1) {
+    reasons = highPower;
+  } else if (gc > 0) {
     bracket = 3;
-    reasons.push(
-      `${gameChangerNames.length} Game Changer${gameChangerNames.length === 1 ? "" : "s"} (1–3)`,
-    );
-  } else if (lateCombos > 0) {
-    bracket = 3;
+    reasons = [`${plural(gc, "Game Changer")} (1 to 3)`];
   } else {
     bracket = 2;
-    reasons.push("No Game Changers, mass land denial, or combos requiring Bracket 3–4 detected");
-  }
-
-  if (lateCombos > 0) {
-    reasons.push(
-      `${lateCombos} late-game combo${lateCombos === 1 ? "" : "s"} requiring Bracket 3 (EDHREC community vote)`,
-    );
-  }
-  if (fallbackCombos > 0) {
-    reasons.push(
-      `${fallbackCombos} combo${fallbackCombos === 1 ? "" : "s"} without an EDHREC vote: using the conservative two-card combo estimate`,
-    );
+    reasons = ["No Game Changers, mass land denial, two-card combos, or chained extra turns"];
   }
 
   return {
     bracket,
     gameChangers: gameChangerNames,
+    fastMana,
     massLandDenial,
-    earlyCombos,
-    lateCombos,
+    extraTurns,
+    twoCardCombos,
     communityCombos,
     reasons,
   };
@@ -141,33 +147,31 @@ export function assessBracket(
 export function bracketAdvice(
   assessment: BracketAssessment,
 ): { target: Bracket; actions: string[] } | null {
-  const { bracket, gameChangers, massLandDenial, earlyCombos, lateCombos } = assessment;
-  if (bracket >= 4) {
-    const actions: string[] = [];
-    if (gameChangers.length >= 4) {
-      const cut = gameChangers.length - 3;
-      actions.push(`Cut ${cut} Game Changer${cut === 1 ? "" : "s"}`);
-    }
-    if (massLandDenial.length > 0) {
-      actions.push(`Remove mass land denial: ${massLandDenial.join(", ")}`);
-    }
-    if (earlyCombos > 0) {
+  const { bracket, gameChangers, fastMana, massLandDenial, extraTurns, twoCardCombos } = assessment;
+  const actions: string[] = [];
+  if (bracket === 5) {
+    if (gameChangers.length > MAX_GAME_CHANGERS[4])
+      actions.push(`Cut ${plural(gameChangers.length - MAX_GAME_CHANGERS[4], "Game Changer")}`);
+    if (fastMana.length > MAX_FAST_MANA[4])
       actions.push(
-        `Remove ${earlyCombos} combo${earlyCombos === 1 ? "" : "s"} requiring Bracket 4`,
+        `Cut ${plural(fastMana.length - MAX_FAST_MANA[4], "fast mana Game Changer")}: ${fastMana.join(", ")}`,
       );
-    }
+    if (massLandDenial.length > 0)
+      actions.push(`Remove mass land denial: ${massLandDenial.join(", ")}`);
+    return { target: 4, actions };
+  }
+  if (bracket === 4) {
+    if (fastMana.length > 0) actions.push(`Cut fast mana Game Changers: ${fastMana.join(", ")}`);
+    const otherGameChangers = gameChangers.length - fastMana.length;
+    if (otherGameChangers > MAX_GAME_CHANGERS[3])
+      actions.push(`Cut ${plural(otherGameChangers - MAX_GAME_CHANGERS[3], "other Game Changer")}`);
+    if (twoCardCombos > 0) actions.push(`Break up ${plural(twoCardCombos, "two-card combo")}`);
+    if (extraTurns.length > 1)
+      actions.push(`Keep at most 1 extra-turn card (now ${extraTurns.length})`);
     return { target: 3, actions };
   }
   if (bracket === 3) {
-    const actions: string[] = [];
-    if (gameChangers.length > 0) {
-      actions.push(
-        `Cut all ${gameChangers.length} Game Changer${gameChangers.length === 1 ? "" : "s"}`,
-      );
-    }
-    if (lateCombos > 0) {
-      actions.push(`Remove ${lateCombos} late-game combo${lateCombos === 1 ? "" : "s"}`);
-    }
+    actions.push(`Cut all ${plural(gameChangers.length, "Game Changer")}`);
     return { target: 2, actions };
   }
   return null;

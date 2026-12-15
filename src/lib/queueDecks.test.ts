@@ -9,6 +9,8 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/lib/gameChangers", () => ({
   normalizeCardName: (name: string) => name.split(" // ")[0].trim().toLowerCase(),
   fetchGameChangers: async () => new Set(["mana crypt"]),
+  fetchExtraTurnCards: async () => new Set(),
+  PERMANENT_FAST_MANA: new Set(),
 }));
 vi.mock("@/api/commanderSpellbook", () => ({ findMyCombos: fixture.findMyCombos }));
 vi.mock("@/api/edhrec", () => ({

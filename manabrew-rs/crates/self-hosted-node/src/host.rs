@@ -1826,6 +1826,7 @@ fn is_commander_variant(format: GameFormat) -> bool {
         | GameFormat::Commander
         | GameFormat::DuelCommander
         | GameFormat::PauperCommander
+        | GameFormat::Centurion
         | GameFormat::Brawl
         | GameFormat::Oathbreaker => true,
         GameFormat::Standard
@@ -1847,6 +1848,7 @@ fn java_game_variant(format: GameFormat) -> &'static str {
         GameFormat::Any => "",
         GameFormat::Commander | GameFormat::DuelCommander => "Commander",
         GameFormat::PauperCommander => "PauperCommander",
+        GameFormat::Centurion => "Centurion",
         GameFormat::Brawl => "Brawl",
         GameFormat::Oathbreaker => "Oathbreaker",
         GameFormat::Standard

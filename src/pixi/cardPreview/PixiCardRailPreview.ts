@@ -5,7 +5,7 @@ import type { CardInteractionPanel } from "@/lib/cardRenderGeometry";
 import type { SagaChapterDto } from "@/protocol/game";
 import { cardImageLoader } from "@/lib/cardRenderArtwork";
 import { RULES_PREVIEW_FONT_SIZE } from "./RulesPreviewBody";
-import { hexToNum, mixNum } from "@/pixi/colorUtils";
+import { hexToNum } from "@/pixi/colorUtils";
 import { PixiRichText } from "@/pixi/cardPreview/PixiRichText";
 import { readableTextColor } from "@/themes/gameTheme";
 import { RULES_BODY_FONT, type RulesPreviewFrameStyle } from "./rulesPreviewFrame";
@@ -73,6 +73,7 @@ function progressionTexture(url: string): Promise<Texture> {
 export class PixiCardRailPreview extends Container {
   readonly contentHeight: number;
   readonly markers = new Container();
+  readonly highlightedBases: Graphics[] = [];
   readonly highlightedFlashes: Graphics[] = [];
   readonly highlightedRowTop: number | null;
   constructor(options: PixiCardRailPreviewOptions) {
@@ -188,12 +189,13 @@ export class PixiCardRailPreview extends Container {
         }
         row.addChildAt(tint, 0);
         if (highlighted) {
-          const flashColor = mixNum(hexToNum(theme.appTheme.foreground), color, 0.25);
           const flash = new Graphics()
             .roundRect(0, 0, width, rowHeight, 6)
-            .fill({ color: flashColor, alpha: 0.95 });
+            .fill({ color, alpha: 1 });
+          flash.eventMode = "none";
           flash.alpha = 0;
           row.addChildAt(flash, 1);
+          this.highlightedBases.push(tint);
           this.highlightedFlashes.push(flash);
         }
       }
@@ -276,12 +278,13 @@ export class PixiCardRailPreview extends Container {
         }
         row.addChild(tint);
         if (highlighted) {
-          const flashColor = mixNum(hexToNum(theme.appTheme.foreground), color, 0.25);
           const flash = new Graphics()
             .roundRect(0, 0, textWidth, rowHeight, 6)
-            .fill({ color: flashColor, alpha: 0.95 });
+            .fill({ color, alpha: 1 });
+          flash.eventMode = "none";
           flash.alpha = 0;
           row.addChild(flash);
+          this.highlightedBases.push(tint);
           this.highlightedFlashes.push(flash);
         }
       }

@@ -6,7 +6,7 @@ import {
   rulesEntryMatchesStackAbility,
   type StationRulesTier,
 } from "./rulesCardPreviewPresentation";
-import { hexToNum, mixNum } from "@/pixi/colorUtils";
+import { hexToNum } from "@/pixi/colorUtils";
 
 const TIER_INSET = 4;
 const TIER_GAP = 8;
@@ -15,6 +15,7 @@ const ACTIVE_TIER_ALPHA = 0.2;
 
 export class PixiStationPreview extends Container {
   readonly contentHeight: number;
+  readonly highlightedBases: Graphics[] = [];
   readonly highlightedFlashes: Graphics[] = [];
   readonly highlightedRowTop: number | null;
 
@@ -101,12 +102,11 @@ export class PixiStationPreview extends Container {
         }
         row.addChild(tint);
         if (highlighted) {
-          const flashColor = mixNum(hexToNum(theme.appTheme.foreground), color, 0.25);
-          const flash = new Graphics()
-            .roundRect(0, 0, width, height, 6)
-            .fill({ color: flashColor, alpha: 0.95 });
+          const flash = new Graphics().roundRect(0, 0, width, height, 6).fill({ color, alpha: 1 });
+          flash.eventMode = "none";
           flash.alpha = 0;
           row.addChild(flash);
+          this.highlightedBases.push(tint);
           this.highlightedFlashes.push(flash);
         }
       }

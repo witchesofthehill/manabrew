@@ -3,9 +3,12 @@ import {
   Application,
   Container,
   Graphics,
+  Matrix,
   Point,
-  Rectangle,
+  RenderTexture,
+  Sprite,
   Text,
+  Texture,
   type FederatedPointerEvent,
 } from "pixi.js";
 import { CARD_H, CARD_W, ZONE_TILE_KEY } from "@/components/game/game.constants";
@@ -168,6 +171,8 @@ export class BoardScene {
   }[] = [];
   private combatGuestLayer: Container;
   private combatStrikes: CombatStrikeController;
+  private deathSnapshotPool: RenderTexture[] = [];
+  private activeDeathSnapshots = new Set<RenderTexture>();
   private latestPlayerBars: PlayerBarSpec[] = [];
   private combatHeldLife = new Map<string, number>();
   private combatImpactVisualIdx = 0;
@@ -373,24 +378,33 @@ export class BoardScene {
       },
       snapshotSprite: (sprite) => {
         if (sprite.destroyed || !this.app?.renderer) return null;
-        const width = sprite.pivot.x > 0 ? sprite.pivot.x * 2 : CARD_W;
-        const height = sprite.pivot.y > 0 ? sprite.pivot.y * 2 : CARD_H;
-        if (width <= 0 || height <= 0) return null;
+        const width = Math.max(1, Math.round(sprite.pivot.x > 0 ? sprite.pivot.x * 2 : CARD_W));
+        const height = Math.max(1, Math.round(sprite.pivot.y > 0 ? sprite.pivot.y * 2 : CARD_H));
+        let texture: RenderTexture | null = null;
         try {
-          const texture = sprite.withShadowHidden(() =>
-            this.app.renderer.generateTexture({
-              target: sprite,
-              frame: new Rectangle(0, 0, width, height),
-              resolution: Math.min(2, this.app.renderer.resolution || 1),
-              antialias: true,
+          texture = this.borrowDeathSnapshot(width, height);
+          const target = texture;
+          sprite.withShadowHidden(() =>
+            this.app.renderer.render({
+              container: sprite,
+              transform: Matrix.shared.identity(),
+              target,
+              clearColor: [0, 0, 0, 0],
             }),
           );
-          return { texture, width, height };
+          return {
+            texture: target,
+            width,
+            height,
+            release: () => this.releaseDeathSnapshot(target),
+          };
         } catch {
+          if (texture) this.releaseDeathSnapshot(texture);
           return null;
         }
       },
     });
+    this.prewarmDeathSnapshotPipeline();
 
     app.stage.on("pointerdown", this.onStageDown);
     app.stage.on("pointermove", this.onStageMove);
@@ -1398,6 +1412,70 @@ export class BoardScene {
 
   combatStrikeRemainingMs(): number {
     return this.combatStrikes.remainingMs();
+  }
+
+  private createDeathSnapshot(width: number, height: number): RenderTexture {
+    return RenderTexture.create({
+      width,
+      height,
+      resolution: 1,
+      antialias: false,
+      autoGenerateMipmaps: false,
+      autoGarbageCollect: false,
+      dynamic: true,
+    });
+  }
+
+  private borrowDeathSnapshot(width: number, height: number): RenderTexture {
+    let idx = this.deathSnapshotPool.findIndex((t) => t.width === width && t.height === height);
+    if (idx === -1 && this.deathSnapshotPool.length > 0) idx = this.deathSnapshotPool.length - 1;
+    let texture: RenderTexture;
+    if (idx !== -1) {
+      texture = this.deathSnapshotPool.splice(idx, 1)[0]!;
+      if (texture.width !== width || texture.height !== height) {
+        texture.resize(width, height, 1);
+      }
+    } else {
+      texture = this.createDeathSnapshot(width, height);
+    }
+    this.activeDeathSnapshots.add(texture);
+    return texture;
+  }
+
+  private releaseDeathSnapshot(texture: RenderTexture): void {
+    this.activeDeathSnapshots.delete(texture);
+    if (this.destroyed || texture.destroyed || this.deathSnapshotPool.length >= 6) {
+      if (!texture.destroyed) texture.destroy(true);
+      return;
+    }
+    this.deathSnapshotPool.push(texture);
+  }
+
+  private prewarmDeathSnapshotPipeline(): void {
+    if (this.destroyed || !this.app?.renderer) return;
+    let rt: RenderTexture | null = null;
+    try {
+      rt = this.createDeathSnapshot(CARD_W, CARD_H);
+      const container = new Container();
+      const mask = new Graphics()
+        .poly([0, 0, CARD_W, 0, CARD_W, CARD_H])
+        .fill({ color: hexToNum(this.theme.appTheme.foreground) });
+      const spr = new Sprite(Texture.WHITE);
+      spr.setSize(CARD_W, CARD_H);
+      spr.mask = mask;
+      container.addChild(mask, spr);
+      this.app.renderer.render({
+        container,
+        transform: Matrix.shared.identity(),
+        target: rt,
+        clearColor: [0, 0, 0, 0],
+      });
+      spr.mask = null;
+      container.destroy({ children: true });
+      this.deathSnapshotPool.push(rt);
+    } catch {
+      if (rt && !rt.destroyed) rt.destroy(true);
+    }
   }
 
   prepareCombatWave(wave: CombatStrikeWave): void {
@@ -2783,6 +2861,14 @@ export class BoardScene {
     this.app.stage.off("pointertapcapture", this.onStageTapCapture);
     try {
       this.combatStrikes.clear();
+      for (const tex of this.activeDeathSnapshots) {
+        if (!tex.destroyed) tex.destroy(true);
+      }
+      this.activeDeathSnapshots.clear();
+      for (const tex of this.deathSnapshotPool) {
+        if (!tex.destroyed) tex.destroy(true);
+      }
+      this.deathSnapshotPool = [];
       this.dragHandler.destroy();
       this.playerBars.destroy();
       this.hand?.destroy();

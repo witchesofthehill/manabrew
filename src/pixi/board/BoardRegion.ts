@@ -818,6 +818,7 @@ export class BoardRegion {
           entry.stackFlight = undefined;
           entry.gliding = false;
           s.setElevation(0);
+          if (this.lastState) this.applyBattlefieldRing(s, this.lastState);
         } else {
           const gl = this.host.getCombatGuestLayer();
           if (s.parent !== gl) gl.addChild(s);
@@ -855,7 +856,13 @@ export class BoardRegion {
             entry.scaleBase = this.cardScale;
             s.scale.set(this.cardScale, this.cardScale);
             s.setElevation(0);
-            entry.etbGlowAlpha = 1;
+            const hostId = this.effectiveParentMap.get(id);
+            const keepGuest =
+              this.isCombatGuestId(id) || (hostId !== undefined && this.isCombatGuestId(hostId));
+            const landParent = keepGuest ? gl : this.container;
+            if (s.parent !== landParent) landParent.addChild(s);
+            s.zIndex = entry.targetZIndex;
+            if (this.lastState) this.applyBattlefieldRing(s, this.lastState);
             this.playEntranceFx(entry, s.card);
             entered = true;
           }
@@ -938,11 +945,6 @@ export class BoardRegion {
         OVERLAY_FADE_LERP,
         SNAP_ALPHA,
       );
-
-      if (entry.etbGlowAlpha > 0) {
-        entry.etbGlowAlpha = lerp(entry.etbGlowAlpha, 0, OVERLAY_FADE_LERP, SNAP_ALPHA);
-      }
-      s.setEntryGlowAlpha(entry.etbGlowAlpha);
 
       const isHovered = this.hoveredCardId === s.card.id;
       const targetScale =
@@ -1191,7 +1193,6 @@ export class BoardRegion {
             this.combatRowAttackerIds.has(card.id) ||
             this.combatRowAttackerIds.has(effectiveParent.get(card.id) ?? "");
           if (!guest && !entry.gliding && !entry.stackFlight) {
-            entry.etbGlowAlpha = 1;
             entry.pendingEntrance = true;
           }
           continue;
@@ -1883,7 +1884,6 @@ export class BoardRegion {
       targetY: sprite.y,
       targetZIndex: 1,
       targetRotation: sprite.rotation,
-      etbGlowAlpha: 0,
       scaleBase: sprite.scale.x,
       pose: { y: 0, rotation: 0, scale: 1 },
       exitDirection: 1,
@@ -1909,6 +1909,10 @@ export class BoardRegion {
     const card = sprite.card;
     sprite.setDoomed(card.wouldDieInCombat ?? false);
     sprite.setIgnored(state.ignoredCardIds?.has(card.id) ?? false);
+    if (this.entries.get(card.id)?.stackFlight) {
+      sprite.setRing(null);
+      return;
+    }
     if (this.attackTargetRingId === card.id) {
       const color = hexToNum(theme.gameTheme.targeting.hostile);
       if (this.attackTargetRingPulsing) sprite.setPlayableRing(color);
@@ -2052,7 +2056,6 @@ export class BoardRegion {
 
   previewEtb(): void {
     for (const entry of this.entries.values()) {
-      entry.etbGlowAlpha = 1;
       this.playEntranceFx(entry, entry.sprite.card);
     }
   }
@@ -2071,8 +2074,8 @@ export class BoardRegion {
     last.pose.rotation = 0;
     last.pose.scale = 1;
     last.pendingEntrance = false;
-    last.etbGlowAlpha = 0;
     last.gliding = true;
+    last.sprite.setRing(null);
     last.sprite.position.set(local.x, local.y);
     last.sprite.scale.set(startScale, startScale);
     last.scaleBase = startScale;

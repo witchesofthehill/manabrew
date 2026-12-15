@@ -35,6 +35,13 @@ export interface CombatImpactPoint {
   stampedeTotalDamage?: number;
 }
 
+export interface CombatCardSnapshot {
+  texture: Texture;
+  width: number;
+  height: number;
+  release: () => void;
+}
+
 export interface CombatStrikeHost {
   getTheme(): Theme;
   getRoot(): Container;
@@ -48,7 +55,7 @@ export interface CombatStrikeHost {
   onPlayerImpact(playerId: string, intensity: number): void;
   onCombatImpact(strike: CombatStrike, impactPoint: CombatImpactPoint): void;
   onCombatWaveEnd(): void;
-  snapshotSprite(sprite: CardSprite): { texture: Texture; width: number; height: number } | null;
+  snapshotSprite(sprite: CardSprite): CombatCardSnapshot | null;
 }
 
 export interface CombatStrikeTuning {
@@ -271,7 +278,7 @@ export class CombatStrikeController {
   private readonly host: CombatStrikeHost;
   private activeWaves = new Set<ActiveWave>();
   private transientEffects = new Set<Container>();
-  private transientTextures = new Set<Texture>();
+  private transientSnapshotReleases = new Set<() => void>();
   private transientTimelines = new Set<gsap.core.Timeline>();
   private shake: CameraShakeState | null = null;
   private lastWaveKey: string | null = null;
@@ -1240,7 +1247,7 @@ export class CombatStrikeController {
   }
 
   private spawnDeathSplit(
-    snap: { texture: Texture; width: number; height: number },
+    snap: CombatCardSnapshot,
     x: number,
     y: number,
     rotation: number,
@@ -1308,19 +1315,19 @@ export class CombatStrikeController {
 
     guestLayer.addChild(group);
     this.transientEffects.add(group);
-    this.transientTextures.add(snap.texture);
+    this.transientSnapshotReleases.add(snap.release);
     this.spawnSeamShards(x, y, rotation, scaleX, scaleY, zIndex + 2, knockX, knockY, crack);
 
     const fx = gsap.timeline({
       onComplete: () => {
         this.transientTimelines.delete(fx);
         this.transientEffects.delete(group);
-        this.transientTextures.delete(snap.texture);
+        this.transientSnapshotReleases.delete(snap.release);
         upper.spr.mask = null;
         lower.spr.mask = null;
         group.parent?.removeChild(group);
         group.destroy({ children: true });
-        snap.texture.destroy(true);
+        snap.release();
       },
     });
     this.transientTimelines.add(fx);
@@ -1601,10 +1608,10 @@ export class CombatStrikeController {
       fx.destroy({ children: true });
     }
     this.transientEffects.clear();
-    for (const tex of this.transientTextures) {
-      tex.destroy(true);
+    for (const release of this.transientSnapshotReleases) {
+      release();
     }
-    this.transientTextures.clear();
+    this.transientSnapshotReleases.clear();
     this.shake = null;
     this.host.onCombatWaveEnd();
     this.host.getRoot().position.set(0, 0);

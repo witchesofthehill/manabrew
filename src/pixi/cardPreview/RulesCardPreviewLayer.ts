@@ -24,7 +24,7 @@ import {
   type CardCounterPresentation,
 } from "@/components/game/cardPresentation";
 import { getPreviewActionShortcut } from "@/components/game/game.utils";
-import { hexToNum, mixNum } from "@/pixi/colorUtils";
+import { hexToNum } from "@/pixi/colorUtils";
 import { gameIconTexture } from "@/pixi/gameIconCache";
 import { PixiRichText } from "@/pixi/cardPreview/PixiRichText";
 import { RulesPreviewBody, RULES_PREVIEW_FONT_SIZE } from "@/pixi/cardPreview/RulesPreviewBody";
@@ -181,9 +181,10 @@ const PLANESWALKER_SECTION_GAP = 8;
 const SECTION_GAP = 8;
 const ACTIVE_SECTION_ALPHA = 0.2;
 const STACK_HIGHLIGHT_FILL_ALPHA = 0.44;
-const STACK_HIGHLIGHT_FLASH_RISE_S = 0.09;
-const STACK_HIGHLIGHT_FLASH_HOLD_S = 0.1;
-const STACK_HIGHLIGHT_FLASH_FADE_S = 0.38;
+const STACK_HIGHLIGHT_FLASH_DELAY_S = 0.22;
+const STACK_HIGHLIGHT_FLASH_RISE_S = 0.225;
+const STACK_HIGHLIGHT_FLASH_HOLD_S = 0.33;
+const STACK_HIGHLIGHT_FLASH_FADE_S = 1.0;
 const CASE_SELF_REFERENCE = "this Case";
 const ENTRY_INTERACTION_PAD_MS = 80;
 
@@ -305,6 +306,7 @@ export class RulesCardPreviewLayer {
   private revealHighlightedEffect = false;
   private highlightFlashPending = false;
   private highlightedEffectTween: gsap.core.Timeline | null = null;
+  private highlightedBases: Graphics[] = [];
   private highlightedFlashes: Graphics[] = [];
   private highlightedEntry: string | null = null;
   private rulesFontSize = RULES_PREVIEW_FONT_SIZE;
@@ -816,6 +818,7 @@ export class RulesCardPreviewLayer {
     if (!spec || this.viewportWidth <= 0 || this.viewportHeight <= 0) return;
     this.highlightedEffectTween?.kill();
     this.highlightedEffectTween = null;
+    this.highlightedBases = [];
     this.highlightedFlashes = [];
     this.roomState.clear();
     this.fieldFace.visible =
@@ -1167,6 +1170,7 @@ export class RulesCardPreviewLayer {
           body.content.addChild(rail);
           rail.markers.position.set(0, y);
           body.markerContent.addChild(rail.markers);
+          this.highlightedBases.push(...rail.highlightedBases);
           this.highlightedFlashes.push(...rail.highlightedFlashes);
           if (rail.highlightedRowTop != null) body.highlightedRowTop = y + rail.highlightedRowTop;
           y += rail.contentHeight + 8;
@@ -1266,6 +1270,7 @@ export class RulesCardPreviewLayer {
             });
             tiers.position.set(0, y);
             body.content.addChild(tiers);
+            this.highlightedBases.push(...tiers.highlightedBases);
             this.highlightedFlashes.push(...tiers.highlightedFlashes);
             if (tiers.highlightedRowTop !== null) {
               body.highlightedRowTop ??= y + tiers.highlightedRowTop;
@@ -1366,6 +1371,10 @@ export class RulesCardPreviewLayer {
     this.highlightFlashPending = !!this.spec?.highlightedEffect;
     this.highlightedEffectTween?.kill();
     this.highlightedEffectTween = null;
+    if (this.highlightFlashPending && animationsEnabled()) {
+      for (const base of this.highlightedBases) base.alpha = 0;
+      for (const flash of this.highlightedFlashes) flash.alpha = 0;
+    }
     this.startHighlightedEffect();
   }
 
@@ -1378,9 +1387,15 @@ export class RulesCardPreviewLayer {
       this.renderState === "loading" ||
       !animationsEnabled()
     ) {
+      if (!animationsEnabled()) {
+        for (const base of this.highlightedBases) base.alpha = 1;
+        for (const flash of this.highlightedFlashes) flash.alpha = 0;
+      }
       return;
     }
+    const bases = this.highlightedBases;
     const flashes = this.highlightedFlashes;
+    for (const base of bases) base.alpha = 0;
     for (const flash of flashes) flash.alpha = 0;
     const tl = gsap.timeline({
       onUpdate: () => this.callbacks.onRenderRequested(),
@@ -1390,18 +1405,33 @@ export class RulesCardPreviewLayer {
         this.callbacks.onRenderRequested();
       },
     });
-    tl.to(flashes, {
-      alpha: 0.92,
-      duration: STACK_HIGHLIGHT_FLASH_RISE_S,
-      ease: "power2.out",
-    }).to(
+    if (bases.length > 0) {
+      tl.to(
+        bases,
+        {
+          alpha: 1,
+          duration: STACK_HIGHLIGHT_FLASH_RISE_S,
+          ease: "power2.out",
+        },
+        STACK_HIGHLIGHT_FLASH_DELAY_S,
+      );
+    }
+    tl.to(
+      flashes,
+      {
+        alpha: 0.9,
+        duration: STACK_HIGHLIGHT_FLASH_RISE_S,
+        ease: "power2.out",
+      },
+      STACK_HIGHLIGHT_FLASH_DELAY_S,
+    ).to(
       flashes,
       {
         alpha: 0,
         duration: STACK_HIGHLIGHT_FLASH_FADE_S,
-        ease: "power2.inOut",
+        ease: "power2.out",
       },
-      `+=${STACK_HIGHLIGHT_FLASH_HOLD_S}`,
+      STACK_HIGHLIGHT_FLASH_DELAY_S + STACK_HIGHLIGHT_FLASH_RISE_S + STACK_HIGHLIGHT_FLASH_HOLD_S,
     );
     this.highlightedEffectTween = tl;
     this.callbacks.onRenderRequested();
@@ -1560,17 +1590,18 @@ export class RulesCardPreviewLayer {
       tint
         .roundRect(0, y, body.contentWidth, height, 6)
         .fill({ color, alpha: STACK_HIGHLIGHT_FILL_ALPHA });
+      if (this.highlightFlashPending && animationsEnabled()) tint.alpha = 0;
     } else {
       tint.rect(0, y, body.contentWidth, height).fill({ color, alpha: ACTIVE_SECTION_ALPHA });
     }
     body.content.addChildAt(tint, 0);
     if (highlighted) {
-      const flashColor = mixNum(hexToNum(this.theme.appTheme.foreground), color, 0.25);
       const flash = new Graphics({ label: "stack-effect-flash", eventMode: "none" })
         .roundRect(0, y, body.contentWidth, height, 6)
-        .fill({ color: flashColor, alpha: 0.95 });
+        .fill({ color, alpha: 1 });
       flash.alpha = 0;
       body.content.addChildAt(flash, 1);
+      this.highlightedBases.push(tint);
       this.highlightedFlashes.push(flash);
       body.highlightedRowTop ??= y;
     }
@@ -1635,12 +1666,14 @@ export class RulesCardPreviewLayer {
       const highlight = new Graphics()
         .roundRect(-4, -2, body.contentWidth + 8, height + 4, 6)
         .fill({ color, alpha: STACK_HIGHLIGHT_FILL_ALPHA });
-      const flashColor = mixNum(hexToNum(this.theme.appTheme.foreground), color, 0.25);
+      if (this.highlightFlashPending && animationsEnabled()) highlight.alpha = 0;
       const flash = new Graphics()
         .roundRect(-4, -2, body.contentWidth + 8, height + 4, 6)
-        .fill({ color: flashColor, alpha: 0.95 });
+        .fill({ color, alpha: 1 });
+      flash.eventMode = "none";
       flash.alpha = 0;
       row.addChild(highlight, flash);
+      this.highlightedBases.push(highlight);
       this.highlightedFlashes.push(flash);
       body.highlightedRowTop ??= y;
     }
@@ -2269,6 +2302,7 @@ export class RulesCardPreviewLayer {
     this.entrance.progress = 1;
     this.highlightedEffectTween?.kill();
     this.highlightedEffectTween = null;
+    for (const base of this.highlightedBases) base.alpha = 1;
     for (const flash of this.highlightedFlashes) flash.alpha = 0;
     if (this.interactionTimer != null) {
       window.clearTimeout(this.interactionTimer);
@@ -2291,7 +2325,7 @@ export class RulesCardPreviewLayer {
       gsap.isTweening(this.container) ||
       gsap.isTweening(this.container.scale) ||
       gsap.isTweening(this.entrance) ||
-      this.highlightedEffectTween?.isActive() === true
+      this.highlightedEffectTween !== null
     );
   }
 

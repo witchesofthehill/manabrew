@@ -67,7 +67,6 @@ export interface SpriteEntry {
   targetY: number;
   targetZIndex: number;
   targetRotation: number;
-  etbGlowAlpha: number;
   /** Lerp state for the base (card + hover) scale, kept separate from the
    *  sprite's live scale so the entrance squash multiplier can compose with it. */
   scaleBase: number;

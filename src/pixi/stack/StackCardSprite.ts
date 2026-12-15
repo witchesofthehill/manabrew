@@ -272,6 +272,10 @@ export class StackCardSprite {
     return this.enterDelayPending;
   }
 
+  reflashHighlight(): void {
+    this.face.triggerHandRulesHighlightFlash();
+  }
+
   revealEntrance(): void {
     const pending = this.pendingEnter;
     this.pendingEnter = null;

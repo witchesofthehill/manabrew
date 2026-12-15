@@ -89,7 +89,6 @@ import { peekForGame as peekGauntletMatch } from "@/lib/gauntletReturn";
 import { peekLimitedMatchReturn } from "@/game/limitedSession";
 import { intentIsHostile, intentPrefersArrow } from "@/types/promptType";
 import type { PromptType } from "@/protocol";
-import { declareAttackersOutput } from "@/components/prompts/internal/playerActions";
 import { TargetingCursor } from "@/components/game/TargetingCursor";
 import { OPPONENT_SEATS } from "@/components/game/game.types";
 import type { CombatPairing } from "@/components/game/game.types";
@@ -763,6 +762,7 @@ export default function Game({ exitTo }: GameProps = {}) {
     pendingAttackers,
     attackAssignments,
     submitAttack,
+    declareAttackers,
     pendingAttacker,
     pendingBlocker,
     attackDefenderId,
@@ -791,6 +791,8 @@ export default function Game({ exitTo }: GameProps = {}) {
     targetableCardIds: boardTargets?.battlefieldCardIds ?? [],
     targetablePlayerIds: boardTargets?.playerIds ?? [],
     engineHasBlocks: (gameView?.combatAssignments?.length ?? 0) > 0,
+    engineHasAttackers: gameView?.battlefield.some((c) => c.isAttacking) ?? false,
+    inCombat: gameView?.step?.startsWith("combat") ?? false,
   });
   const blockRequirementError = useMemo<string | null>(() => {
     if (!blockRequirement) return null;
@@ -1874,15 +1876,13 @@ export default function Game({ exitTo }: GameProps = {}) {
   }, [gameView?.battlefield]);
   const myPermanents = useMemo<CardDto[]>(() => {
     if (!gameView || !me) return [];
-    const pendingSet = new Set([
-      ...pendingAttackers,
-      ...attackAssignments.map((a) => a.attackerId),
-    ]);
+    const assignedAttackers = new Set(attackAssignments.map((a) => a.attackerId));
+    const hasVigilance = (c: CardDto) =>
+      c.keywords.some((k) => k.toLowerCase() === "vigilance") ||
+      c.grantedKeywords.some((k) => k.toLowerCase() === "vigilance");
     const list = gameView.battlefield
       .filter((c) => regionOwnerOf(c, battlefieldById) === me.id)
-      .map((c) =>
-        pendingSet.has(c.id) && !c.keywords.includes("Vigilance") ? { ...c, tapped: true } : c,
-      );
+      .map((c) => (assignedAttackers.has(c.id) && !hasVigilance(c) ? { ...c, tapped: true } : c));
     if (debugCardEnabled) {
       list.push(
         buildDebugKeywordCard(
@@ -1903,7 +1903,6 @@ export default function Game({ exitTo }: GameProps = {}) {
   }, [
     gameView,
     me,
-    pendingAttackers,
     attackAssignments,
     debugCardEnabled,
     debugCardName,
@@ -2513,8 +2512,7 @@ export default function Game({ exitTo }: GameProps = {}) {
       attackAssignmentCount: attackAssignments.length,
       attackError: chooseAttackersInput?.error,
       mustAttackHint,
-      onDeclareAttackers: (attackerIds, defenderId) =>
-        void respond(declareAttackersOutput(activePrompt, attackerIds, defenderId)),
+      onDeclareAttackers: declareAttackers,
       onBeginAttackTargetPick: selectAllAttackersForPick,
       onSubmitAttack: submitAttack,
       pendingAttacker,
@@ -2941,7 +2939,7 @@ export default function Game({ exitTo }: GameProps = {}) {
         <CombatBreakdownModal
           attackerIds={
             promptType === "chooseAttackers"
-              ? pendingAttackers
+              ? [...new Set([...pendingAttackers, ...attackAssignments.map((a) => a.attackerId)])]
               : (chooseBlockersInput?.attackers.map((attacker) => attacker.attackerId) ??
                 gameView.battlefield.filter((card) => card.isAttacking).map((card) => card.id))
           }

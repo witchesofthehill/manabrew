@@ -280,13 +280,13 @@ function sameCounters(left: Record<string, number>, right: Record<string, number
 type CardStatusKey = keyof Theme["gameTheme"]["cardStatus"];
 interface BadgeRule {
   label: string;
-  test: (card: CardDto) => boolean;
+  test: (card: CardDto, kind: "battlefield" | "hand" | "zone") => boolean;
   colorKey: CardStatusKey;
 }
 const BADGE_RULES: BadgeRule[] = [
   {
     label: `MORPH`,
-    test: (c) => !!c.isFaceDown,
+    test: (c, kind) => kind === "battlefield" && !!c.isFaceDown,
     colorKey: "morph",
   },
   {
@@ -331,8 +331,8 @@ const BADGE_RULES: BadgeRule[] = [
   },
 ];
 
-function badgeRule(card: CardDto): BadgeRule | undefined {
-  return BADGE_RULES.find((rule) => rule.test(card));
+function badgeRule(card: CardDto, kind: "battlefield" | "hand" | "zone"): BadgeRule | undefined {
+  return BADGE_RULES.find((rule) => rule.test(card, kind));
 }
 
 function badgeColor(key: CardStatusKey): number {
@@ -463,7 +463,6 @@ export class CardSprite extends Container {
   private orderBadgeContainer: Container;
   private orderBadgeBg: Graphics;
   private orderBadgeText: Text;
-  private etbGlow: Graphics;
   private hoverDebugGfx: Graphics;
   private _imageLoaded = false;
   private _imageSettled = false;
@@ -684,9 +683,6 @@ export class CardSprite extends Container {
     this.orderBadgeContainer.addChild(this.orderBadgeText);
     this.orderBadgeContainer.visible = false;
     this.addChild(this.orderBadgeContainer);
-    this.etbGlow = new Graphics();
-    this.etbGlow.visible = false;
-    this.addChild(this.etbGlow);
     this.hoverDebugGfx = new Graphics();
     this.hoverDebugGfx.eventMode = "none";
     this.addChild(this.hoverDebugGfx);
@@ -1616,7 +1612,7 @@ export class CardSprite extends Container {
       card.basePower !== previous.basePower ||
       card.baseToughness !== previous.baseToughness ||
       card.damage !== previous.damage;
-    const badgeChanged = badgeRule(card) !== badgeRule(previous);
+    const badgeChanged = badgeRule(card, this.kind) !== badgeRule(previous, this.kind);
     const countersChanged = !sameCounters(card.counters, previous.counters);
     const keywordsChanged = !sameStrings(card.keywords, previous.keywords);
     const filterChanged =
@@ -1952,24 +1948,6 @@ export class CardSprite extends Container {
     shown.forEach((kw) => addChip(truncateChipLabel(kw)));
     if (hidden > 0) addChip(`+${hidden}`);
   }
-  setEntryGlowAlpha(alpha: number): void {
-    if (alpha <= 0) {
-      if (this.etbGlow.visible) {
-        this.etbGlow.visible = false;
-        this.etbGlow.clear();
-      }
-      return;
-    }
-    this.etbGlow.visible = true;
-    this.etbGlow.clear();
-    this.etbGlow.roundRect(-2, -2, this.cw + 4, this.ch + 4, CARD_RADIUS + 2);
-    this.etbGlow.stroke({
-      color: hexToNum(activeTheme.gameTheme.cardRing),
-      width: 3,
-      alpha,
-    });
-  }
-
   private stackBadgeTap: (() => void) | null = null;
 
   setStackBadgeInteractive(onTap: (() => void) | null): void {
@@ -2061,7 +2039,7 @@ export class CardSprite extends Container {
       this.ch - th - 3 - (this.frameTypeBandH > 0 ? this.frameTypeBandH + 1 : 0) + th / 2;
   }
   private updateBadge(): void {
-    const rule = badgeRule(this.card);
+    const rule = badgeRule(this.card, this.kind);
     if (!rule) {
       this.badgeContainer.visible = false;
       return;

@@ -85,6 +85,7 @@ export class StackLayer implements StackAnchorProvider {
   private headWaitCardId: string | null = null;
   private headWaitStartedAt = 0;
   private prevCardIds = new Set<string>();
+  private prevTopCardId: string | null = null;
   private builtCardWidth: number = GAME_CARD_SIZES.preview.width;
   private prevFanOut: boolean | null = null;
 
@@ -279,9 +280,20 @@ export class StackLayer implements StackAnchorProvider {
       this.callbacks.onHover(nextHoveredId);
     }
 
+    const prevTopId = this.prevTopCardId;
+    const nextTopCard = spec.cards[spec.cards.length - 1] ?? null;
+    this.prevTopCardId = nextTopCard?.id ?? null;
     const newCards = spec.cards.filter((c) => !this.prevCardIds.has(c.id));
     const hasNewCard = newCards.length > 0;
+    const prevTopRemoved =
+      prevTopId !== null && !incoming.has(prevTopId) && !replacements.has(prevTopId);
+    const shouldReflashTop =
+      prevTopRemoved && nextTopCard !== null && this.prevCardIds.has(nextTopCard.id);
     this.prevCardIds = new Set(spec.cards.map((c) => c.id));
+    if (shouldReflashTop && nextTopCard) {
+      const topSprite = this.sprites.get(nextTopCard.id);
+      if (topSprite && !topSprite.isWaitingToEnter) topSprite.reflashHighlight();
+    }
     if (spec.cards.length === 0) {
       this.clearEntrancePump();
       this.lastRevealAt = 0;

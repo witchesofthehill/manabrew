@@ -81,6 +81,7 @@ export type CompanionLayout =
   | "quad"
   | "four-sides"
   | "five-radial"
+  | "five-pentagon"
   | "five-rows"
   | "six-grid"
   | "six-sides"
@@ -143,6 +144,7 @@ export interface CompanionSession {
   startingLife: number;
   commanderRules: boolean;
   layout: CompanionLayout;
+  fitSeats?: boolean;
   players: CompanionPlayer[];
   gridSeatOrder?: readonly string[];
   history: CompanionEvent[];

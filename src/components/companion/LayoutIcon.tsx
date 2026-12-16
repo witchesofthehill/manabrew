@@ -94,6 +94,20 @@ const SHAPES: Record<CompanionLayout, React.ReactNode> = {
       <rect x="13" y="16" width="8.5" height="5.5" rx={RX} />
     </>
   ),
+  "five-pentagon": (
+    <>
+      <rect x="2.5" y="2.5" width="19" height="5.5" rx={RX} />
+      <circle cx="12" cy="4.4" r="0.8" fill="currentColor" />
+      <rect x="2.5" y="9.25" width="8.5" height="5.5" rx={RX} />
+      <circle cx="4.4" cy="12" r="0.8" fill="currentColor" />
+      <rect x="13" y="9.25" width="8.5" height="5.5" rx={RX} />
+      <circle cx="19.6" cy="12" r="0.8" fill="currentColor" />
+      <rect x="2.5" y="16" width="8.5" height="5.5" rx={RX} />
+      <circle cx="6.75" cy="19.6" r="0.8" fill="currentColor" />
+      <rect x="13" y="16" width="8.5" height="5.5" rx={RX} />
+      <circle cx="17.25" cy="19.6" r="0.8" fill="currentColor" />
+    </>
+  ),
   "five-rows": (
     <>
       <rect x="2.5" y="2.5" width="9" height="8.5" rx={RX} transform="rotate(180 7 6.75)" />

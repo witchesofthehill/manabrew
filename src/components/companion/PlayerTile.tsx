@@ -14,6 +14,7 @@ import { useCompanionStore } from "@/stores/useCompanionStore";
 import { COMPANION_ACCENT_COLORS } from "@/stores/useCompanionStore.constants";
 import type { CompanionPlayer } from "@/stores/useCompanionStore.types";
 import { CommanderArt } from "./CommanderArt";
+import { CommanderDamageDialog } from "./CommanderDamageDialog";
 import { CommanderPickerDialog } from "./CommanderPickerDialog";
 import { GameIcon } from "./GameIcon";
 import { PlayerMenu } from "./PlayerMenu";
@@ -75,7 +76,11 @@ export function PlayerTile({
   const hasCommanderImage = Boolean(
     player.commanders[0]?.imageUrl || player.commanders[1]?.imageUrl,
   );
-  const showDamage = opponents.length > 0 && (commanderRules || hasCommanderArt(opponents));
+  const showDamage =
+    opponents.length > 0 &&
+    (commanderRules ||
+      player.commanders.some(Boolean) ||
+      opponents.some((opponent) => opponent.commanders.some(Boolean)));
   const highestDamage = showDamage
     ? opponents.reduce((highest, source) => {
         const pair = player.commanderDamage[source.id];
@@ -228,38 +233,49 @@ export function PlayerTile({
               )}
             </div>
 
-            <Button
-              ref={resourcesTrigger}
-              type="button"
-              variant="ghost"
-              aria-haspopup="dialog"
-              className="companion-seat-summary pointer-events-auto min-w-0 shrink-0 justify-start px-2 touch:min-h-11"
-              onClick={() =>
-                setReturnToolsFocus(
-                  () => () => resourcesTrigger.current?.focus({ preventScroll: true }),
-                )
-              }
-            >
-              <SlidersHorizontal aria-hidden />
-              <span className="sr-only">Open player tools: </span>
-              <span className="min-w-0 flex-1 truncate text-left">
-                {player.counters.length > 0
-                  ? player.counters
-                      .map((counter) => `${counter.label} ${counter.value}`)
-                      .join(" · ")
-                  : "Player tools"}
-              </span>
-              {highestDamage > 0 && (
-                <span
-                  className="shrink-0 tabular-nums"
-                  title="Highest damage from a single commander"
-                >
-                  <GameIcon icon="crossed-swords" className="mr-1 inline size-3" />
-                  {highestDamage}
+            <div className="companion-seat-summary pointer-events-auto flex min-w-0 shrink-0 items-center gap-1">
+              <Button
+                ref={resourcesTrigger}
+                type="button"
+                variant="ghost"
+                aria-haspopup="dialog"
+                className="min-w-0 flex-1 justify-start px-2 touch:min-h-11"
+                onClick={() =>
+                  setReturnToolsFocus(
+                    () => () => resourcesTrigger.current?.focus({ preventScroll: true }),
+                  )
+                }
+              >
+                <SlidersHorizontal aria-hidden />
+                <span className="sr-only">Open player tools: </span>
+                <span className="min-w-0 flex-1 truncate text-left">
+                  {player.counters.length > 0
+                    ? player.counters
+                        .map((counter) => `${counter.label} ${counter.value}`)
+                        .join(" · ")
+                    : "Player tools"}
                 </span>
+                <ChevronRight aria-hidden />
+              </Button>
+              {showDamage && (
+                <CommanderDamageDialog
+                  player={player}
+                  opponent={opponents[0]}
+                  opponents={opponents}
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0 gap-1 px-2 tabular-nums touch:min-h-11 touch:min-w-11"
+                    aria-label={`Commander damage for ${player.name}${highestDamage > 0 ? `, highest taken: ${highestDamage}` : ""}`}
+                    title="Commander damage"
+                  >
+                    <GameIcon icon="crossed-swords" className="size-4" />
+                    {highestDamage > 0 && highestDamage}
+                  </Button>
+                </CommanderDamageDialog>
               )}
-              <ChevronRight aria-hidden />
-            </Button>
+            </div>
             <PlayerResources
               className="companion-seat-controls max-h-20 shrink-0 overflow-y-auto overscroll-contain"
               player={player}
@@ -334,8 +350,4 @@ function LifeZone({
       {sign}
     </button>
   );
-}
-
-function hasCommanderArt(players: CompanionPlayer[]): boolean {
-  return players.some((p) => p.commanders[0]?.imageUrl);
 }

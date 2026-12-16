@@ -34,6 +34,7 @@ interface DeckTextWorkspaceProps {
   initialText?: string;
   collection?: {
     sources: ReactNode;
+    onPasteSpreadsheet: (text: string) => boolean;
     review: ReactNode;
     notice: (text: string) => ReactNode;
     replace: boolean;
@@ -186,7 +187,7 @@ export function DeckTextWorkspace({
     ? {
         title: "Import collection",
         busy: "Importing cards…",
-        hint: "Paste a card list or import a CSV or TSV file.",
+        hint: "Paste a card list or spreadsheet rows, or choose a CSV or TSV file.",
         review: "Review import",
         confirm: collection.replace ? "Replace collection" : "Confirm import",
       }
@@ -405,7 +406,7 @@ export function DeckTextWorkspace({
               previewActive={!reviewing && !importing}
               onChange={updateText}
               onNativePaste={recordClipboard}
-              onPaste={pasteFromClipboard}
+              onPaste={collection ? undefined : pasteFromClipboard}
             />
 
             {valid ? (
@@ -489,6 +490,12 @@ export function DeckTextWorkspace({
       <DialogContent
         className={cn("grid-cols-[minmax(0,1fr)] max-w-2xl", collection && "@container")}
         {...(!description && { "aria-describedby": undefined })}
+        onPasteCapture={(event) => {
+          if (!collection || reviewing || importing) return;
+          if (!collection.onPasteSpreadsheet(event.clipboardData.getData("text/plain"))) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onEscapeKeyDown={(event) => {
           if (event.isComposing || event.repeat || editor.current?.dismissCompletion()) {
             event.preventDefault();

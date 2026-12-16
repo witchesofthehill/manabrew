@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ClipboardPaste, FileUp, Loader2, TriangleAlert } from "lucide-react";
+import { CheckCircle2, FileUp, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { verifyCardPrintings } from "@/api/hub";
 import { DeckTextWorkspace } from "@/components/editor/DeckTextWorkspace";
@@ -19,8 +19,10 @@ import {
   collectionQuantitiesFromCardList,
   collectionQuantitiesFromPreview,
   parseCollectionFile,
+  parsePastedCollectionFile,
   previewCollectionImport,
   type CollectionImportMapping,
+  type ParsedCollectionFile,
 } from "@/lib/collectionImport";
 import type { ParsedDeckEntry } from "@/lib/deckImport";
 import {
@@ -93,6 +95,9 @@ export function CollectionImportDialog({
   const [restoredOpen, setRestoredOpen] = useState(!!draft);
   const [text, setText] = useState(draft?.text ?? "");
   const [fileName, setFileName] = useState(draft?.fileName ?? "");
+  const [parsed, setParsed] = useState(() =>
+    draft?.fileName ? parseCollectionFile(draft.text) : null,
+  );
   const [mapping, setMapping] = useState(draft?.mapping ?? EMPTY_MAPPING);
   const [mode, setMode] = useState<"merge" | "replace">(draft?.mode ?? "merge");
   const [replaceVersion, setReplaceVersion] = useState<number | null>(null);
@@ -110,7 +115,6 @@ export function CollectionImportDialog({
     completed: 0,
     total: 0,
   });
-  const parsed = useMemo(() => (fileName ? parseCollectionFile(text) : null), [fileName, text]);
   const preview = useMemo(
     () => (parsed ? previewCollectionImport(parsed, mapping) : []),
     [mapping, parsed],
@@ -223,22 +227,21 @@ export function CollectionImportDialog({
     () => collectionQuantitiesFromPreview(validatedPreview),
     [validatedPreview],
   );
-  function loadSpreadsheet(nextText: string, nextFileName = "Pasted spreadsheet") {
+  function loadSpreadsheet(nextText: string, nextFileName: string, parsed?: ParsedCollectionFile) {
     if (!nextText.trim()) return;
-    const nextParsed = parseCollectionFile(nextText);
+    const file = parsed ?? parseCollectionFile(nextText);
     setText(nextText);
     setFileName(nextFileName);
-    setMapping(nextParsed.mapping);
+    setParsed(file);
+    setMapping(file.mapping);
     setPreviewFilter("all");
     setSaveError(undefined);
   }
-  async function pasteSpreadsheet() {
-    try {
-      const clipboard = await navigator.clipboard.readText();
-      if (clipboard.trim()) loadSpreadsheet(clipboard);
-    } catch {
-      toast.error("Couldn't read the clipboard. Choose an export file instead.");
-    }
+  function pasteSpreadsheet(clipboard: string) {
+    const file = parsePastedCollectionFile(clipboard);
+    if (!file) return false;
+    loadSpreadsheet(clipboard, "Pasted spreadsheet", file);
+    return true;
   }
   async function importCardList(
     entries: ParsedDeckEntry[],
@@ -303,6 +306,7 @@ export function CollectionImportDialog({
   function resetAndClose() {
     setText("");
     setFileName("");
+    setParsed(null);
     setMapping(EMPTY_MAPPING);
     setMode("merge");
     setReplaceVersion(null);
@@ -404,16 +408,14 @@ export function CollectionImportDialog({
         initialText={text}
         collection={{
           sources: (
-            <div className="flex flex-wrap gap-2">
+            <>
               {filePicker}
               <Button variant="outline" onClick={() => fileInput.current?.click()}>
                 <FileUp className="size-4" /> Choose an export file
               </Button>
-              <Button variant="outline" onClick={() => void pasteSpreadsheet()}>
-                <ClipboardPaste className="size-4" /> Paste spreadsheet rows
-              </Button>
-            </div>
+            </>
           ),
+          onPasteSpreadsheet: pasteSpreadsheet,
           review: importMode,
           notice: importNotice,
           replace: mode === "replace",

@@ -64,7 +64,7 @@
 
 ### Features
 
-- **My Collection:** Paste a card list and use the same review and printing lookup as deck import. CSV and TSV imports still support column mapping.
+- **My Collection:** Paste directly into Import collection. Card lists use the deck import review and printing lookup. Pasted spreadsheets with recognized headers and CSV or TSV files open column mapping.
 - **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
 - **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.
@@ -98,6 +98,7 @@
 - **Life tracker:** Clear removes the picked Companion from the draft.
 - **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
+- **Life tracker:** Open commander damage directly from a compact seat, then record damage taken or dealt. A commander does not need artwork to track damage.
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 - **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
 

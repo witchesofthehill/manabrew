@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { ArrowRight } from "lucide-react";
+import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
+import { Button } from "@/components/ui/button";
 import { GameIcon } from "./GameIcon";
 import { CommanderArt } from "./CommanderArt";
 import { cn } from "@/lib/utils";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { useCompanionStore } from "@/stores/useCompanionStore";
 import {
   COMPANION_ACCENT_COLORS,
@@ -11,28 +19,80 @@ import {
 } from "@/stores/useCompanionStore.constants";
 import type { CompanionCommanderSlot, CompanionPlayer } from "@/stores/useCompanionStore.types";
 interface CommanderDamageDialogProps {
-  target: CompanionPlayer;
-  source: CompanionPlayer;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  player: CompanionPlayer;
+  opponent: CompanionPlayer;
+  opponents?: CompanionPlayer[];
+  children: ReactElement;
 }
 export function CommanderDamageDialog({
-  target,
-  source,
-  open,
-  onOpenChange,
+  player,
+  opponent,
+  opponents,
+  children,
 }: CommanderDamageDialogProps) {
+  const [open, setOpen] = useState(false);
+  const [opponentId, setOpponentId] = useState(opponent.id);
+  const [dealing, setDealing] = useState(false);
   const oathbreaker = useCompanionStore((s) => s.session?.oathbreaker ?? false);
+  const other = opponents?.find((candidate) => candidate.id === opponentId) ?? opponent;
+  const source = dealing ? player : other;
+  const target = dealing ? other : player;
   const sourceAccent = COMPANION_ACCENT_COLORS[source.accentKey];
   const targetAccent = COMPANION_ACCENT_COLORS[target.accentKey];
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm overflow-y-auto overscroll-contain">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setOpponentId(opponent.id);
+          setDealing(false);
+        }
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent
+        data-modal-panel
+        aria-describedby={undefined}
+        className="max-w-sm overflow-y-auto overscroll-contain"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GameIcon icon="crossed-swords" className="size-5" /> Commander damage
           </DialogTitle>
         </DialogHeader>
+        {open && opponents && opponents.length > 1 && (
+          <AppSelect
+            aria-label="Opponent"
+            prefix="Opponent"
+            value={other.id}
+            onValueChange={setOpponentId}
+          >
+            {opponents.map((candidate) => (
+              <AppSelectOption key={candidate.id} value={candidate.id}>
+                {candidate.name}
+              </AppSelectOption>
+            ))}
+          </AppSelect>
+        )}
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Damage direction">
+          <Button
+            variant={dealing ? "outline" : "selected"}
+            size="sm"
+            aria-pressed={!dealing}
+            onClick={() => setDealing(false)}
+          >
+            Damage taken
+          </Button>
+          <Button
+            variant={dealing ? "selected" : "outline"}
+            size="sm"
+            aria-pressed={dealing}
+            onClick={() => setDealing(true)}
+          >
+            Damage dealt
+          </Button>
+        </div>
         <div className="flex flex-wrap items-center justify-center gap-2.5 text-ui-label">
           <span className="flex min-w-0 items-center gap-1.5 break-words font-semibold">
             <span
@@ -51,7 +111,7 @@ export function CommanderDamageDialog({
           </span>
         </div>
         {open && (
-          <div className="flex flex-col gap-2.5">
+          <div key={`${source.id}:${target.id}`} className="flex flex-col gap-2.5">
             <DamageStepper target={target} source={source} slot={0} accent={sourceAccent} />
             {!oathbreaker && source.commanders[1] && (
               <DamageStepper target={target} source={source} slot={1} accent={sourceAccent} />

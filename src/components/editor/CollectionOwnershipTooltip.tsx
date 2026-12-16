@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { PaperDeckContext, printingLocations } from "./usePaperDeck";
+import { printingCaption } from "@/lib/paperDecks";
 import { Link } from "react-router-dom";
 import { CheckCircle2, ExternalLink, Layers3 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -22,6 +25,8 @@ export function CollectionOwnershipTooltip({
   const ownership = useCardCollectionOwnership(card);
   const summary = useDeckCardOwnership(card);
   const printings = useCardCollectionPrintings(card);
+  const paper = useContext(PaperDeckContext);
+  const zone = paper?.zones.get(card.identity.id);
   if (ownership === "none" || !summary) return null;
   const requiredPrinting = printingLabel(
     card.identity.setCode,
@@ -58,7 +63,10 @@ export function CollectionOwnershipTooltip({
               : `Another printing of ${card.identity.name} owned`
           }
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (zone) paper?.openCard(card.identity.name, zone);
+          }}
         >
           {ownership === "exact" ? (
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -107,16 +115,35 @@ export function CollectionOwnershipTooltip({
               printing.collectorNumber,
               printing.foil,
             );
+            const stockKey = printing.condition
+              ? collectionCardKey(
+                  printing.name,
+                  printing.setCode,
+                  printing.collectorNumber,
+                  printing.foil,
+                  printing.condition,
+                )
+              : key;
             return (
-              <PrintingRow
-                key={`${key}-${index}`}
-                quantity={printing.quantity}
-                label={
-                  printingLabel(printing.setCode, printing.collectorNumber, printing.foil) +
-                  (printing.condition ? ` · ${COLLECTION_CONDITIONS[printing.condition]}` : "")
-                }
-                exact={exactKeys.has(key)}
-              />
+              <div key={`${key}-${index}`}>
+                <PrintingRow
+                  quantity={printing.quantity}
+                  label={
+                    zone
+                      ? printingCaption(stockKey)
+                      : printingLabel(printing.setCode, printing.collectorNumber, printing.foil) +
+                        (printing.condition
+                          ? ` · ${COLLECTION_CONDITIONS[printing.condition]}`
+                          : "")
+                  }
+                  exact={exactKeys.has(key) && (!zone || printing.foil !== undefined)}
+                />
+                {paper && zone && (
+                  <p className="px-2 text-ui-meta text-muted-foreground">
+                    {printingLocations(paper, stockKey, printing.quantity)}
+                  </p>
+                )}
+              </div>
             );
           })}
         </div>

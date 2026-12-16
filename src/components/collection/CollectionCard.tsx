@@ -16,6 +16,10 @@ interface CollectionCardProps {
   foil?: boolean;
   condition?: CollectionCondition;
   quantity: number;
+  assigned: number;
+  locations: string;
+  needsReview: boolean;
+  paperReady: boolean;
   view: "list" | "grid";
   cardWidth: number;
   editorId?: string;
@@ -23,7 +27,7 @@ interface CollectionCardProps {
   onInspect: (card: ScryfallCard) => void;
   onPreview?: (card: DeckCard, anchor: DOMRect) => void;
   onCancelPreview: () => void;
-  onEdit: (trigger: HTMLButtonElement) => void;
+  onEdit: (trigger: HTMLButtonElement, mode?: "paper") => void;
   onHover: (card: DeckCard | null, event: PointerEvent<HTMLElement>) => void;
   onLeave?: () => void;
 }
@@ -34,6 +38,10 @@ export function CollectionCard({
   foil,
   condition,
   quantity,
+  assigned,
+  locations,
+  needsReview,
+  paperReady,
   view,
   cardWidth,
   editorId,
@@ -78,7 +86,7 @@ export function CollectionCard({
         "relative min-w-0",
         grid
           ? "w-full justify-self-center sm:justify-self-start"
-          : "flex items-center gap-2 rounded-md px-2 py-1.5",
+          : "grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0 rounded-md px-2 py-1.5",
         !grid && (editorId ? "bg-selection" : "hover:bg-muted focus-within:bg-muted"),
       )}
       style={grid ? { maxWidth: cardWidth } : undefined}
@@ -102,7 +110,7 @@ export function CollectionCard({
         className={cn(
           "min-w-0 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           onPreview && "touch:select-none touch:[-webkit-touch-callout:none]",
-          grid ? "grid w-full gap-1.5" : "flex min-h-11 flex-1 items-center gap-3",
+          grid ? "grid w-full gap-1.5" : "col-start-1 row-start-1 flex min-h-11 items-center gap-3",
         )}
       >
         <span
@@ -142,11 +150,39 @@ export function CollectionCard({
         </span>
       </button>
       <Button
+        variant="ghost"
+        size="xs"
+        className={cn(
+          "min-w-0 touch:min-h-11 touch:min-w-11 justify-start px-0 text-left text-ui-meta font-normal text-muted-foreground",
+          grid ? "mt-1 w-full" : "col-start-1 row-start-2 ml-13 w-fit max-w-[calc(100%-3.25rem)]",
+        )}
+        title={
+          paperReady
+            ? `${quantity - assigned} available · ${assigned} in decks${locations ? ` · ${locations}` : ""}`
+            : "Sync your collection to manage paper decks"
+        }
+        aria-label={`Manage paper decks for ${displayName}`}
+        data-collection-count=""
+        disabled={saving}
+        onPointerEnter={onLeave}
+        onClick={(event) => onEdit(event.currentTarget, "paper")}
+      >
+        <span className="truncate">
+          {!paperReady
+            ? "Paper decks · Sync required"
+            : needsReview
+              ? `Needs review · ${locations}`
+              : `${quantity - assigned} available${assigned ? ` · ${locations}` : ""}`}
+        </span>
+      </Button>
+      <Button
         variant={editorId ? "selected" : "ghost"}
         size="xs"
         className={cn(
           "shrink-0 px-1.5 font-semibold tabular-nums",
-          grid ? "absolute right-1 top-1 min-w-8" : "min-w-10 touch:min-h-11 touch:min-w-11",
+          grid
+            ? "absolute right-1 top-1 min-w-8"
+            : "col-start-2 row-start-1 row-span-2 min-w-10 touch:min-h-11 touch:min-w-11",
           editorId ? "border-0 shadow-none" : "bg-card text-card-foreground",
         )}
         data-collection-count=""

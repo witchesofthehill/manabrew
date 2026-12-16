@@ -17,6 +17,8 @@ interface CollectionDeleteDialogProps {
   entryCount: number;
   canDelete: boolean;
   stale: boolean;
+  assignedCopies: number;
+  affectedDecks: string;
   recovery?: { label: string; run: () => void };
   recoveryBusy: boolean;
   onDelete: () => Promise<void>;
@@ -27,6 +29,8 @@ export function CollectionDeleteDialog({
   entryCount,
   canDelete,
   stale,
+  assignedCopies,
+  affectedDecks,
   recovery,
   recoveryBusy,
   onDelete,
@@ -34,7 +38,7 @@ export function CollectionDeleteDialog({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
   async function handleDelete() {
-    if (deleting || !canDelete || error) return;
+    if (deleting || !canDelete || assignedCopies > 0 || error) return;
     setError(undefined);
     setDeleting(true);
     try {
@@ -69,6 +73,12 @@ export function CollectionDeleteDialog({
               : "Deleting is unavailable until you review the latest account collection."}
           </DialogDescription>
         </DialogHeader>
+        {assignedCopies > 0 && (
+          <p role="status" className="text-ui-body">
+            {assignedCopies} copies are in {affectedDecks}. Return them from Paper decks before
+            deleting your collection.
+          </p>
+        )}
         {error ? (
           <CollectionSyncNotice title={error} action={recovery} busy={recoveryBusy} />
         ) : recovery ? (
@@ -93,7 +103,7 @@ export function CollectionDeleteDialog({
           </Button>
           <Button
             variant="destructive"
-            disabled={deleting || !canDelete || !!error}
+            disabled={deleting || !canDelete || assignedCopies > 0 || !!error}
             onClick={() => void handleDelete()}
           >
             {deleting ? <LoaderCircle className="animate-spin" /> : <Trash2 className="h-4 w-4" />}

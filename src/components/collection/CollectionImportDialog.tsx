@@ -51,6 +51,7 @@ interface CollectionImportDialogProps {
   canImport: boolean;
   canReplace: boolean;
   collectionVersion: number;
+  assignmentNotice?: string;
   recovery?: { label: string; run: () => void };
   recoveryBusy: boolean;
   open: boolean;
@@ -77,6 +78,7 @@ export function CollectionImportDialog({
   canImport,
   canReplace,
   collectionVersion,
+  assignmentNotice,
   recovery,
   recoveryBusy,
   open,
@@ -395,6 +397,7 @@ export function CollectionImportDialog({
           }}
         />
       </div>
+      {assignmentNotice && <p className="text-ui-meta text-muted-foreground">{assignmentNotice}</p>}
     </fieldset>
   );
   if (!parsed) {

@@ -42,6 +42,8 @@ import {
 } from "@/components/editor/ScryfallQueryEditor";
 import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { Button } from "@/components/ui/button";
+import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
+import type { PaperAssignment } from "@/api/hubTypes";
 import {
   Dialog,
   DialogClose,
@@ -76,17 +78,23 @@ import {
   COLLECTION_CONDITIONS,
   collectionCardKey,
   collectionQuantityForName,
-  moveCollectionCopies,
   parseCollectionCardKey,
   paperPrinting,
   type CollectionCondition,
 } from "@/lib/collection";
 import { registerEscapeHandler } from "@/lib/escapeKey";
+import { indexAssignments, paperReviewKeys } from "@/lib/paperDecks";
 import { DECK_EDITOR_PREVIEW_QUERY, REDUCED_MOTION_QUERY } from "@/lib/responsive";
 import { cn } from "@/lib/utils";
 import { deckCardToPreviewDto, scryfallDisplayName } from "@/lib/scryfall.utils";
 import { useAuthStore } from "@/stores/useAuthStore";
-import { PendingCollectionSyncError, useCollectionStore } from "@/stores/useCollectionStore";
+import {
+  CollectionReplacementError,
+  paperReady,
+  PendingCollectionSyncError,
+  useCollectionStore,
+} from "@/stores/useCollectionStore";
+import { useAccountDecksStore } from "@/stores/useAccountDecksStore";
 import { useSignInDialog } from "@/stores/useSignInDialogStore";
 import type { DeckCard } from "@/protocol/deck";
 import type { ScryfallCard } from "@/types/scryfall";
@@ -190,6 +198,8 @@ export default function MyCollection() {
 }
 
 const EMPTY_COLLECTION: Record<string, number> = {};
+const EMPTY_ASSIGNMENTS: PaperAssignment[] = [];
+const EMPTY_PAPER_DECK_IDS: string[] = [];
 const COMPACT_COLLECTION_CARD_SIZE = 3;
 
 function CollectionInventory({
@@ -212,6 +222,75 @@ function CollectionInventory({
     !sessionExpired && state.accountId === accountId ? state.quantities : EMPTY_COLLECTION,
   );
   const setQuantity = useCollectionStore((state) => state.setQuantity);
+  const changePrinting = useCollectionStore((state) => state.changePrinting);
+  const ready = useCollectionStore(paperReady) && !sessionExpired;
+  const assignments = useCollectionStore((state) =>
+    !sessionExpired && state.accountId === accountId ? state.assignments : EMPTY_ASSIGNMENTS,
+  );
+  const paperDeckIds = useCollectionStore((state) =>
+    !sessionExpired && state.accountId === accountId ? state.paperDeckIds : EMPTY_PAPER_DECK_IDS,
+  );
+  const details = useAccountDecksStore((state) =>
+    state.accountId === accountId ? state.details : undefined,
+  );
+  const refreshingDecks = useAccountDecksStore((state) => state.loading);
+  const loadDeck = useAccountDecksStore((state) => state.load);
+  const [paperDeckLoad, setPaperDeckLoad] = useState({ loading: false, error: false, attempt: 0 });
+  useEffect(() => {
+    if (!ready || refreshingDecks || paperDeckIds.length === 0) return;
+    let active = true;
+    setPaperDeckLoad((current) => ({ ...current, loading: true, error: false }));
+    void Promise.all(paperDeckIds.map((id) => loadDeck(id))).then(
+      () => {
+        if (active) setPaperDeckLoad((current) => ({ ...current, loading: false }));
+      },
+      () => {
+        if (active) setPaperDeckLoad((current) => ({ ...current, loading: false, error: true }));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [ready, refreshingDecks, paperDeckIds, loadDeck, paperDeckLoad.attempt]);
+  const deckNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const id of paperDeckIds) {
+      const detail = details?.[id];
+      if (detail) names.set(id, detail.deck.name);
+    }
+    return names;
+  }, [details, paperDeckIds]);
+  const assignmentIndex = useMemo(() => indexAssignments(assignments), [assignments]);
+  const reviewReady = ready && deckNames.size === paperDeckIds.length;
+  const reviewKeys = useMemo(() => {
+    const all = new Set<string>();
+    const perDeck = new Map<string, Set<string>>();
+    const byDeck = new Map<string, PaperAssignment[]>();
+    for (const row of assignments) {
+      const rows = byDeck.get(row.deckId);
+      if (rows) rows.push(row);
+      else byDeck.set(row.deckId, [row]);
+    }
+    for (const [id, rows] of byDeck) {
+      const deck = details?.[id]?.deck;
+      if (!deck) continue;
+      const keys = paperReviewKeys(deck, rows);
+      perDeck.set(id, keys);
+      for (const key of keys) all.add(key);
+    }
+    return { all, perDeck };
+  }, [assignments, details]);
+  const assignedCopies = useMemo(
+    () => assignments.reduce((sum, row) => sum + row.quantity, 0),
+    [assignments],
+  );
+  const affectedDecks = useMemo(
+    () =>
+      [...new Set(assignments.map((row) => row.deckId))]
+        .map((id) => deckNames.get(id) ?? `Paper deck ${id.slice(0, 8)}`)
+        .join(", "),
+    [assignments, deckNames],
+  );
   const mergeQuantities = useCollectionStore((state) => state.mergeQuantities);
   const replaceQuantities = useCollectionStore((state) => state.replaceQuantities);
   const version = useCollectionStore((state) => state.version);
@@ -251,13 +330,23 @@ function CollectionInventory({
   const inventoryRef = useRef<HTMLDivElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
   const restoreEntryFocus = useRef(false);
-  const [editing, setEditing] = useState<{ cardKey: string; quantity: number }>();
+  const [editing, setEditing] = useState<{
+    cardKey: string;
+    quantity: number;
+    version: number;
+    mode?: "paper";
+  }>();
   const [detailCard, setDetailCard] = useState<ScryfallCard | null>(null);
   const [savingEntry, setSavingEntry] = useState(false);
   const [deleteVersion, setDeleteVersion] = useState<number | null>(null);
   const syncReviewReturnFocus = useRef<{ trigger: HTMLElement; dialog: HTMLElement | null }>(null);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [view, setView] = useState<"list" | "grid">("grid");
+  const [paperFilter, setPaperFilter] = useState("all");
+  const [selectedDeck, setPaperDeckFilter] = useState("all");
+  const paperDeckFilter = paperDeckIds.includes(selectedDeck) ? selectedDeck : "all";
+  const filteredReview =
+    paperDeckFilter === "all" ? reviewKeys.all : reviewKeys.perDeck.get(paperDeckFilter);
   const [preferredCardSize, setCardSize] = useState<number>();
   const cardSize =
     preferredCardSize ?? (desktop ? DEFAULT_CARD_SIZE : COMPACT_COLLECTION_CARD_SIZE);
@@ -275,17 +364,52 @@ function CollectionInventory({
   const collectionRows = useMemo(
     () =>
       Object.entries(quantities)
-        .map(([cardKey, quantity]) => ({ cardKey, quantity, ...parseCollectionCardKey(cardKey) }))
+        .map(([cardKey, quantity]) => {
+          const allocated = assignmentIndex.get(cardKey) ?? EMPTY_ASSIGNMENTS;
+          const assigned = allocated.reduce((sum, row) => sum + row.quantity, 0);
+          const locations = !allocated.length
+            ? ""
+            : [...new Set(allocated.map((row) => row.deckId))]
+                .map((id) => deckNames.get(id) ?? `Paper deck ${id.slice(0, 8)}`)
+                .join(", ");
+          return {
+            cardKey,
+            quantity,
+            assigned,
+            locations,
+            ...parseCollectionCardKey(cardKey),
+          };
+        })
         .sort((a, b) => a.name.localeCompare(b.name) || a.cardKey.localeCompare(b.cardKey)),
-    [quantities],
+    [quantities, assignmentIndex, deckNames],
   );
   const rows = useMemo(
     () =>
-      collectionRows.filter(({ name, setCode }) =>
-        `${name} ${setCode ?? ""}`.includes(query.trim().toLowerCase()),
+      collectionRows.filter(
+        ({ name, setCode, cardKey, quantity, assigned }) =>
+          `${name} ${setCode ?? ""}`.includes(query.trim().toLowerCase()) &&
+          (!ready ||
+            paperFilter === "all" ||
+            (paperFilter === "available" && quantity > assigned) ||
+            (paperFilter === "in-decks" && assigned > 0) ||
+            (paperFilter === "fully-assigned" && assigned >= quantity) ||
+            (paperFilter === "review" && (!reviewReady || filteredReview?.has(cardKey)))) &&
+          (!ready ||
+            paperDeckFilter === "all" ||
+            assignmentIndex.get(cardKey)?.some((row) => row.deckId === paperDeckFilter)),
       ),
-    [collectionRows, query],
+    [
+      collectionRows,
+      query,
+      ready,
+      reviewReady,
+      filteredReview,
+      paperFilter,
+      paperDeckFilter,
+      assignmentIndex,
+    ],
   );
+  const hasFilters = !!query.trim() || paperFilter !== "all" || paperDeckFilter !== "all";
   const canBrowse = !sessionExpired && accountLoaded;
   const canEdit =
     canBrowse &&
@@ -295,7 +419,8 @@ function CollectionInventory({
     syncError !== "unconfirmed" &&
     (syncError !== "storage" || pending);
   const canReplace = canEdit && !pending && !syncError;
-  const firstUse = canReplace && collectionRows.length === 0 && !writeFailed;
+  const firstUse =
+    canReplace && collectionRows.length === 0 && paperDeckIds.length === 0 && !writeFailed;
   const showLanding = firstUse && !browser.open;
   const browseOpen = canBrowse && browser.open;
   const showPreviewRail = canBrowse && widePreview && !showLanding;
@@ -487,16 +612,22 @@ function CollectionInventory({
     </DialogTrigger>
   );
   const visibleRows = rows.slice(0, visibleRowCount);
-  const editedRow = editing && visibleRows.find((row) => row.cardKey === editing.cardKey);
+  const editedRow = editing && collectionRows.find((row) => row.cardKey === editing.cardKey);
+  const editingOutsideFilter =
+    !!editedRow && !rows.some((row) => row.cardKey === editedRow.cardKey);
+  if (editedRow && !visibleRows.some((row) => row.cardKey === editedRow.cardKey))
+    visibleRows.push(editedRow);
   const quantityBlocked =
-    editing && editedRow?.quantity !== editing.quantity
-      ? "The copy count changed. Close this editor and reopen the card."
+    editing && (editedRow?.quantity !== editing.quantity || editing.version !== version)
+      ? "Your collection or paper decks changed. Close this editor and reopen the card."
       : !canEdit
         ? "Reload or sync your collection before editing this entry."
         : undefined;
   const detailsBlocked =
     quantityBlocked ??
-    (!canReplace ? "Sync your collection before changing finish or condition." : undefined);
+    (!canReplace || !ready
+      ? "Sync your collection before changing finish or condition."
+      : undefined);
 
   useLayoutEffect(() => {
     if (editing || savingEntry || !restoreEntryFocus.current) return;
@@ -515,6 +646,13 @@ function CollectionInventory({
     restoreEntryFocus.current = true;
     setEditing(undefined);
   }
+
+  useEffect(() => {
+    if (editing && !editedRow && !savingEntry) {
+      restoreEntryFocus.current = true;
+      setEditing(undefined);
+    }
+  }, [editing, editedRow, savingEntry]);
 
   async function saveEntry(write: () => Promise<void>) {
     setSavingEntry(true);
@@ -649,7 +787,11 @@ function CollectionInventory({
     }
   }
   async function deleteCollection() {
-    if (deleteVersion === null) return;
+    if (deleteVersion === null || !ready || assignedCopies > 0) {
+      throw new CollectionReplacementError(
+        "Return assigned copies and sync your collection before deleting it.",
+      );
+    }
     await replaceQuantities({}, accountId, deleteVersion);
     setQuery("");
     toast.success("Collection deleted");
@@ -797,8 +939,14 @@ function CollectionInventory({
                         )}
                       </>
                     )}
-                    <CollectionSummary rows={collectionRows} />
-                    {query.trim() && rows.length > 0 && (
+                    <CollectionSummary
+                      rows={collectionRows}
+                      assigned={assignedCopies}
+                      paperDeckCount={paperDeckIds.length}
+                      needsReview={reviewReady ? reviewKeys.all.size : null}
+                      ready={ready}
+                    />
+                    {hasFilters && rows.length > 0 && (
                       <span
                         role="status"
                         className="shrink-0 whitespace-nowrap text-ui-meta text-muted-foreground tabular-nums"
@@ -807,6 +955,61 @@ function CollectionInventory({
                       </span>
                     )}
                   </div>
+                  {!firstUse && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AppSelect
+                        prefix="Copies"
+                        value={paperFilter}
+                        disabled={!ready}
+                        onValueChange={(value) => {
+                          setPaperFilter(value);
+                          setVisibleRowCount(100);
+                        }}
+                      >
+                        <AppSelectOption value="all">All copies</AppSelectOption>
+                        <AppSelectOption value="available">Available</AppSelectOption>
+                        <AppSelectOption value="in-decks">In paper decks</AppSelectOption>
+                        <AppSelectOption value="fully-assigned">Fully assigned</AppSelectOption>
+                        <AppSelectOption value="review" disabled={!reviewReady}>
+                          Needs review
+                        </AppSelectOption>
+                      </AppSelect>
+                      <AppSelect
+                        prefix="Paper deck"
+                        value={paperDeckFilter}
+                        disabled={!ready}
+                        className="max-w-full"
+                        onValueChange={(value) => {
+                          setPaperDeckFilter(value);
+                          setVisibleRowCount(100);
+                        }}
+                      >
+                        <AppSelectOption value="all">All paper decks</AppSelectOption>
+                        {paperDeckIds.map((id) => (
+                          <AppSelectOption key={id} value={id}>
+                            {deckNames.get(id) ??
+                              (paperDeckLoad.error
+                                ? `Paper deck ${id.slice(0, 8)}`
+                                : "Loading paper deck…")}
+                          </AppSelectOption>
+                        ))}
+                      </AppSelect>
+                      {hasFilters && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setQuery("");
+                            setPaperFilter("all");
+                            setPaperDeckFilter("all");
+                            setVisibleRowCount(100);
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </CardBrowsePanel.Toolbar>
               </div>
             )}
@@ -816,6 +1019,51 @@ function CollectionInventory({
                 busy={!sessionExpired && loading}
                 className="mb-3"
               />
+              {paperDeckIds.length > 0 && (
+                <CollectionSyncNotice
+                  title={
+                    !ready
+                      ? "Sync your collection before managing paper decks"
+                      : paperDeckLoad.error
+                        ? "Couldn’t load paper deck details"
+                        : paperDeckLoad.loading
+                          ? "Loading paper deck details…"
+                          : undefined
+                  }
+                  description={
+                    !ready
+                      ? "Paper filters are paused. Your full collection stays visible."
+                      : paperDeckLoad.error
+                        ? "Locations stay reserved. Reload deck details to check cards that need review."
+                        : undefined
+                  }
+                  busy={ready && paperDeckLoad.loading}
+                  action={
+                    ready && paperDeckLoad.error
+                      ? {
+                          label: "Reload paper decks",
+                          run: () =>
+                            setPaperDeckLoad((current) => ({
+                              ...current,
+                              attempt: current.attempt + 1,
+                            })),
+                        }
+                      : undefined
+                  }
+                  className="mb-3"
+                />
+              )}
+              {canBrowse && !loading && !firstUse && collectionRows.length === 0 && (
+                <p className="py-8 text-center text-ui-body text-muted-foreground">
+                  No collection copies yet. Add cards, then open Paper decks on a card to assign
+                  copies.
+                </p>
+              )}
+              {editingOutsideFilter && (
+                <p role="status" className="mb-3 text-ui-meta text-muted-foreground">
+                  The open entry does not match your filters. It stays visible until you close it.
+                </p>
+              )}
               {showLanding && (
                 <section
                   className={cn(
@@ -862,17 +1110,19 @@ function CollectionInventory({
               {!loading && collectionRows.length > 0 && rows.length === 0 && (
                 <div className="space-y-2 py-8 text-center">
                   <p role="status" className="text-ui-body text-muted-foreground">
-                    No cards match your search.
+                    No cards match your search or paper deck filters.
                   </p>
                   <Button
                     variant="ghost"
                     onClick={() => {
                       setQuery("");
+                      setPaperFilter("all");
+                      setPaperDeckFilter("all");
                       setVisibleRowCount(100);
                       queryInputRef.current?.element?.focus();
                     }}
                   >
-                    Clear search
+                    Clear filters
                   </Button>
                 </div>
               )}
@@ -894,7 +1144,17 @@ function CollectionInventory({
                 >
                   {/* Dense placement fills the rest of the selected row before its full-width editor. */}
                   {visibleRows.map(
-                    ({ cardKey, name, setCode, collectorNumber, foil, condition, quantity }) => (
+                    ({
+                      cardKey,
+                      name,
+                      setCode,
+                      collectorNumber,
+                      foil,
+                      condition,
+                      quantity,
+                      assigned,
+                      locations,
+                    }) => (
                       <Fragment key={cardKey}>
                         <CollectionCard
                           name={name}
@@ -903,6 +1163,10 @@ function CollectionInventory({
                           foil={foil}
                           condition={condition}
                           quantity={quantity}
+                          assigned={assigned}
+                          locations={locations}
+                          needsReview={!!filteredReview?.has(cardKey)}
+                          paperReady={ready}
                           view={view}
                           cardWidth={cardWidth}
                           editorId={cardKey === editedRow?.cardKey ? editId : undefined}
@@ -913,13 +1177,21 @@ function CollectionInventory({
                           }}
                           onPreview={showTouchPreview}
                           onCancelPreview={dismiss}
-                          onEdit={(trigger) => {
+                          onEdit={(trigger, mode) => {
                             if (cardKey === editedRow?.cardKey) {
-                              closeEntry();
+                              if (mode === "paper") {
+                                const tab = document
+                                  .getElementById(editId)
+                                  ?.querySelector<HTMLButtonElement>("[data-paper-mode]");
+                                tab?.click();
+                                tab?.focus({ preventScroll: true });
+                              } else {
+                                closeEntry();
+                              }
                             } else {
                               editTrigger.current = trigger;
                               if (!widePreview) dismiss();
-                              setEditing({ cardKey, quantity });
+                              setEditing({ cardKey, quantity, version, mode });
                             }
                           }}
                           onHover={(card, event) => {
@@ -936,7 +1208,11 @@ function CollectionInventory({
                         />
                         {editing && editing.cardKey === cardKey && (
                           <CollectionEntryEditor
+                            key={cardKey}
                             id={editId}
+                            initialMode={editing.mode}
+                            assignments={assignmentIndex.get(cardKey) ?? EMPTY_ASSIGNMENTS}
+                            deckNames={deckNames}
                             cardKey={cardKey}
                             quantity={editing.quantity}
                             quantityBlocked={quantityBlocked}
@@ -948,12 +1224,14 @@ function CollectionInventory({
                                 setQuantity(cardKey, nextQuantity, accountId, editing.quantity),
                               )
                             }
-                            onSaveDetails={(nextCardKey, copies) =>
+                            onSaveDetails={(nextCardKey, copies, assignmentsToMove) =>
                               saveEntry(() =>
-                                replaceQuantities(
-                                  moveCollectionCopies(quantities, cardKey, nextCardKey, copies),
-                                  accountId,
-                                  version,
+                                changePrinting(
+                                  cardKey,
+                                  nextCardKey,
+                                  copies,
+                                  assignmentsToMove,
+                                  editing.version,
                                 ),
                               )
                             }
@@ -964,14 +1242,14 @@ function CollectionInventory({
                   )}
                 </div>
               )}
-              {visibleRows.length < rows.length && (
+              {visibleRowCount < rows.length && (
                 <div className="flex justify-center py-4">
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setVisibleRowCount((count) => count + 100)}
                   >
-                    Show 100 more · {rows.length - visibleRows.length} remaining
+                    Show 100 more · {rows.length - visibleRowCount} remaining
                   </Button>
                 </div>
               )}
@@ -1031,6 +1309,11 @@ function CollectionInventory({
         canImport={canEdit}
         canReplace={canReplace}
         collectionVersion={version}
+        assignmentNotice={
+          assignedCopies > 0
+            ? `${assignedCopies} copies are in ${affectedDecks}. A replacement must keep every assigned copy under its exact printing, finish, and condition. Adding to the collection keeps all assignments.`
+            : undefined
+        }
         recovery={recovery}
         recoveryBusy={!sessionExpired && loading}
         open={importOpen}
@@ -1045,7 +1328,15 @@ function CollectionInventory({
         open={deleteVersion !== null}
         onOpenChange={(open) => setDeleteVersion(open ? version : null)}
         entryCount={collectionRows.length}
-        canDelete={canReplace && collectionRows.length > 0 && version === deleteVersion}
+        canDelete={
+          canReplace &&
+          ready &&
+          assignedCopies === 0 &&
+          collectionRows.length > 0 &&
+          version === deleteVersion
+        }
+        assignedCopies={assignedCopies}
+        affectedDecks={affectedDecks}
         stale={deleteVersion !== null && version !== deleteVersion}
         recovery={recovery}
         recoveryBusy={!sessionExpired && loading}

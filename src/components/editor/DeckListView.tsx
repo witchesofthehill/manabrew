@@ -76,6 +76,7 @@ import { useIsUnsupported } from "@/stores/useCardSupportStore";
 import { useIsComboCard, useIsGameChangerCard } from "@/stores/useDeckAnalysisStore";
 import { useCardCollectionOwnership, useDeckCardOwnership } from "./useCardCollectionOwnership";
 import { CollectionOwnershipTooltip } from "./CollectionOwnershipTooltip";
+import { PaperDeckContext } from "./usePaperDeck";
 function ownershipHighlight(ownership: "exact" | "other" | "none", surface: "stack" | "grid") {
   return cn(
     ownership === "exact" && "outline outline-2 outline-legality-legal/60",
@@ -549,6 +550,8 @@ export function CardContextMenu({
   selected,
   onToggleSelection,
 }: CardContextMenuProps) {
+  const paper = useContext(PaperDeckContext);
+  const paperZone = paper?.zones.get(card.identity.id);
   const focusMoved = useRef(false);
   const menuPress = useRef<LongPressTimer | null>(null);
   const menuOpenedOnPress = useRef(false);
@@ -609,6 +612,17 @@ export function CardContextMenu({
           focusMoved.current = false;
         }}
       >
+        {paper && paperZone && (
+          <ContextMenuItem
+            onSelect={() => {
+              focusMoved.current = true;
+              paper.openCard(card.identity.name, paperZone);
+            }}
+          >
+            <ArrowRightLeft className="mr-2 h-3.5 w-3.5" />
+            {paper.deckId ? "Manage paper copies" : "View copy locations"}
+          </ContextMenuItem>
+        )}
         {onToggleSelection && (
           <ContextMenuItem onSelect={onToggleSelection}>
             <Check className="mr-2 h-3.5 w-3.5" /> {selected ? "Deselect card" : "Select card"}

@@ -1,5 +1,5 @@
 import { assessBracket } from "@/lib/brackets";
-import { fetchGameChangers } from "@/lib/gameChangers";
+import { fetchExtraTurnCards, fetchGameChangers } from "@/lib/gameChangers";
 import { findMyCombos } from "@/api/commanderSpellbook";
 import { fetchComboVotes } from "@/api/edhrec";
 import { STORAGE_KEYS } from "@/lib/constants";
@@ -10,7 +10,7 @@ import type { QueuedDeck } from "@/types/server";
 export const ANALYSIS_CONCURRENCY = 4;
 
 /** Bump when `assessBracket` changes, so every stored bracket is recomputed. */
-export const DECK_BRACKET_CACHE_VERSION = 1;
+export const DECK_BRACKET_CACHE_VERSION = 2;
 const DECK_BRACKET_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DECK_BRACKET_CACHE_LIMIT = 500;
 
@@ -89,7 +89,10 @@ export function hasFreshDeckBracket(deck: Deck): boolean {
 /** `complete` is false when combo data was missing and the bracket is a fallback
  *  estimate. Only complete results are stored across sessions. */
 async function assessDeckBracket(deck: Deck): Promise<{ bracket: number; complete: boolean }> {
-  const gameChangers = await fetchGameChangers();
+  const [gameChangers, extraTurns] = await Promise.all([
+    fetchGameChangers(),
+    fetchExtraTurnCards(),
+  ]);
   try {
     const combos = await findMyCombos(
       (deck.commanders ?? []).map((c) => c.identity.name),
@@ -97,12 +100,13 @@ async function assessDeckBracket(deck: Deck): Promise<{ bracket: number; complet
     );
     const community = await fetchComboVotes(combos.included);
     return {
-      bracket: assessBracket(deck, gameChangers, combos.included, community.votes).bracket,
+      bracket: assessBracket(deck, gameChangers, extraTurns, combos.included, community.votes)
+        .bracket,
       complete: !community.unavailable,
     };
   } catch (error) {
     console.warn("[matchmaking] combo analysis failed, using Game Changers only", error);
-    return { bracket: assessBracket(deck, gameChangers, []).bracket, complete: false };
+    return { bracket: assessBracket(deck, gameChangers, extraTurns, []).bracket, complete: false };
   }
 }
 

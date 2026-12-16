@@ -72,7 +72,7 @@ export function CardAnalysisBadges({
       {isGameChanger && (
         <div
           className="rounded-full bg-pt-lethal/90 text-white p-0.5 shadow"
-          title={`Game Changer \u2014 restricted to bracket 3+`}
+          title={`Game Changer: up to 3 in Bracket 3, up to 6 in Bracket 4`}
         >
           <Gem className="h-3 w-3" />
         </div>

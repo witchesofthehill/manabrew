@@ -14,11 +14,13 @@ import { useCompanionStore } from "@/stores/useCompanionStore";
 import { COMPANION_ACCENT_COLORS } from "@/stores/useCompanionStore.constants";
 import type { CompanionPlayer } from "@/stores/useCompanionStore.types";
 import { CommanderArt } from "./CommanderArt";
-import { CommanderDamageDialog } from "./CommanderDamageDialog";
 import { CommanderPickerDialog } from "./CommanderPickerDialog";
+import { CommanderTaxRail } from "./CommanderTaxRail";
+import { CountersRail } from "./CountersRail";
 import { GameIcon } from "./GameIcon";
 import { PlayerMenu } from "./PlayerMenu";
 import { PlayerResources } from "./PlayerResources";
+import { StatusChips } from "./StatusChips";
 import { TapFlash } from "./TapFlash";
 import { toRadians } from "./layouts/freePosition";
 import { usePressHold } from "./usePressHold";
@@ -81,14 +83,6 @@ export function PlayerTile({
     (commanderRules ||
       player.commanders.some(Boolean) ||
       opponents.some((opponent) => opponent.commanders.some(Boolean)));
-  const highestDamage = showDamage
-    ? opponents.reduce((highest, source) => {
-        const pair = player.commanderDamage[source.id];
-        return pair
-          ? pair.reduce<number>((max, damage) => Math.max(max, damage ?? 0), highest)
-          : highest;
-      }, 0)
-    : 0;
   const activeRing = isActive
     ? `0 0 0 2px var(--foreground), 0 0 0 4px ${accent}`
     : `0 0 0 1px ${accent}`;
@@ -233,13 +227,13 @@ export function PlayerTile({
               )}
             </div>
 
-            <div className="companion-seat-summary pointer-events-auto flex min-w-0 shrink-0 items-center gap-1">
+            <div className="companion-seat-summary pointer-events-auto flex min-w-0 shrink-0 items-center">
               <Button
                 ref={resourcesTrigger}
                 type="button"
                 variant="ghost"
                 aria-haspopup="dialog"
-                className="min-w-0 flex-1 justify-start px-2 touch:min-h-11"
+                className="group min-w-0 flex-1 justify-start gap-1.5 px-2 hover:bg-transparent touch:min-h-11"
                 onClick={() =>
                   setReturnToolsFocus(
                     () => () => resourcesTrigger.current?.focus({ preventScroll: true }),
@@ -247,34 +241,17 @@ export function PlayerTile({
                 }
               >
                 <SlidersHorizontal aria-hidden />
-                <span className="sr-only">Open player tools: </span>
-                <span className="min-w-0 flex-1 truncate text-left">
-                  {player.counters.length > 0
-                    ? player.counters
-                        .map((counter) => `${counter.label} ${counter.value}`)
-                        .join(" · ")
-                    : "Player tools"}
+                <span className="sr-only">Open player tools for {player.name}. </span>
+                <span className="flex h-5 min-w-0 flex-1 content-start flex-wrap gap-1 overflow-hidden">
+                  <CountersRail playerId={player.id} counters={player.counters} compact />
+                  <StatusChips player={player} compact />
+                  <span aria-hidden className="hidden min-w-0 truncate only:block">
+                    Player tools
+                  </span>
                 </span>
-                <ChevronRight aria-hidden />
+                <CommanderTaxRail player={player} commanderRules={commanderRules} compact />
+                <ChevronRight aria-hidden className="group-hover:text-primary" />
               </Button>
-              {showDamage && (
-                <CommanderDamageDialog
-                  player={player}
-                  opponent={opponents[0]}
-                  opponents={opponents}
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="shrink-0 gap-1 px-2 tabular-nums touch:min-h-11 touch:min-w-11"
-                    aria-label={`Commander damage for ${player.name}${highestDamage > 0 ? `, highest taken: ${highestDamage}` : ""}`}
-                    title="Commander damage"
-                  >
-                    <GameIcon icon="crossed-swords" className="size-4" />
-                    {highestDamage > 0 && highestDamage}
-                  </Button>
-                </CommanderDamageDialog>
-              )}
             </div>
             <PlayerResources
               className="companion-seat-controls max-h-20 shrink-0 overflow-y-auto overscroll-contain"

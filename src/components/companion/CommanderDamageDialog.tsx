@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { ArrowRight } from "lucide-react";
-import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import { Button } from "@/components/ui/button";
 import { GameIcon } from "./GameIcon";
 import { CommanderArt } from "./CommanderArt";
@@ -21,38 +20,26 @@ import type { CompanionCommanderSlot, CompanionPlayer } from "@/stores/useCompan
 interface CommanderDamageDialogProps {
   player: CompanionPlayer;
   opponent: CompanionPlayer;
-  opponents?: CompanionPlayer[];
   children: ReactElement;
 }
-export function CommanderDamageDialog({
-  player,
-  opponent,
-  opponents,
-  children,
-}: CommanderDamageDialogProps) {
+export function CommanderDamageDialog({ player, opponent, children }: CommanderDamageDialogProps) {
   const [open, setOpen] = useState(false);
-  const [opponentId, setOpponentId] = useState(opponent.id);
   const [dealing, setDealing] = useState(false);
   const oathbreaker = useCompanionStore((s) => s.session?.oathbreaker ?? false);
-  const other = opponents?.find((candidate) => candidate.id === opponentId) ?? opponent;
-  const source = dealing ? player : other;
-  const target = dealing ? other : player;
+  const source = dealing ? player : opponent;
+  const target = dealing ? opponent : player;
   const sourceAccent = COMPANION_ACCENT_COLORS[source.accentKey];
   const targetAccent = COMPANION_ACCENT_COLORS[target.accentKey];
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (next) {
-          setOpponentId(opponent.id);
-          setDealing(false);
-        }
+        if (next) setDealing(false);
         setOpen(next);
       }}
     >
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent
-        data-modal-panel
         aria-describedby={undefined}
         className="max-w-sm overflow-y-auto overscroll-contain"
       >
@@ -61,20 +48,6 @@ export function CommanderDamageDialog({
             <GameIcon icon="crossed-swords" className="size-5" /> Commander damage
           </DialogTitle>
         </DialogHeader>
-        {open && opponents && opponents.length > 1 && (
-          <AppSelect
-            aria-label="Opponent"
-            prefix="Opponent"
-            value={other.id}
-            onValueChange={setOpponentId}
-          >
-            {opponents.map((candidate) => (
-              <AppSelectOption key={candidate.id} value={candidate.id}>
-                {candidate.name}
-              </AppSelectOption>
-            ))}
-          </AppSelect>
-        )}
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Damage direction">
           <Button
             variant={dealing ? "outline" : "selected"}

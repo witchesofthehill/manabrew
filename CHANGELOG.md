@@ -98,7 +98,10 @@
 - **Life tracker:** Clear removes the picked Companion from the draft.
 - **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
-- **Life tracker:** Open commander damage directly from a compact seat, then record damage taken or dealt. A commander does not need artwork to track damage.
+- **Life tracker:** Select an opponent in Player tools to record commander damage taken or dealt.
+- **Life tracker:** Use `+` and `−` on each commander tax chip to adjust tax by two mana.
+- **Life tracker:** Player tools shows colored counter and status badges. On compact seats, its button shows icons and tax values instead of long counter labels.
+- **Life tracker:** Missing commander artwork no longer blocks clicks in the commander damage dialog.
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 - **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
 

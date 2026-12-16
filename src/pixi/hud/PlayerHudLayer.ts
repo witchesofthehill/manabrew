@@ -124,14 +124,23 @@ export class PlayerHudLayer {
     if (!animationsEnabled()) return;
     const capsule = this.capsules.get(playerId);
     if (!capsule || capsule.container.destroyed) return;
-    const massive = power >= 12;
-    const kick = massive ? 17 : Math.min(14, 4 + power * 0.95);
-    const duration = massive ? 0.36 : power >= 6 ? 0.3 : 0.22;
+    const ultra = power > 12;
+    const massive = power > 6;
+    const kick = ultra ? 20 : massive ? 15 : Math.min(11, 4 + power * 0.95);
+    const duration = ultra ? 0.42 : massive ? 0.33 : 0.22;
     gsap.killTweensOf(capsule.container.pivot);
     gsap.fromTo(
       capsule.container.pivot,
       { y: kick },
-      { y: 0, duration, ease: massive ? "elastic.out(1.25, 0.38)" : "elastic.out(1.2, 0.42)" },
+      {
+        y: 0,
+        duration,
+        ease: ultra
+          ? "elastic.out(1.3, 0.34)"
+          : massive
+            ? "elastic.out(1.25, 0.38)"
+            : "elastic.out(1.2, 0.42)",
+      },
     );
   }
 

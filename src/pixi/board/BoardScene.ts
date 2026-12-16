@@ -1577,7 +1577,13 @@ export class BoardScene {
       {
         vx: speedX,
         vy: nearTop ? -(0.9 + Math.random() * 0.7) : -(4.4 + Math.random() * 1.4),
-        scale: impactPoint.massive ? 1.92 : displayDmg >= 8 ? 1.68 : displayDmg >= 5 ? 1.44 : 1.28,
+        scale: impactPoint.ultraMassive
+          ? 2.05
+          : impactPoint.massive || displayDmg > 6
+            ? 1.72
+            : displayDmg >= 5
+              ? 1.44
+              : 1.28,
       },
     );
   }

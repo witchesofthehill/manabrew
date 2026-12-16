@@ -30,8 +30,10 @@ export interface CombatImpactPoint {
   ux: number;
   uy: number;
   stampedeLead?: boolean;
+  stampedeAudioLead?: boolean;
   stampede?: boolean;
   massive?: boolean;
+  ultraMassive?: boolean;
   stampedeTotalDamage?: number;
 }
 
@@ -184,13 +186,15 @@ function computeUnblockedPacing(count: number): UnblockedPacing {
   };
 }
 
+type ImpactTier = 0 | 1 | 2;
+
 interface CameraShakeState {
   amp: number;
   dirX: number;
   dirY: number;
   elapsedMs: number;
   durationMs: number;
-  massive: boolean;
+  tier: ImpactTier;
 }
 
 interface ActiveWave {
@@ -201,7 +205,7 @@ interface ActiveWave {
   endAtMs: number;
 }
 
-const MAX_SHAKE_AMP_PX = 36;
+const MAX_SHAKE_AMP_PX = 42;
 const SPARK_COUNT = 6;
 const MAX_ANIMATED_STAMPEDE_FLYERS = 16;
 const DEATH_CRACK_FREEZE_SEC = 0.055;
@@ -266,12 +270,10 @@ function strokePolyline(
   gfx.stroke({ color, width, alpha, cap: "round", join: "miter" });
 }
 
-function heavyWeight(power: number): number {
-  return Math.max(0, Math.min(1, (power - 5) / 6));
-}
-
-function isMassivePower(power: number): boolean {
-  return power >= 12;
+function impactTierForPower(power: number): ImpactTier {
+  if (power > 12) return 2;
+  if (power > 6) return 1;
+  return 0;
 }
 
 export class CombatStrikeController {
@@ -383,9 +385,9 @@ export class CombatStrikeController {
       const aUnblocked = a.blockers.length === 0 ? 1 : 0;
       const bUnblocked = b.blockers.length === 0 ? 1 : 0;
       if (aUnblocked !== bUnblocked) return aUnblocked - bUnblocked;
-      const aHeavy = heavyWeight(Math.max(a.strike.power, a.strike.maxBlockerPower)) > 0 ? 1 : 0;
-      const bHeavy = heavyWeight(Math.max(b.strike.power, b.strike.maxBlockerPower)) > 0 ? 1 : 0;
-      if (aHeavy !== bHeavy) return aHeavy - bHeavy;
+      const aTier = impactTierForPower(Math.max(a.strike.power, a.strike.maxBlockerPower));
+      const bTier = impactTierForPower(Math.max(b.strike.power, b.strike.maxBlockerPower));
+      if (aTier !== bTier) return aTier - bTier;
       return a.attacker.startX - b.attacker.startX;
     });
 
@@ -393,9 +395,18 @@ export class CombatStrikeController {
     const unblockedCount = prepared.length - blockedCount;
     const rawUnblockedCount = totalUnblockedStrikes.length;
     const blockedStampede = blockedCount >= 8;
-    const blockedMassive = blockedCount >= 12;
+    const blockedMassive =
+      blockedCount >= 12 ||
+      (blockedStampede &&
+        prepared.some(
+          (item) =>
+            item.blockers.length > 0 &&
+            Math.max(item.strike.power, item.strike.maxBlockerPower) > 12,
+        ));
     const unblockedStampede = rawUnblockedCount >= 8;
-    const unblockedMassive = rawUnblockedCount >= 12;
+    const unblockedMassive =
+      rawUnblockedCount >= 12 ||
+      (unblockedStampede && totalUnblockedStrikes.some((s) => s.power > 12));
     const unblockedTotalPower = totalUnblockedStrikes.reduce((sum, s) => sum + s.power, 0);
     const blockedTotalPower = prepared.reduce(
       (sum, item) =>
@@ -478,10 +489,11 @@ export class CombatStrikeController {
 
     let blockedIdx = 0;
     let unblockedIdx = 0;
+    const seenStampedeTargets = new Set<string>();
     let blockedStageEndSec = 0;
     let unblockedStageScheduled = false;
     let lastUnblockedLaunchAt: number | null = null;
-    let lastUnblockedHeavy = 0;
+    let lastUnblockedTier: ImpactTier = 0;
     let impactSoundIdx = 0;
     let maxEndSec = 0;
 
@@ -586,11 +598,12 @@ export class CombatStrikeController {
         playCombatDeathSound();
         return;
       }
-      if (!impactPoint.stampede || impactPoint.stampedeLead) {
+      if (!impactPoint.stampede || (impactPoint.stampedeAudioLead ?? impactPoint.stampedeLead)) {
         if (
           playCombatImpactSound(impactSoundIdx, {
             power: soundPower,
             massive: impactPoint.massive,
+            ultraMassive: impactPoint.ultraMassive,
           })
         ) {
           impactSoundIdx += 1;
@@ -619,22 +632,24 @@ export class CombatStrikeController {
 
       if (isBlocked) {
         const myBlockedIdx = blockedIdx++;
-        const massive = blockedMassive || isMassivePower(hitPower);
-        const heavy = massive || blockedStampede ? 1 : heavyWeight(hitPower);
+        const tier: ImpactTier =
+          blockedMassive || hitPower > 12 ? 2 : blockedStampede || hitPower > 6 ? 1 : 0;
+        const massive = tier >= 1;
+        const ultra = tier >= 2;
         const isStampedeLead = blockedStampede && myBlockedIdx === 0;
         const startAt = blockedStampede
           ? myBlockedIdx * Math.min(0.004, 0.03 / Math.max(1, blockedCount - 1))
           : myBlockedIdx * blockedPacing.stagger;
-        const windUpDur = blockedPacing.windUp * (1 + heavy * 0.32 + (massive ? 0.18 : 0));
-        const lungeDur = blockedPacing.lunge * (1 + heavy * 0.1 + (massive ? 0.06 : 0));
-        const clashHold = 0.02 + heavy * 0.055 + (massive ? 0.055 : 0);
-        const returnDur = blockedPacing.returnDur * (1 + heavy * 0.2 + (massive ? 0.14 : 0));
+        const windUpDur = blockedPacing.windUp * (ultra ? 1.54 : massive ? 1.34 : 1);
+        const lungeDur = blockedPacing.lunge * (ultra ? 1.18 : massive ? 1.1 : 1);
+        const clashHold = ultra ? 0.145 : massive ? 0.08 : 0.02;
+        const returnDur = blockedPacing.returnDur * (ultra ? 1.38 : massive ? 1.22 : 1);
         const impactAt = startAt + windUpDur + lungeDur;
-        const pullback = 15 + heavy * 9 + (massive ? 7 : 0);
+        const pullback = ultra ? 32 : massive ? 24 : 15;
         const windX = attacker.startX - ux * pullback;
         const windY = attacker.startY - uy * pullback;
-        const windScale = attacker.restScale * (1.18 + heavy * 0.12 + (massive ? 0.1 : 0));
-        const lungeScale = attacker.restScale * (1.2 + heavy * 0.15 + (massive ? 0.12 : 0));
+        const windScale = attacker.restScale * (ultra ? 1.44 : massive ? 1.31 : 1.18);
+        const lungeScale = attacker.restScale * (ultra ? 1.52 : massive ? 1.36 : 1.2);
         const clashRatio = 0.56;
         const clashMidX = attacker.startX + dx * clashRatio;
         const clashMidY = attacker.startY + dy * clashRatio;
@@ -759,11 +774,11 @@ export class CombatStrikeController {
         timeline.call(
           () => {
             const now = performance.now();
-            const slamPower = blockedStampede ? Math.max(10, blockedTotalPower) : hitPower;
+            const slamPower = blockedStampede ? (ultra ? 15 : 10) : hitPower;
             if (!blockedStampede || isStampedeLead) {
-              this.triggerCameraShake(ux, uy, slamPower, blockedPacing.shakeScale, massive);
+              this.triggerCameraShake(ux, uy, slamPower, blockedPacing.shakeScale, tier);
             }
-            this.spawnImpactBurst(impactPointX, impactPointY, ux, uy, heavy, massive);
+            this.spawnImpactBurst(impactPointX, impactPointY, ux, uy, tier);
             if (strike.maxBlockerPower > 0 && !attSprite.destroyed) {
               attSprite.playDamageHit(now);
               if (strike.attackerDied) attSprite.setDoomed(true);
@@ -786,6 +801,7 @@ export class CombatStrikeController {
                 stampede: blockedStampede,
                 stampedeLead: isStampedeLead,
                 massive,
+                ultraMassive: ultra,
                 stampedeTotalDamage: blockedStampede ? blockedTotalPower : undefined,
               },
               slamPower,
@@ -841,19 +857,23 @@ export class CombatStrikeController {
       }
 
       const myUnblockedIdx = unblockedIdx++;
-      const massive = unblockedMassive || isMassivePower(strike.power);
-      const heavy = massive || unblockedStampede ? 1 : heavyWeight(strike.power);
-      const isStampedeLead = unblockedStampede && myUnblockedIdx === 0;
+      const tier: ImpactTier =
+        unblockedMassive || strike.power > 12 ? 2 : unblockedStampede || strike.power > 6 ? 1 : 0;
+      const massive = tier >= 1;
+      const ultra = tier >= 2;
+      const isStampedeAudioLead = unblockedStampede && myUnblockedIdx === 0;
+      const isStampedeTargetLead = unblockedStampede && !seenStampedeTargets.has(strike.targetId);
+      if (isStampedeTargetLead) seenStampedeTargets.add(strike.targetId);
       const raiseAt =
         unblockedBaseAt +
         (unblockedStampede
           ? myUnblockedIdx * Math.min(0.003, 0.025 / Math.max(1, unblockedCount - 1))
           : myUnblockedIdx * unblockedPacing.raiseStagger);
-      const myRaiseDur = unblockedPacing.raiseDur * (1 + heavy * 0.3 + (massive ? 0.14 : 0));
-      const myPoiseHold = unblockedPacing.poiseHold + heavy * 0.045 + (massive ? 0.03 : 0);
-      const myLungeDur = unblockedPacing.lungeDur * (1 + heavy * 0.1 + (massive ? 0.04 : 0));
-      const myHitStop = unblockedPacing.hitStop + heavy * 0.06 + (massive ? 0.035 : 0);
-      const myReturnDur = unblockedPacing.returnDur * (1 + heavy * 0.2 + (massive ? 0.1 : 0));
+      const myRaiseDur = unblockedPacing.raiseDur * (ultra ? 1.52 : massive ? 1.34 : 1);
+      const myPoiseHold = unblockedPacing.poiseHold + (ultra ? 0.1 : massive ? 0.055 : 0);
+      const myLungeDur = unblockedPacing.lungeDur * (ultra ? 1.16 : massive ? 1.12 : 1);
+      const myHitStop = unblockedPacing.hitStop + (ultra ? 0.125 : massive ? 0.075 : 0);
+      const myReturnDur = unblockedPacing.returnDur * (ultra ? 1.36 : massive ? 1.24 : 1);
       const raisedAt = raiseAt + myRaiseDur + myPoiseHold;
       let launchAt: number;
       if (unblockedStampede) {
@@ -861,27 +881,28 @@ export class CombatStrikeController {
       } else {
         const extraBeat =
           lastUnblockedLaunchAt !== null
-            ? (heavy > 0 ? 0.06 * heavy : 0) + (massive ? 0.04 : 0) + lastUnblockedHeavy * 0.09
+            ? (ultra ? 0.13 : massive ? 0.07 : 0) +
+              (lastUnblockedTier === 2 ? 0.12 : lastUnblockedTier === 1 ? 0.08 : 0)
             : 0;
         launchAt =
           lastUnblockedLaunchAt === null
             ? raisedAt
             : Math.max(raisedAt, lastUnblockedLaunchAt + unblockedPacing.strikeStagger + extraBeat);
         lastUnblockedLaunchAt = launchAt;
-        lastUnblockedHeavy = heavy;
+        lastUnblockedTier = tier;
       }
       const impactAt = launchAt + myLungeDur;
       const returnAt = impactAt + myHitStop;
 
-      const myPullback = Math.max(0, unblockedPullback + heavy * 12 + (massive ? 5 : 0));
+      const myPullback = Math.max(0, unblockedPullback + (ultra ? 22 : massive ? 14 : 0));
       const raiseX = attacker.startX - ux * myPullback;
       const raiseY = attacker.startY - uy * (myPullback * 1.15);
-      const poiseX = raiseX - ux * (5 + heavy * 3 + (massive ? 2 : 0));
-      const poiseY = raiseY - uy * (6 + heavy * 3 + (massive ? 2 : 0));
+      const poiseX = raiseX - ux * (ultra ? 12 : massive ? 8 : 5);
+      const poiseY = raiseY - uy * (ultra ? 14 : massive ? 9 : 6);
       const raiseScale =
-        attacker.restScale * (unblockedRaiseScaleMult + heavy * 0.14 + (massive ? 0.07 : 0));
+        attacker.restScale * (unblockedRaiseScaleMult + (ultra ? 0.28 : massive ? 0.16 : 0));
       const lungeScale =
-        attacker.restScale * (unblockedLungeScaleMult + heavy * 0.18 + (massive ? 0.08 : 0));
+        attacker.restScale * (unblockedLungeScaleMult + (ultra ? 0.36 : massive ? 0.2 : 0));
       const standOff = strike.targetKind === "player" ? 20 : 24;
       const contactX = target.x - ux * Math.min(standOff, dist * 0.3);
       const contactY = target.y - uy * Math.min(standOff, dist * 0.3);
@@ -938,16 +959,16 @@ export class CombatStrikeController {
       );
       timeline.call(
         () => {
-          const slamPower = unblockedStampede
-            ? Math.max(unblockedMassive ? 14 : 10, unblockedTotalPower)
-            : hitPower;
-          if (!unblockedStampede || isStampedeLead) {
-            this.triggerCameraShake(ux, uy, slamPower, unblockedPacing.shakeScale, massive);
-            this.spawnImpactBurst(impactPointX, impactPointY, ux, uy, heavy, massive);
+          const slamPower = unblockedStampede ? (ultra ? 15 : 10) : hitPower;
+          if (!unblockedStampede || isStampedeAudioLead) {
+            this.triggerCameraShake(ux, uy, slamPower, unblockedPacing.shakeScale, tier);
+          }
+          if (!unblockedStampede || isStampedeTargetLead) {
+            this.spawnImpactBurst(impactPointX, impactPointY, ux, uy, tier);
           }
           if (strike.targetKind === "card") {
             this.host.flashTargetCard(strike.targetId);
-          } else if (!unblockedStampede || isStampedeLead) {
+          } else if (!unblockedStampede || isStampedeTargetLead) {
             this.host.onPlayerImpact(strike.targetId, slamPower);
           }
           triggerImpactSound(
@@ -958,8 +979,10 @@ export class CombatStrikeController {
               ux,
               uy,
               stampede: unblockedStampede,
-              stampedeLead: isStampedeLead,
+              stampedeLead: isStampedeTargetLead,
+              stampedeAudioLead: isStampedeAudioLead,
               massive,
+              ultraMassive: ultra,
               stampedeTotalDamage: unblockedStampede
                 ? (totalUnblockedDamageByTarget.get(strike.targetId) ?? unblockedTotalPower)
                 : undefined,
@@ -1017,14 +1040,21 @@ export class CombatStrikeController {
     uy: number,
     power: number,
     scale: number,
-    massive = false,
+    tier: ImpactTier = 0,
   ): void {
-    const heavy = massive ? 1 : heavyWeight(power);
-    const baseAmp = massive ? 32 : heavy > 0 ? 12.5 + heavy * 6 : power >= 3 ? 9.2 : 5.8;
-    const durationMs = massive ? 480 : heavy > 0 ? 250 + heavy * 90 : power >= 3 ? 215 : 165;
+    const resolvedTier = Math.max(tier, impactTierForPower(power)) as ImpactTier;
+    const baseAmp = resolvedTier === 2 ? 38 : resolvedTier === 1 ? 24 : power >= 3 ? 9.5 : 6.0;
+    const durationMs = resolvedTier === 2 ? 550 : resolvedTier === 1 ? 380 : power >= 3 ? 215 : 170;
     const nextAmp = Math.min(MAX_SHAKE_AMP_PX, baseAmp * scale);
     if (!this.shake) {
-      this.shake = { amp: nextAmp, dirX: ux, dirY: uy, elapsedMs: 0, durationMs, massive };
+      this.shake = {
+        amp: nextAmp,
+        dirX: ux,
+        dirY: uy,
+        elapsedMs: 0,
+        durationMs,
+        tier: resolvedTier,
+      };
       return;
     }
     const remainingFrac = Math.max(0, 1 - this.shake.elapsedMs / this.shake.durationMs);
@@ -1037,23 +1067,17 @@ export class CombatStrikeController {
       dirY: uy,
       elapsedMs: 0,
       durationMs: Math.max(durationMs, this.shake.durationMs - this.shake.elapsedMs),
-      massive: massive || this.shake.massive,
+      tier: Math.max(resolvedTier, this.shake.tier) as ImpactTier,
     };
   }
 
-  private spawnImpactBurst(
-    x: number,
-    y: number,
-    ux: number,
-    uy: number,
-    heavyFactor: number,
-    massive = false,
-  ): void {
+  private spawnImpactBurst(x: number, y: number, ux: number, uy: number, tier: ImpactTier): void {
     const theme = this.host.getTheme();
     const guestLayer = this.host.getGuestLayer();
     const accent = hexToNum(theme.gameTheme.targeting.hostile);
     const coreColor = mixNum(hexToNum(theme.appTheme.foreground), accent, 0.25);
-    const heavy = massive || heavyFactor > 0.25;
+    const massive = tier >= 1;
+    const ultra = tier >= 2;
 
     const group = new Container();
     group.eventMode = "none";
@@ -1061,42 +1085,50 @@ export class CombatStrikeController {
     group.zIndex = 2600;
 
     const ring = new Graphics()
-      .circle(0, 0, 16 + heavyFactor * 12 + (massive ? 5 : 0))
-      .stroke({ color: accent, width: 2.5 + heavyFactor * 2 + (massive ? 1 : 0) });
+      .circle(0, 0, ultra ? 34 : massive ? 28 : 16)
+      .stroke({ color: accent, width: ultra ? 6 : massive ? 4.5 : 2.5 });
     const core = new Graphics()
-      .circle(0, 0, 10 + heavyFactor * 8 + (massive ? 4 : 0))
+      .circle(0, 0, ultra ? 24 : massive ? 18 : 10)
       .fill({ color: coreColor });
     group.addChild(ring, core);
 
     let outerRing: Graphics | null = null;
-    if (heavy) {
+    if (massive) {
       outerRing = new Graphics()
-        .circle(0, 0, 22 + heavyFactor * 10 + (massive ? 6 : 0))
-        .stroke({ color: coreColor, width: 2 + heavyFactor * 1.5 + (massive ? 0.6 : 0) });
+        .circle(0, 0, ultra ? 40 : 32)
+        .stroke({ color: coreColor, width: ultra ? 4.2 : 3.2 });
       group.addChild(outerRing);
     }
 
     let massiveRing: Graphics | null = null;
     if (massive) {
-      massiveRing = new Graphics().circle(0, 0, 30).stroke({ color: accent, width: 2.5 });
+      massiveRing = new Graphics()
+        .circle(0, 0, ultra ? 36 : 30)
+        .stroke({ color: accent, width: ultra ? 3.2 : 2.4 });
       group.addChild(massiveRing);
     }
 
+    let ultraRing: Graphics | null = null;
+    if (ultra) {
+      ultraRing = new Graphics().circle(0, 0, 44).stroke({ color: coreColor, width: 2.8 });
+      group.addChild(ultraRing);
+    }
+
     const baseAngle = Math.atan2(uy, ux);
-    const sparkCount = massive ? SPARK_COUNT + 6 : heavy ? SPARK_COUNT + 4 : SPARK_COUNT;
+    const sparkCount = ultra ? SPARK_COUNT + 10 : massive ? SPARK_COUNT + 5 : SPARK_COUNT;
     const sparks: Array<{ gfx: Graphics; vx: number; vy: number }> = [];
     for (let i = 0; i < sparkCount; i++) {
       const spread = (i / sparkCount) * Math.PI * 2 + baseAngle * 0.35;
-      const len = 11 + heavyFactor * 11 + (massive ? 5 : 0);
+      const len = ultra ? 30 : massive ? 22 : 11;
       const spark = new Graphics()
         .moveTo(0, 0)
         .lineTo(len, 0)
         .stroke({
           color: i % 2 === 0 ? coreColor : accent,
-          width: 2 + heavyFactor * 1.2 + (massive ? 0.6 : 0),
+          width: ultra ? 4 : massive ? 3.2 : 2,
         });
       spark.rotation = spread;
-      const dist = 24 + heavyFactor * 28 + (massive ? 14 : 0) + (i % 3) * 9;
+      const dist = (ultra ? 74 : massive ? 54 : 24) + (i % 3) * 11;
       group.addChild(spark);
       sparks.push({ gfx: spark, vx: Math.cos(spread) * dist, vy: Math.sin(spread) * dist });
     }
@@ -1119,10 +1151,10 @@ export class CombatStrikeController {
       {
         alpha: 0,
         pixi: {
-          scaleX: 2.1 + heavyFactor * 1.1 + (massive ? 0.8 : 0),
-          scaleY: 2.1 + heavyFactor * 1.1 + (massive ? 0.8 : 0),
+          scaleX: ultra ? 4.2 : massive ? 3.3 : 2.1,
+          scaleY: ultra ? 4.2 : massive ? 3.3 : 2.1,
         },
-        duration: 0.25 + heavyFactor * 0.1 + (massive ? 0.1 : 0),
+        duration: ultra ? 0.48 : massive ? 0.36 : 0.25,
         ease: "power2.out",
       },
       0,
@@ -1130,14 +1162,14 @@ export class CombatStrikeController {
     if (outerRing) {
       fx.fromTo(
         outerRing,
-        { alpha: 0.82, pixi: { scaleX: 0.55, scaleY: 0.55 } },
+        { alpha: 0.85, pixi: { scaleX: 0.55, scaleY: 0.55 } },
         {
           alpha: 0,
           pixi: {
-            scaleX: 2.9 + heavyFactor * 0.9 + (massive ? 0.8 : 0),
-            scaleY: 2.9 + heavyFactor * 0.9 + (massive ? 0.8 : 0),
+            scaleX: ultra ? 4.8 : 3.7,
+            scaleY: ultra ? 4.8 : 3.7,
           },
-          duration: massive ? 0.46 : 0.36,
+          duration: ultra ? 0.54 : 0.42,
           ease: "power2.out",
         },
         0.02,
@@ -1146,26 +1178,39 @@ export class CombatStrikeController {
     if (massiveRing) {
       fx.fromTo(
         massiveRing,
-        { alpha: 0.65, pixi: { scaleX: 0.55, scaleY: 0.55 } },
+        { alpha: 0.68, pixi: { scaleX: 0.55, scaleY: 0.55 } },
         {
           alpha: 0,
-          pixi: { scaleX: 3.6, scaleY: 3.6 },
-          duration: 0.46,
+          pixi: { scaleX: ultra ? 5.2 : 3.8, scaleY: ultra ? 5.2 : 3.8 },
+          duration: ultra ? 0.56 : 0.44,
           ease: "power2.out",
         },
         0.04,
       );
     }
+    if (ultraRing) {
+      fx.fromTo(
+        ultraRing,
+        { alpha: 0.62, pixi: { scaleX: 0.5, scaleY: 0.5 } },
+        {
+          alpha: 0,
+          pixi: { scaleX: 5.8, scaleY: 5.8 },
+          duration: 0.62,
+          ease: "power2.out",
+        },
+        0.07,
+      );
+    }
     fx.fromTo(
       core,
-      { alpha: 0.96, pixi: { scaleX: 0.5, scaleY: 0.5 } },
+      { alpha: 0.98, pixi: { scaleX: 0.5, scaleY: 0.5 } },
       {
         alpha: 0,
         pixi: {
-          scaleX: 1.5 + heavyFactor * 0.6 + (massive ? 0.7 : 0),
-          scaleY: 1.5 + heavyFactor * 0.6 + (massive ? 0.7 : 0),
+          scaleX: ultra ? 3.2 : massive ? 2.3 : 1.5,
+          scaleY: ultra ? 3.2 : massive ? 2.3 : 1.5,
         },
-        duration: 0.16 + heavyFactor * 0.06 + (massive ? 0.08 : 0),
+        duration: ultra ? 0.32 : massive ? 0.24 : 0.16,
         ease: "power2.out",
       },
       0,
@@ -1178,7 +1223,7 @@ export class CombatStrikeController {
           x: vx,
           y: vy,
           alpha: 0,
-          duration: 0.22 + heavyFactor * 0.08 + (massive ? 0.1 : 0),
+          duration: ultra ? 0.44 : massive ? 0.34 : 0.22,
           ease: "power2.out",
         },
         0,
@@ -1575,11 +1620,13 @@ export class CombatStrikeController {
       root.position.set(0, 0);
       return;
     }
-    const decay = Math.exp(-progress * (this.shake.massive ? 3.1 : 4.4));
-    const wave = Math.cos(progress * Math.PI * (this.shake.massive ? 6.5 : 5));
-    const perpWave =
-      Math.sin(progress * Math.PI * (this.shake.massive ? 8.5 : 7)) *
-      (this.shake.massive ? 0.55 : 0.35);
+    const decayRate = this.shake.tier === 2 ? 2.6 : this.shake.tier === 1 ? 3.4 : 4.4;
+    const waveFreq = this.shake.tier === 2 ? 5.6 : this.shake.tier === 1 ? 6.2 : 5;
+    const perpFreq = this.shake.tier === 2 ? 7.4 : this.shake.tier === 1 ? 8.2 : 7;
+    const perpScale = this.shake.tier === 2 ? 0.62 : this.shake.tier === 1 ? 0.48 : 0.35;
+    const decay = Math.exp(-progress * decayRate);
+    const wave = Math.cos(progress * Math.PI * waveFreq);
+    const perpWave = Math.sin(progress * Math.PI * perpFreq) * perpScale;
     const mag = this.shake.amp * decay;
     const ox = (this.shake.dirX * wave - this.shake.dirY * perpWave) * mag;
     const oy = (this.shake.dirY * wave + this.shake.dirX * perpWave) * mag;

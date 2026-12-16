@@ -24,6 +24,9 @@ import {
 import { buildPlaygroundSpecs } from "@/components/dev/boardPlayground.specs";
 
 const OPPONENT_ID = PLAYGROUND_PLAYERS[1]!.id;
+const OPPONENT_2_ID = PLAYGROUND_PLAYERS[2]!.id;
+const OPPONENT_3_ID = PLAYGROUND_PLAYERS[3]!.id;
+const ALL_OPPONENT_IDS = [OPPONENT_ID, OPPONENT_2_ID, OPPONENT_3_ID] as const;
 
 interface LabKnobs {
   raiseMs: number;
@@ -73,10 +76,11 @@ const DEFAULT_KNOBS: LabKnobs = {
 
 const HEAVY_YOU_ID = "combat-you-heavy";
 const MASSIVE_YOU_ID = "combat-you-massive";
+const ULTRA_YOU_ID = "combat-you-ultra";
 const HEAVY_OPP_ID = "combat-opp-heavy";
 
-function buildCombatLabTable(): PlaygroundTable {
-  const base = createPlaygroundTable("sparse");
+function buildCombatLabTable(fourPlayer: boolean): PlaygroundTable {
+  const base = createPlaygroundTable(fourPlayer ? "combat" : "sparse");
   const heavyYou = makePlaygroundCard(
     {
       name: "Avacyn, Angel of Hope",
@@ -103,6 +107,19 @@ function buildCombatLabTable(): PlaygroundTable {
     MASSIVE_YOU_ID,
     LOCAL_PLAYER_ID,
   );
+  const ultraYou = makePlaygroundCard(
+    {
+      name: "Emrakul, the Aeons Torn",
+      types: ["Creature"],
+      color: "C",
+      manaCost: "{15}",
+      power: "15",
+      toughness: "15",
+      keywords: ["Flying", "Annihilator 6"],
+    },
+    ULTRA_YOU_ID,
+    LOCAL_PLAYER_ID,
+  );
   const heavyOpp = makePlaygroundCard(
     {
       name: "Avacyn, Angel of Hope",
@@ -116,9 +133,30 @@ function buildCombatLabTable(): PlaygroundTable {
     HEAVY_OPP_ID,
     OPPONENT_ID,
   );
+  const opponentSeats = fourPlayer ? ALL_OPPONENT_IDS : [OPPONENT_ID];
+  const opponentCards = opponentSeats.flatMap((oppId, seatIdx) => [
+    ...(seatIdx === 0 ? [heavyOpp] : []),
+    ...Array.from({ length: seatIdx === 0 ? 5 : 4 }, (_, i) => {
+      const card = makePlaygroundCard(
+        PLAYGROUND_CREATURES[(i + seatIdx * 3 + 2) % PLAYGROUND_CREATURES.length]!,
+        `combat-opp-${seatIdx}-${i}`,
+        oppId,
+      );
+      card.identity = { ...card.identity, cardNumber: String(seatIdx * 10 + i + 1) };
+      return card;
+    }),
+    ...Array.from({ length: fourPlayer ? 3 : 4 }, (_, i) =>
+      makePlaygroundCard(
+        PLAYGROUND_LANDS[(i + seatIdx) % PLAYGROUND_LANDS.length]!,
+        `combat-opp-${seatIdx}-land-${i}`,
+        oppId,
+      ),
+    ),
+  ]);
   const cards = [
     heavyYou,
     massiveYou,
+    ultraYou,
     ...Array.from({ length: 12 }, (_, i) => {
       const card = makePlaygroundCard(
         PLAYGROUND_CREATURES[i % PLAYGROUND_CREATURES.length]!,
@@ -135,25 +173,11 @@ function buildCombatLabTable(): PlaygroundTable {
         LOCAL_PLAYER_ID,
       ),
     ),
-    heavyOpp,
-    ...Array.from({ length: 5 }, (_, i) =>
-      makePlaygroundCard(
-        PLAYGROUND_CREATURES[(i + 2) % PLAYGROUND_CREATURES.length]!,
-        `combat-opp-${i}`,
-        OPPONENT_ID,
-      ),
-    ),
-    ...Array.from({ length: 4 }, (_, i) =>
-      makePlaygroundCard(
-        PLAYGROUND_LANDS[i % PLAYGROUND_LANDS.length]!,
-        `combat-opp-land-${i}`,
-        OPPONENT_ID,
-      ),
-    ),
+    ...opponentCards,
   ];
   return {
     ...base,
-    scenario: "combat",
+    scenario: fourPlayer ? "combat" : "sparse",
     cards,
     step: "combatDamage",
     turn: 5,
@@ -202,7 +226,10 @@ function Knob({
 
 export function CombatLab({ onBack }: { onBack: () => void }) {
   const { gameTheme } = useTheme();
-  const [table, setTable] = useState(buildCombatLabTable);
+  const [fourPlayer, setFourPlayer] = useState(false);
+  const [opponentLayout, setOpponentLayout] = useState<"focused" | "overview">("overview");
+  const [focusedOppId, setFocusedOppId] = useState(OPPONENT_ID);
+  const [table, setTable] = useState(() => buildCombatLabTable(false));
   const [knobs, setKnobs] = useState<LabKnobs>(DEFAULT_KNOBS);
   const [knobsOpen, setKnobsOpen] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -213,6 +240,17 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
   const waveVisualIndexRef = useRef(0);
   const respawnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deadIdsRef = useRef<Set<string>>(new Set());
+
+  const switchMode = (nextFourPlayer: boolean) => {
+    if (respawnTimerRef.current) {
+      clearTimeout(respawnTimerRef.current);
+      respawnTimerRef.current = null;
+    }
+    deadIdsRef.current.clear();
+    setFourPlayer(nextFourPlayer);
+    setFocusedOppId(OPPONENT_ID);
+    setTable(buildCombatLabTable(nextFourPlayer));
+  };
 
   useEffect(() => {
     preloadCombatImpactSounds();
@@ -233,7 +271,8 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
           c.controllerId === LOCAL_PLAYER_ID &&
           c.types.includes("Creature") &&
           c.id !== HEAVY_YOU_ID &&
-          c.id !== MASSIVE_YOU_ID,
+          c.id !== MASSIVE_YOU_ID &&
+          c.id !== ULTRA_YOU_ID,
       ),
     [table.cards],
   );
@@ -245,6 +284,16 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
       ),
     [table.cards],
   );
+  const creaturesOf = (playerId: string) =>
+    table.cards.filter(
+      (c) =>
+        c.controllerId === playerId &&
+        c.types.includes("Creature") &&
+        c.id !== HEAVY_YOU_ID &&
+        c.id !== MASSIVE_YOU_ID &&
+        c.id !== ULTRA_YOU_ID &&
+        c.id !== HEAVY_OPP_ID,
+    );
 
   const setKnob = <K extends keyof LabKnobs>(key: K, value: LabKnobs[K]) =>
     setKnobs((prev) => ({ ...prev, [key]: value }));
@@ -343,7 +392,13 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
             {
               vx: speedX,
               vy: nearTop ? -(0.9 + Math.random() * 0.7) : -(4.4 + Math.random() * 1.4),
-              scale: impactPoint.massive ? 1.92 : dmg >= 8 ? 1.68 : dmg >= 5 ? 1.44 : 1.28,
+              scale: impactPoint.ultraMassive
+                ? 2.05
+                : impactPoint.massive || dmg > 6
+                  ? 1.72
+                  : dmg >= 5
+                    ? 1.44
+                    : 1.28,
             },
           );
           if (strike.targetKind === "player") {
@@ -359,7 +414,9 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
       }
       if (!soundEnabled) return;
       if (strike.attackerDied || strike.diedBlockerIds.length > 0) return;
-      if (impactPoint.stampede && !impactPoint.stampedeLead) return;
+      if (impactPoint.stampede && !(impactPoint.stampedeAudioLead ?? impactPoint.stampedeLead)) {
+        return;
+      }
       if (
         playCombatImpactSound(waveHitIndexRef.current, {
           damageVol: knobs.damageVol,
@@ -368,9 +425,12 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
           pitchJitter: knobs.pitchJitter,
           minGapMs: knobs.minSoundGapMs,
           power: impactPoint.stampede
-            ? (impactPoint.stampedeTotalDamage ?? 12)
+            ? impactPoint.ultraMassive
+              ? 15
+              : 10
             : Math.max(strike.power, strike.maxBlockerPower),
           massive: impactPoint.massive,
+          ultraMassive: impactPoint.ultraMassive,
         })
       ) {
         waveHitIndexRef.current += 1;
@@ -608,6 +668,21 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
     ]);
   };
 
+  const fireUltraUnblocked = () => {
+    fire([
+      {
+        attackerId: ULTRA_YOU_ID,
+        blockerIds: [],
+        targetId: OPPONENT_ID,
+        targetKind: "player",
+        power: 15,
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      },
+    ]);
+  };
+
   const fireHeavyClash = () => {
     fire([
       {
@@ -701,6 +776,237 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
     ]);
   };
 
+  const firePodYouAll3Unblocked = () => {
+    fire(
+      myCreatures.slice(0, 6).map((c, i) => ({
+        attackerId: c.id,
+        blockerIds: [],
+        targetId: ALL_OPPONENT_IDS[i % 3]!,
+        targetKind: "player",
+        power: numericPower(c.power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      })),
+    );
+  };
+
+  const firePodYouAll3Mixed = () => {
+    const opp1 = creaturesOf(OPPONENT_ID);
+    const strikes: CombatStrike[] = [];
+    for (let i = 0; i < 2; i++) {
+      const attacker = myCreatures[i];
+      const blocker = opp1[i];
+      if (!attacker || !blocker) continue;
+      strikes.push({
+        attackerId: attacker.id,
+        blockerIds: [blocker.id],
+        targetId: OPPONENT_ID,
+        targetKind: "player",
+        power: numericPower(attacker.power),
+        maxBlockerPower: numericPower(blocker.power),
+        attackerDied: i === 1,
+        diedBlockerIds: [blocker.id],
+      });
+    }
+    for (let i = 2; i < 4; i++) {
+      const attacker = myCreatures[i];
+      if (!attacker) continue;
+      strikes.push({
+        attackerId: attacker.id,
+        blockerIds: [],
+        targetId: OPPONENT_2_ID,
+        targetKind: "player",
+        power: numericPower(attacker.power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      });
+    }
+    if (myCreatures[4]) {
+      strikes.push({
+        attackerId: myCreatures[4].id,
+        blockerIds: [],
+        targetId: OPPONENT_3_ID,
+        targetKind: "player",
+        power: numericPower(myCreatures[4].power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      });
+    }
+    strikes.push({
+      attackerId: MASSIVE_YOU_ID,
+      blockerIds: [],
+      targetId: OPPONENT_3_ID,
+      targetKind: "player",
+      power: 12,
+      maxBlockerPower: 0,
+      attackerDied: false,
+      diedBlockerIds: [],
+    });
+    fire(strikes);
+  };
+
+  const firePodYouAll3Stampede = () => {
+    fire(
+      myCreatures.slice(0, 12).map((c, i) => ({
+        attackerId: c.id,
+        blockerIds: [],
+        targetId: ALL_OPPONENT_IDS[i % 3]!,
+        targetKind: "player",
+        power: numericPower(c.power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      })),
+    );
+  };
+
+  const firePodOppMultiTarget = () => {
+    const opp1 = creaturesOf(OPPONENT_ID);
+    const opp3 = creaturesOf(OPPONENT_3_ID);
+    const strikes: CombatStrike[] = [];
+    if (opp1[0] && myCreatures[0]) {
+      strikes.push({
+        attackerId: opp1[0].id,
+        blockerIds: [myCreatures[0].id],
+        targetId: LOCAL_PLAYER_ID,
+        targetKind: "player",
+        power: numericPower(opp1[0].power),
+        maxBlockerPower: numericPower(myCreatures[0].power),
+        attackerDied: false,
+        diedBlockerIds: [myCreatures[0].id],
+      });
+    }
+    if (opp1[1]) {
+      strikes.push({
+        attackerId: opp1[1].id,
+        blockerIds: [],
+        targetId: LOCAL_PLAYER_ID,
+        targetKind: "player",
+        power: numericPower(opp1[1].power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      });
+    }
+    strikes.push({
+      attackerId: HEAVY_OPP_ID,
+      blockerIds: [],
+      targetId: LOCAL_PLAYER_ID,
+      targetKind: "player",
+      power: 8,
+      maxBlockerPower: 0,
+      attackerDied: false,
+      diedBlockerIds: [],
+    });
+    if (opp1[2]) {
+      strikes.push({
+        attackerId: opp1[2].id,
+        blockerIds: [],
+        targetId: OPPONENT_2_ID,
+        targetKind: "player",
+        power: numericPower(opp1[2].power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      });
+    }
+    if (opp1[3] && opp3[0]) {
+      strikes.push({
+        attackerId: opp1[3].id,
+        blockerIds: [opp3[0].id],
+        targetId: OPPONENT_3_ID,
+        targetKind: "player",
+        power: numericPower(opp1[3].power),
+        maxBlockerPower: numericPower(opp3[0].power),
+        attackerDied: true,
+        diedBlockerIds: [opp3[0].id],
+      });
+    }
+    fire(strikes);
+  };
+
+  const firePodOppHitsYouMixed = () => {
+    const opp1 = creaturesOf(OPPONENT_ID);
+    const strikes: CombatStrike[] = [];
+    for (let i = 0; i < 2; i++) {
+      const attacker = opp1[i];
+      const blocker = myCreatures[i];
+      if (!attacker || !blocker) continue;
+      strikes.push({
+        attackerId: attacker.id,
+        blockerIds: [blocker.id],
+        targetId: LOCAL_PLAYER_ID,
+        targetKind: "player",
+        power: numericPower(attacker.power),
+        maxBlockerPower: numericPower(blocker.power),
+        attackerDied: i === 0,
+        diedBlockerIds: i === 1 ? [blocker.id] : [],
+      });
+    }
+    if (opp1[2]) {
+      strikes.push({
+        attackerId: opp1[2].id,
+        blockerIds: [],
+        targetId: LOCAL_PLAYER_ID,
+        targetKind: "player",
+        power: numericPower(opp1[2].power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      });
+    }
+    strikes.push({
+      attackerId: HEAVY_OPP_ID,
+      blockerIds: [],
+      targetId: LOCAL_PLAYER_ID,
+      targetKind: "player",
+      power: 8,
+      maxBlockerPower: 0,
+      attackerDied: false,
+      diedBlockerIds: [],
+    });
+    fire(strikes);
+  };
+
+  const firePodOppVsOpp = () => {
+    const opp2 = creaturesOf(OPPONENT_2_ID);
+    const opp3 = creaturesOf(OPPONENT_3_ID);
+    const strikes: CombatStrike[] = [];
+    for (let i = 0; i < 2; i++) {
+      const attacker = opp2[i];
+      const blocker = opp3[i];
+      if (!attacker || !blocker) continue;
+      strikes.push({
+        attackerId: attacker.id,
+        blockerIds: [blocker.id],
+        targetId: OPPONENT_3_ID,
+        targetKind: "player",
+        power: numericPower(attacker.power),
+        maxBlockerPower: numericPower(blocker.power),
+        attackerDied: i === 0,
+        diedBlockerIds: [blocker.id],
+      });
+    }
+    for (let i = 2; i < 4; i++) {
+      const attacker = opp2[i];
+      if (!attacker) continue;
+      strikes.push({
+        attackerId: attacker.id,
+        blockerIds: [],
+        targetId: OPPONENT_3_ID,
+        targetKind: "player",
+        power: numericPower(attacker.power),
+        maxBlockerPower: 0,
+        attackerDied: false,
+        diedBlockerIds: [],
+      });
+    }
+    fire(strikes);
+  };
+
   const copyKnobs = () => {
     void navigator.clipboard?.writeText(JSON.stringify(knobs, null, 2));
     setCopied(true);
@@ -714,14 +1020,42 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
           <Swords className="h-4 w-4" />
           Combat lab
         </span>
+        <div className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5">
+          <Button
+            size="sm"
+            variant={!fourPlayer ? "selected" : "ghost"}
+            onClick={() => switchMode(false)}
+          >
+            2P
+          </Button>
+          <Button
+            size="sm"
+            variant={fourPlayer ? "selected" : "ghost"}
+            onClick={() => switchMode(true)}
+          >
+            4P
+          </Button>
+        </div>
+        {fourPlayer && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setOpponentLayout((l) => (l === "overview" ? "focused" : "overview"))}
+          >
+            {opponentLayout === "overview" ? "Overview" : "Focused"}
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={() => fireUnblocked(1)}>
           1 unblocked
         </Button>
         <Button size="sm" variant="outline" onClick={fireHeavyUnblocked}>
-          Heavy (8/8)
+          Massive (8/8)
         </Button>
         <Button size="sm" variant="outline" onClick={fireMassiveUnblocked}>
           Massive (12/12)
+        </Button>
+        <Button size="sm" variant="outline" onClick={fireUltraUnblocked}>
+          Ultra (15/15)
         </Button>
         <Button size="sm" variant="outline" onClick={fireHeavyInMix}>
           3 + Massive
@@ -736,7 +1070,7 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
           8 stampede
         </Button>
         <Button size="sm" variant="outline" onClick={() => fireUnblocked(12)}>
-          12 massive
+          12 ultra
         </Button>
         <Button size="sm" variant="outline" onClick={() => fireClash(1)}>
           1v1 clash
@@ -771,6 +1105,28 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
         <Button size="sm" variant="outline" onClick={fireEnemyHit}>
           Enemy hits you
         </Button>
+        {fourPlayer && (
+          <>
+            <Button size="sm" variant="outline" onClick={firePodYouAll3Unblocked}>
+              You → all 3 (6)
+            </Button>
+            <Button size="sm" variant="outline" onClick={firePodYouAll3Mixed}>
+              You → all 3 (mixed)
+            </Button>
+            <Button size="sm" variant="outline" onClick={firePodYouAll3Stampede}>
+              You → all 3 (12)
+            </Button>
+            <Button size="sm" variant="outline" onClick={firePodOppMultiTarget}>
+              Opp → you + 2 opps
+            </Button>
+            <Button size="sm" variant="outline" onClick={firePodOppHitsYouMixed}>
+              Opp → you (mixed)
+            </Button>
+            <Button size="sm" variant="outline" onClick={firePodOppVsOpp}>
+              Opp → opp (mixed)
+            </Button>
+          </>
+        )}
         <div className="ml-auto flex items-center gap-1.5">
           <Button
             size="sm"
@@ -806,13 +1162,17 @@ export function CombatLab({ onBack }: { onBack: () => void }) {
             sceneRef={sceneRef}
             combatBlocks={[]}
             combatFocusIds={[]}
-            opponentLayout="focused"
-            focusedOpponentId={OPPONENT_ID}
-            manualFocusId={OPPONENT_ID}
+            opponentLayout={fourPlayer ? opponentLayout : "focused"}
+            focusedOpponentId={focusedOppId}
+            manualFocusId={fourPlayer && opponentLayout === "overview" ? null : focusedOppId}
             playerBars={specs.playerBars}
             showPlayerBars
             zoneTiles={specs.zoneTiles}
-            callbacks={{}}
+            callbacks={{
+              onTargetPlayer: (id) => {
+                if (fourPlayer && id !== LOCAL_PLAYER_ID) setFocusedOppId(id);
+              },
+            }}
           />
         </div>
         {knobsOpen && (

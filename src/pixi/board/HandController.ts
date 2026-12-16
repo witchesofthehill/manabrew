@@ -6,6 +6,7 @@ import type { HandCardControlsSpec } from "../HandCardControls";
 import { CardSprite, isRealisticOnlyCard } from "../CardSprite";
 import { animationsEnabled } from "../effects/enabled";
 import { noteUserInteraction } from "@/lib/interactionQuiet";
+import { playCardDrawSound, preloadCardDrawSound } from "@/lib/soundRuntime";
 import { getTheme } from "@/hooks/useTheme";
 import type { HandState, ScreenBounds, ScreenPos } from "../types";
 import { hexToNum } from "../colorUtils";
@@ -47,6 +48,9 @@ const SINGLE_DRAW_TUCK_MS = 320;
 const MULTI_DRAW_DURATION_MS = 400;
 const MULTI_DRAW_MAX_STAGGER_MS = 68;
 const MULTI_DRAW_MAX_BATCH_STAGGER_MS = 420;
+const DEAL_DURATION_MS = 460;
+const DEAL_STAGGER_MS = 200;
+const DEAL_MAX_BATCH_STAGGER_MS = 1600;
 const DRAW_BATCH_MAX_WAIT_MS = 1500;
 const SINGLE_DRAW_MAX_WAIT_MS = 900;
 
@@ -69,6 +73,7 @@ type DrawFlight =
       riseArcLift: number;
       waitMs: number;
       elapsedMs: number;
+      soundPlayed: boolean;
     }
   | {
       kind: "sweep";
@@ -80,6 +85,8 @@ type DrawFlight =
       arcLift: number;
       delayMs: number;
       durationMs: number;
+      dealIndex: number;
+      soundPlayed: boolean;
     };
 
 export class HandController {
@@ -124,6 +131,7 @@ export class HandController {
     this.hoverDebugGfx.eventMode = "none";
     this.hoverDebugGfx.zIndex = Z_HAND_HOVERED + 1;
     this.container.addChild(this.hoverDebugGfx);
+    preloadCardDrawSound();
   }
 
   setHoverDebug(on: boolean): void {
@@ -275,12 +283,21 @@ export class HandController {
       removedCount >= Math.ceil(previousSpriteCount * 0.5) &&
       newCardCount >= Math.ceil(cards.length * 0.5);
     const dealCount = isFullHandReplacement ? cards.length : animatedNewCardCount;
+    const isOpeningOrMulligan =
+      isFullHandReplacement || (previousSpriteCount === 0 && dealCount >= 4);
     const animateDraws = animationsEnabled();
     const drawStaggerMs =
       dealCount > 1
-        ? Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / dealCount)
+        ? isOpeningOrMulligan
+          ? Math.min(DEAL_STAGGER_MS, DEAL_MAX_BATCH_STAGGER_MS / dealCount)
+          : Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / dealCount)
         : 0;
+    const sweepDurationMs = isOpeningOrMulligan ? DEAL_DURATION_MS : MULTI_DRAW_DURATION_MS;
     const libraryOrigin = animateDraws && dealCount > 0 ? this.host.getLibraryOrigin() : null;
+    if (dealCount > 0) {
+      if (libraryOrigin) preloadCardDrawSound();
+      else playCardDrawSound();
+    }
     const sweepBatch: DrawSweepBatch | null =
       libraryOrigin && dealCount > 1 ? { waitMs: 0, elapsedMs: 0, ready: false } : null;
     let dealIndex = 0;
@@ -329,6 +346,8 @@ export class HandController {
               libraryOrigin,
               dealIndex * drawStaggerMs,
               sweepBatch,
+              sweepDurationMs,
+              dealIndex,
             );
           } else {
             this.startShowcaseDraw(
@@ -464,6 +483,10 @@ export class HandController {
             flight.waitMs += deltaMs;
             continue;
           }
+          if (!flight.soundPlayed) {
+            flight.soundPlayed = true;
+            playCardDrawSound();
+          }
           flight.elapsedMs += deltaMs;
           const riseEnd = SINGLE_DRAW_RISE_MS;
           const holdEnd = riseEnd + SINGLE_DRAW_HOLD_MS;
@@ -513,6 +536,10 @@ export class HandController {
           if (!flight.batch.ready || flight.batch.elapsedMs < flight.delayMs) {
             sprite.visible = false;
             continue;
+          }
+          if (!flight.soundPlayed) {
+            flight.soundPlayed = true;
+            playCardDrawSound();
           }
           const u = Math.min(1, (flight.batch.elapsedMs - flight.delayMs) / flight.durationMs);
           const e = 1 - Math.pow(1 - u, 3);
@@ -580,6 +607,7 @@ export class HandController {
       riseArcLift: Math.max(14, Math.min(34, dist * 0.08)),
       waitMs: 0,
       elapsedMs: 0,
+      soundPlayed: false,
     });
   }
 
@@ -591,6 +619,8 @@ export class HandController {
     origin: LibraryOrigin,
     delayMs: number,
     batch: DrawSweepBatch,
+    durationMs = MULTI_DRAW_DURATION_MS,
+    dealIndex = 0,
   ): void {
     const dist = Math.hypot(destX - origin.x, destY - origin.y);
     const dir = destX >= origin.x ? 1 : -1;
@@ -610,7 +640,9 @@ export class HandController {
       startRot,
       arcLift: Math.max(18, Math.min(42, dist * 0.1)),
       delayMs,
-      durationMs: MULTI_DRAW_DURATION_MS,
+      durationMs,
+      dealIndex,
+      soundPlayed: false,
     });
   }
 
@@ -629,17 +661,21 @@ export class HandController {
       const elapsed = flight.kind === "showcase" ? flight.elapsedMs : flight.batch.elapsedMs;
       remaining = Math.max(remaining, stageEnd - elapsed);
     }
-    return Math.min(700, Math.max(0, remaining));
+    return Math.min(1150, Math.max(0, remaining));
   }
 
   replayDraw(origin: LibraryOrigin, count = 1): void {
     const cards = this.lastState?.cards;
     if (!cards || cards.length === 0) return;
     const slice = cards.slice(-Math.max(1, count));
+    const isDeal = slice.length >= 4;
     const staggerMs =
       slice.length > 1
-        ? Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / slice.length)
+        ? isDeal
+          ? Math.min(DEAL_STAGGER_MS, DEAL_MAX_BATCH_STAGGER_MS / slice.length)
+          : Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / slice.length)
         : 0;
+    const durationMs = isDeal ? DEAL_DURATION_MS : MULTI_DRAW_DURATION_MS;
     const sweepBatch: DrawSweepBatch | null =
       slice.length > 1 ? { waitMs: 0, elapsedMs: 0, ready: false } : null;
     for (let i = 0; i < slice.length; i++) {
@@ -649,7 +685,17 @@ export class HandController {
       if (!sprite || !target) continue;
       if (card.id === this.hoveredCardId) this.clearHover();
       if (sweepBatch) {
-        this.startSweepDraw(card.id, sprite, target.x, target.y, origin, i * staggerMs, sweepBatch);
+        this.startSweepDraw(
+          card.id,
+          sprite,
+          target.x,
+          target.y,
+          origin,
+          i * staggerMs,
+          sweepBatch,
+          durationMs,
+          i,
+        );
       } else {
         this.startShowcaseDraw(card.id, sprite, target.y, target.scaleX, target.scaleY, origin);
       }

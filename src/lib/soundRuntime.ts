@@ -26,6 +26,7 @@ const SOUNDS = {
   matchFound: soundDefinition("game-found", 0.75, 1_000, "mp3"),
   cardPlay: soundDefinition("card-play", 0.6),
   cardEnter: soundDefinition("card-etb", 0.5),
+  cardDraw: soundDefinition("draw", 0.48),
   cardTap: soundDefinition("", 0),
   cardUntap: soundDefinition("", 0),
   cardAttach: soundDefinition("", 0),
@@ -108,6 +109,7 @@ export interface CombatImpactSoundOptions {
   minGapMs?: number;
   power?: number;
   massive?: boolean;
+  ultraMassive?: boolean;
 }
 
 const COMBAT_IMPACT_DEFAULTS = {
@@ -133,6 +135,29 @@ export function preloadCombatImpactSounds(): void {
   void loadSoundAsset(SOUNDS.combatAttack);
   void loadSoundAsset(SOUNDS.combatAttackHeavy);
   void loadSoundAsset(SOUNDS.cardDestroy);
+}
+
+export function preloadCardDrawSound(): void {
+  void loadSoundAsset(SOUNDS.cardDraw);
+}
+
+export function playCardDrawSound(): void {
+  if (usePreferencesStore.getState().soundMuted) return;
+  const definition = SOUNDS.cardDraw;
+  const playLoaded = (soundAsset: Sound | null) => {
+    if (!soundAsset || usePreferencesStore.getState().soundMuted) return;
+    try {
+      const playback = soundAsset.play({ volume: definition.volume });
+      void Promise.resolve(playback)
+        .then(() => logSoundPlayback(definition.src, "cardDraw"))
+        .catch(() => undefined);
+    } catch {
+      return;
+    }
+  };
+  const loaded = loadedAssets.get(definition.alias);
+  if (loaded) playLoaded(loaded);
+  else void loadSoundAsset(definition).then(playLoaded);
 }
 
 export function playCombatDeathSound(): void {
@@ -169,24 +194,23 @@ export function playCombatImpactSound(
   const pitchJitter = options?.pitchJitter ?? COMBAT_IMPACT_DEFAULTS.pitchJitter;
   const minGapMs = options?.minGapMs ?? COMBAT_IMPACT_DEFAULTS.minGapMs;
   const power = options?.power ?? 0;
-  const massive = options?.massive === true || power >= 12;
-  const heavy = massive ? 1 : Math.max(0, Math.min(1, (power - 5) / 6));
+  const ultra = options?.ultraMassive ?? power > 12;
+  const massive = ultra || (options?.massive ?? power > 6);
 
   const now = performance.now();
   const playAttack = attackVol > 0 && (minGapMs <= 0 || now - lastCombatAttackAt >= minGapMs);
   const damageGapMs = Math.max(200, minGapMs * 2.5);
-  const playDamage =
-    damageVol > 0 && (massive || heavy > 0.3 || now - lastCombatDamageAt >= damageGapMs);
+  const playDamage = damageVol > 0 && (ultra || massive || now - lastCombatDamageAt >= damageGapMs);
   if (!playAttack && !playDamage) return false;
 
   if (playAttack) lastCombatAttackAt = now;
   if (playDamage) lastCombatDamageAt = now;
 
   const jitter = (Math.random() - 0.5) * 2 * pitchJitter;
-  const basePitch = massive ? 0.78 : heavy > 0 ? 0.94 - heavy * 0.05 : 1.07;
-  const climbScale = massive ? 0.12 : heavy > 0 ? 0.3 : 1;
+  const basePitch = ultra ? 0.68 : massive ? 0.82 : 1.07;
+  const climbScale = ultra ? 0.08 : massive ? 0.16 : 1;
   const speed = Math.max(
-    0.72,
+    0.62,
     Math.min(1.85, basePitch + hitIndex * pitchStep * climbScale + jitter),
   );
   const gainScale = Math.max(0.65, 1 - hitIndex * 0.03);
@@ -200,52 +224,66 @@ export function playCombatImpactSound(
     reason: string;
   }> = [];
   if (playDamage) {
-    const mult = massive ? 1.8 : heavy > 0 ? 0.95 + heavy * 0.45 : 0.55;
+    const mult = ultra ? 2.0 : massive ? 1.5 : 0.55;
     layers.push({
       definition: SOUNDS.cardDamage,
       volume: Math.min(1, damageVol * mult),
-      speed: massive ? 0.76 : speed,
+      speed: ultra ? 0.68 : massive ? 0.82 : speed,
       delayMs: 0,
       reason: "combatDamage",
     });
   }
   if (playAttack) {
-    if (massive) {
+    if (ultra) {
       layers.push({
         definition: SOUNDS.combatAttackHeavy,
-        volume: Math.min(1, 0.75 * attackScale),
-        speed: 0.78,
+        volume: Math.min(1, 0.88 * attackScale),
+        speed: 0.7,
         delayMs: 0,
-        reason: "combatAttackMassive",
+        reason: "combatAttackUltra",
       });
       layers.push({
         definition: SOUNDS.combatAttack,
-        volume: Math.min(1, attackVol * 0.95),
-        speed: 0.76,
+        volume: Math.min(1, attackVol * 1.02),
+        speed: 0.68,
         delayMs: 0,
         reason: "combatAttack",
       });
       layers.push({
         definition: SOUNDS.combatAttackHeavy,
-        volume: Math.min(1, 0.46 * attackScale),
-        speed: 0.68,
-        delayMs: 28,
-        reason: "combatAttackMassiveSub",
-      });
-    } else if (heavy > 0) {
-      layers.push({
-        definition: SOUNDS.combatAttack,
-        volume: Math.min(1, attackVol * 1.08),
-        speed,
-        delayMs: 0,
-        reason: "combatAttackHeavy",
+        volume: Math.min(1, 0.6 * attackScale),
+        speed: 0.58,
+        delayMs: 34,
+        reason: "combatAttackUltraSub",
       });
       layers.push({
         definition: SOUNDS.combatAttackHeavy,
-        volume: Math.min(1, (0.2 + heavy * 0.16) * attackScale),
-        speed: 0.94,
+        volume: Math.min(1, 0.34 * attackScale),
+        speed: 0.52,
+        delayMs: 74,
+        reason: "combatAttackUltraTail",
+      });
+    } else if (massive) {
+      layers.push({
+        definition: SOUNDS.combatAttackHeavy,
+        volume: Math.min(1, 0.68 * attackScale),
+        speed: 0.83,
         delayMs: 0,
-        reason: "combatAttackHeavyAccent",
+        reason: "combatAttackMassive",
+      });
+      layers.push({
+        definition: SOUNDS.combatAttack,
+        volume: Math.min(1, attackVol * 0.98),
+        speed: 0.82,
+        delayMs: 0,
+        reason: "combatAttack",
+      });
+      layers.push({
+        definition: SOUNDS.combatAttackHeavy,
+        volume: Math.min(1, 0.38 * attackScale),
+        speed: 0.73,
+        delayMs: 24,
+        reason: "combatAttackMassiveSub",
       });
     } else {
       layers.push({

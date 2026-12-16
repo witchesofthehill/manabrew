@@ -3,7 +3,7 @@ import { isEtchedOnlyPrinting } from "@/lib/cardFinish";
 import { topModal } from "@/lib/modalStack";
 import { registerEscapeHandler } from "@/lib/escapeKey";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Loader2, RotateCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, RotateCw, X } from "lucide-react";
 import type { CardDto } from "@/protocol/game";
 import type { DeckCard } from "@/protocol/deck";
 import { CounterDisplay } from "@/components/game/CounterBadge";
@@ -14,11 +14,12 @@ import {
   type CardPreviewFlipHandle,
 } from "@/components/game/CardPreviewFlipSurface";
 import { ManaSymbols } from "@/components/game/ManaSymbols";
+import { Button } from "@/components/ui/button";
 import { CardPreviewOverlay } from "./CardPreviewOverlay";
 import { GameIcon } from "./GameIcon";
 import { CardPreviewActions, type IndexedPreviewAction } from "./CardPreviewActions";
 import { ACTIONABLE_CARD_GLOW_CLASS, actionableCardGlowStyle } from "./cardPreviewStyles";
-import { computePreviewLayout } from "./cardPreviewLayout";
+import { computePreviewLayout, type PreviewLayoutInput } from "./cardPreviewLayout";
 import { getPreviewActionShortcut } from "./game.utils";
 import { CARD_W, CARD_RADIUS } from "./game.constants";
 import { CARD_BACK_IMAGE_URL } from "./game.constants";
@@ -50,7 +51,7 @@ interface CardPreviewProps {
   mouseX: number;
   mouseY: number;
   anchorRect?: DOMRect | null;
-  placement?: "auto" | "top-center" | "pinned";
+  placement?: PreviewLayoutInput["placement"];
   viewportRight?: number;
   viewportBounds?: DOMRect;
   phase?: "open" | "closing";
@@ -437,6 +438,7 @@ export function CardPreview({
     nextClassLevel,
     portalTarget,
   ]);
+  const centered = placement === "center";
   const horizontal = horizontalCard;
   const portalBounds = portalTarget?.getBoundingClientRect();
   const portalLeft = portalBounds ? portalBounds.left + portalTarget!.clientLeft : 0;
@@ -534,7 +536,10 @@ export function CardPreview({
           onContextMenu={(event) => event.preventDefault()}
         />
       )}
-      {phase === "open" && !suppressed && placement !== "pinned" && (
+      {centered && phase === "open" && !suppressed && (
+        <div className="pointer-events-none fixed inset-0 z-[9998] bg-overlay/60" />
+      )}
+      {phase === "open" && !suppressed && placement !== "pinned" && !centered && (
         <CardPreviewHoverArea
           source={anchorRect ?? null}
           cardLeft={
@@ -801,6 +806,18 @@ export function CardPreview({
               </div>
             </div>
           </CardPreviewFlipSurface>
+          {centered && interactive && onDismiss && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="absolute right-2 top-2 z-30"
+              aria-label="Close card preview"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={onDismiss}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
 
           {showSidePanel && (
             <div

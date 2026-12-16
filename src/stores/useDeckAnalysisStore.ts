@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Deck } from "@/protocol/deck";
 import { findMyCombos, type SpellbookCombo } from "@/api/commanderSpellbook";
 import { fetchComboVotes } from "@/api/edhrec";
-import { fetchGameChangers, normalizeCardName } from "@/lib/gameChangers";
+import { fetchExtraTurnCards, fetchGameChangers, normalizeCardName } from "@/lib/gameChangers";
 import { assessBracket, type BracketAssessment } from "@/lib/brackets";
 
 interface DeckAnalysisState {
@@ -53,8 +53,9 @@ export const useDeckAnalysisStore = create<DeckAnalysisState>((set, get) => ({
     const main = deck.cards.map((c) => c.identity.name);
 
     try {
-      const [gameChangers, combos] = await Promise.all([
+      const [gameChangers, extraTurns, combos] = await Promise.all([
         fetchGameChangers(),
+        fetchExtraTurnCards(),
         findMyCombos(commanders, main),
       ]);
 
@@ -73,7 +74,7 @@ export const useDeckAnalysisStore = create<DeckAnalysisState>((set, get) => ({
         almostIncluded: combos.almostIncluded,
         comboCardNames,
         gameChangerNames: gameChangers,
-        bracket: assessBracket(deck, gameChangers, combos.included, community.votes),
+        bracket: assessBracket(deck, gameChangers, extraTurns, combos.included, community.votes),
         error: community.unavailable
           ? "Some EDHREC votes could not be loaded. Unrated combos use the fallback estimate."
           : null,

@@ -585,6 +585,7 @@ pub enum GameFormat {
     Commander,
     DuelCommander,
     PauperCommander,
+    Centurion,
     Brawl,
     Oathbreaker,
     Draft,

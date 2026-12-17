@@ -2,11 +2,13 @@ import { useMemo, type PointerEvent } from "react";
 import { ImageIcon } from "lucide-react";
 import { CardThumbnail } from "@/components/editor/deckEditor.primitives";
 import { Button } from "@/components/ui/button";
+import { useLongPressPreview } from "@/hooks/useLongPressPreview";
 import { COLLECTION_CONDITIONS, type CollectionCondition } from "@/lib/collection";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { cn } from "@/lib/utils";
 import type { DeckCard } from "@/protocol/deck";
 import { chooseImageUrisForCard, useCard } from "@/stores/useScryfallStore";
+import type { ScryfallCard } from "@/types/scryfall";
 interface CollectionCardProps {
   name: string;
   setCode?: string;
@@ -18,6 +20,9 @@ interface CollectionCardProps {
   cardWidth: number;
   editorId?: string;
   saving: boolean;
+  onInspect: (card: ScryfallCard) => void;
+  onPreview?: (card: DeckCard, anchor: DOMRect) => void;
+  onCancelPreview: () => void;
   onEdit: (trigger: HTMLButtonElement) => void;
   onHover: (card: DeckCard | null, event: PointerEvent<HTMLElement>) => void;
   onLeave?: () => void;
@@ -33,6 +38,9 @@ export function CollectionCard({
   cardWidth,
   editorId,
   saving,
+  onInspect,
+  onPreview,
+  onCancelPreview,
   onEdit,
   onHover,
   onLeave,
@@ -45,6 +53,13 @@ export function CollectionCard({
     printing.identity.foil = foil ?? false;
     return printing;
   }, [info, foil]);
+  const longPress = useLongPressPreview({
+    resolve: (event) =>
+      card && onPreview ? { item: card, anchor: event.currentTarget as HTMLElement } : null,
+    show: (item, anchor) => onPreview?.(item, anchor),
+    hide: onCancelPreview,
+    hideOnRelease: false,
+  });
   const displayName = card?.identity.name ?? name;
   const printing = setCode && collectorNumber ? `${setCode.toUpperCase()} #${collectorNumber}` : "";
   const finish = foil ? "Foil" : foil === undefined && printing ? "Finish unset" : "";
@@ -60,10 +75,10 @@ export function CollectionCard({
   return (
     <article
       className={cn(
-        "group/card relative min-w-0",
+        "relative min-w-0",
         grid
-          ? "grid w-full content-start gap-1.5 justify-self-center sm:justify-self-start"
-          : "flex items-center gap-3 rounded-md px-2 py-1.5",
+          ? "w-full justify-self-center sm:justify-self-start"
+          : "flex items-center gap-2 rounded-md px-2 py-1.5",
         !grid && (editorId ? "bg-selection" : "hover:bg-muted focus-within:bg-muted"),
       )}
       style={grid ? { maxWidth: cardWidth } : undefined}
@@ -77,40 +92,55 @@ export function CollectionCard({
       }}
       onPointerLeave={onLeave}
     >
-      <div
+      <button
+        {...longPress}
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`Inspect ${displayName}${details ? `, ${details}` : ""}`}
+        disabled={!info}
+        onClick={() => info && onInspect(info)}
         className={cn(
-          "aspect-[5/7] bg-muted",
-          grid
-            ? cn(
-                "rounded-lg ring-2 motion-safe:transition-shadow",
-                editorId ? "ring-selection-border" : "ring-transparent group-hover/card:ring-ring",
-              )
-            : "w-10 shrink-0 rounded",
+          "min-w-0 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          onPreview && "touch:select-none touch:[-webkit-touch-callout:none]",
+          grid ? "grid w-full gap-1.5" : "flex min-h-11 flex-1 items-center gap-3",
         )}
       >
-        <div className="h-full overflow-hidden rounded-[inherit]">
+        <span
+          className={cn(
+            "block aspect-[5/7] overflow-hidden bg-muted",
+            grid
+              ? cn(
+                  "rounded-lg ring-2 motion-safe:transition-shadow",
+                  editorId ? "ring-selection-border" : "ring-transparent hover:ring-ring",
+                )
+              : "w-10 shrink-0 rounded",
+          )}
+        >
           {card ? (
             <CardThumbnail card={card} loading="lazy" />
           ) : (
-            <div className="grid h-full place-items-center text-muted-foreground">
+            <span className="grid h-full place-items-center text-muted-foreground">
               <ImageIcon aria-hidden="true" className={grid ? "size-7" : "size-4"} />
-            </div>
+            </span>
           )}
-        </div>
-      </div>
-      <div className={cn("min-w-0", !grid && "flex-1")}>
-        <div className="truncate text-ui-label font-medium leading-tight" title={displayName}>
-          {displayName}
-        </div>
-        {caption && (
-          <div
-            className="truncate text-ui-meta leading-tight text-muted-foreground"
-            title={details}
+        </span>
+        <span className={cn("min-w-0", !grid && "flex-1")}>
+          <span
+            className="block truncate text-ui-label font-medium leading-tight"
+            title={displayName}
           >
-            {caption}
-          </div>
-        )}
-      </div>
+            {displayName}
+          </span>
+          {caption && (
+            <span
+              className="block truncate text-ui-meta leading-tight text-muted-foreground"
+              title={details}
+            >
+              {caption}
+            </span>
+          )}
+        </span>
+      </button>
       <Button
         variant={editorId ? "selected" : "ghost"}
         size="xs"

@@ -2,7 +2,7 @@ import { useContext, useImperativeHandle, useLayoutEffect, useRef } from "react"
 import type { Ref } from "react";
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Prec, Transaction } from "@codemirror/state";
+import { EditorState, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder, tooltips } from "@codemirror/view";
 import { HelpCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
 import { ScryfallSearchHelpContext } from "./scryfallSearchHelpContext";
 
 export interface ScryfallQueryEditorHandle {
+  readonly element: HTMLElement | undefined;
   focusAndSelect: () => void;
 }
 
@@ -25,6 +26,7 @@ interface ScryfallQueryEditorProps {
   onChange: (value: string) => void;
   label: string;
   placeholderText: string;
+  plainText?: boolean;
   className?: string;
 }
 
@@ -80,12 +82,18 @@ const completionKeys = Prec.highest(
   keymap.of(completionKeymap.map((binding) => ({ ...binding, stopPropagation: true }))),
 );
 
+const plainTextExtensions = [
+  EditorState.changeFilter.of((transaction) => transaction.newDoc.lines === 1),
+  EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?|\n/g, " ")),
+];
+
 export function ScryfallQueryEditor({
   ref,
   value,
   onChange,
   label,
   placeholderText,
+  plainText = false,
   className,
 }: ScryfallQueryEditorProps) {
   const openHelp = useContext(ScryfallSearchHelpContext);
@@ -101,6 +109,9 @@ export function ScryfallQueryEditor({
   useImperativeHandle(
     ref,
     () => ({
+      get element() {
+        return viewRef.current?.contentDOM;
+      },
       focusAndSelect() {
         const view = viewRef.current;
         if (!view) return;
@@ -119,26 +130,31 @@ export function ScryfallQueryEditor({
       doc: documentText.current,
       extensions: [
         queryTheme,
-        scryfallQueryHighlighting,
-        autocompletion({
-          override: [scryfallQueryCompletion],
-          defaultKeymap: false,
-          icons: false,
-          selectOnOpen: false,
-          activateOnCompletion: ({ label, apply }) => !apply && label.endsWith(":"),
-          tooltipClass: () => "shadow-md",
-        }),
-        tooltips({
-          parent: host.closest<HTMLElement>("[data-modal-panel]") ?? host.ownerDocument.body,
-        }),
-        completionKeys,
-        EditorView.lineWrapping,
+        plainText
+          ? plainTextExtensions
+          : [
+              scryfallQueryHighlighting,
+              autocompletion({
+                override: [scryfallQueryCompletion],
+                defaultKeymap: false,
+                icons: false,
+                selectOnOpen: false,
+                activateOnCompletion: ({ label, apply }) => !apply && label.endsWith(":"),
+                tooltipClass: () => "shadow-md",
+              }),
+              tooltips({
+                parent: host.closest<HTMLElement>("[data-modal-panel]") ?? host.ownerDocument.body,
+              }),
+              completionKeys,
+              EditorView.lineWrapping,
+            ],
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         placeholder(placeholderText),
         EditorView.contentAttributes.of({
           "aria-label": label,
-          "aria-multiline": "true",
+          "aria-multiline": plainText ? "false" : "true",
+          ...(plainText && { inputmode: "search" }),
           autocapitalize: "off",
           autocorrect: "off",
           spellcheck: "false",
@@ -157,7 +173,7 @@ export function ScryfallQueryEditor({
       viewRef.current = null;
       view.destroy();
     };
-  }, [label, placeholderText]);
+  }, [label, placeholderText, plainText]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
@@ -175,11 +191,12 @@ export function ScryfallQueryEditor({
       <div
         ref={hostRef}
         className={cn(
-          "flex min-h-(--query-min-height) max-h-[min(calc(8lh+1.5rem),40dvh)] min-w-0 w-full flex-1 resize-y flex-col overflow-hidden rounded-md border border-input text-ui-input shadow-sm focus-within:ring-1 focus-within:ring-ring",
+          "flex min-h-(--query-min-height) max-h-[min(calc(8lh+1.5rem),40dvh)] min-w-0 w-full flex-1 flex-col overflow-hidden rounded-md border border-input text-ui-input shadow-sm focus-within:ring-1 focus-within:ring-ring",
+          !plainText && "resize-y",
           className,
         )}
       />
-      {openHelp && (
+      {openHelp && !plainText && (
         <Button
           variant="ghost"
           size="icon-sm"

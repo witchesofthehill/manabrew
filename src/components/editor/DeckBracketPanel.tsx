@@ -92,7 +92,8 @@ export function DeckBracketPanel() {
                   rel="noreferrer noopener"
                   className="block hover:underline"
                 >
-                  {names}: Bracket {vote.bracket}+ · {vote.voteCount} votes
+                  {names}: {vote.bracket === 2 ? "any bracket" : "Bracket 4+"} · {vote.voteCount}{" "}
+                  votes
                   {vote.controversial ? " · Contested" : ""}
                 </a>
               ))}
@@ -137,8 +138,8 @@ export function DeckBracketPanel() {
           )}
 
           <p className="text-ui-body text-muted-foreground/50 italic">
-            Estimate covers brackets 2–4. Bracket 1 (casual) and 5 (cEDH) are self-declared.{" "}
-            Community votes are guidance, not official bracket rulings.
+            Estimate covers brackets 2–5. Bracket 1 (casual) is self-declared. Community votes
+            predate the December 2026 bracket update and are guidance only.
           </p>
         </div>
       )}

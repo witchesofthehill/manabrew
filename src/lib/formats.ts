@@ -19,6 +19,7 @@ export interface GameFormat {
     requiresCommander: boolean;
   };
   bannedCards: string[];
+  bannedCommanders?: string[];
   cardPool?: {
     scryfallFormat: string;
     commanderRarity?: string;
@@ -274,6 +275,104 @@ export const GAME_FORMATS: GameFormat[] = [
     },
     bannedCards: [],
     cardPool: { scryfallFormat: "paupercommander", commanderRarity: "uncommon" },
+  },
+  {
+    id: "centurion",
+    name: "Centurion",
+    shortName: "CEN",
+    description: `100 cards, singleton, 25 life, Lesson sideboard`,
+    badgeColor: "purple",
+    deckRules: {
+      minDeckSize: 100,
+      maxDeckSize: 100,
+      maxCopies: 1,
+      sideboardMax: 7,
+      startingLife: 25,
+      requiresCommander: true,
+    },
+    bannedCards: [
+      "Amulet of Quoz",
+      "Ancestral Recall",
+      "Ancient Tomb",
+      "Back to Basics",
+      "Balance",
+      "Black Lotus",
+      "Bronze Tablet",
+      "Channel",
+      "Chaos Orb",
+      "Chrome Mox",
+      "Comet, Stellar Pup",
+      "Contract from Below",
+      "Darkpact",
+      "Deadly Rollick",
+      "Deflecting Swat",
+      "Demonic Attorney",
+      "Demonic Tutor",
+      "Emrakul, the Aeons Torn",
+      "Emrakul, the Promised End",
+      "Entomb",
+      "Falling Star",
+      "Fastbond",
+      "Fierce Guardianship",
+      "Flash",
+      "Food Chain",
+      "Gaea's Cradle",
+      "Gifts Ungiven",
+      "Grim Monolith",
+      "Humility",
+      "Imperial Seal",
+      "Intuition",
+      "Invert Polarity",
+      "Jeweled Bird",
+      "Jeweled Lotus",
+      "Karakas",
+      "Mana Crypt",
+      "Mana Drain",
+      "Mana Vault",
+      "Mishra's Workshop",
+      "Mox Diamond",
+      "Mox Emerald",
+      "Mox Jet",
+      "Mox Pearl",
+      "Mox Ruby",
+      "Mox Sapphire",
+      "Mystical Tutor",
+      "Natural Order",
+      "Necrotic Ooze",
+      "Parallax Tide",
+      "Price of Progress",
+      "Rebirth",
+      "Sensei's Divining Top",
+      "Shahrazad",
+      "Sol Ring",
+      "Strip Mine",
+      "Tempest Efreet",
+      "Thassa's Oracle",
+      "The One Ring",
+      "The Tabernacle at Pendrell Vale",
+      "Time Vault",
+      "Time Walk",
+      "Timmerian Fiends",
+      "Tinker",
+      "Tolarian Academy",
+      "Trazyn the Infinite",
+      "Treasure Cruise",
+      "Underworld Breach",
+      "Vampiric Tutor",
+    ],
+    bannedCommanders: [
+      "Derevi, Empyrial Tactician",
+      "Edgar Markov",
+      "Emry, Lurker of the Loch",
+      "Eris, Roar of the Storm",
+      "Inalla, Archmage Ritualist",
+      "Nadu, Winged Wisdom",
+      "Raffine, Scheming Seer",
+      "Tamiyo, Inquisitive Student",
+      "Uro, Titan of Nature's Wrath",
+      "Winota, Joiner of Forces",
+      "Yuriko, the Tiger's Shadow",
+    ],
   },
   {
     id: "brawl",
@@ -726,6 +825,9 @@ export function validateDeckSections(
       for (const cmd of commanders) {
         if (!isLegalCommander(cmd, format.id)) {
           errors.push(`"${cmd.identity.name}" is not a legal commander`);
+        }
+        if (format.bannedCommanders?.includes(cmd.identity.name.split(" // ")[0])) {
+          errors.push(`"${cmd.identity.name}" is banned as a commander in ${format.name}`);
         }
       }
       if (commanders.length === 2 && !canBePartners(commanders[0], commanders[1])) {

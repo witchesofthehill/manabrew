@@ -12,6 +12,7 @@ const SELECTABLE_FORMATS: GameFormat[] = [
   "Premodern",
   "Commander",
   "PauperCommander",
+  "Centurion",
   "Brawl",
   "Oathbreaker",
   "Draft",

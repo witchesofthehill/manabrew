@@ -421,6 +421,7 @@ pub enum DeckFormat {
     Commander,
     #[serde(rename = "paupercommander")]
     PauperCommander,
+    Centurion,
     Brawl,
     Oathbreaker,
     Draft,

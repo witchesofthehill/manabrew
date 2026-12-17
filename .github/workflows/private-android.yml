@@ -125,10 +125,10 @@ jobs:
           import shutil
 
           root = Path("src-tauri/gen/android/app/build/outputs/apk")
-          candidates = sorted(root.glob("arm64/debug/*.apk"))
+          candidates = sorted(root.glob("*/debug/*.apk"))
           if len(candidates) != 1:
               found = [str(path) for path in root.rglob("*.apk")]
-              raise SystemExit(f"Expected one arm64 debug APK, found {candidates}; all APKs: {found}")
+              raise SystemExit(f"Expected one debug APK for the arm64 build, found {candidates}; all APKs: {found}")
           destination = Path("target/private-android") / (
               f"Manabrew-private-{os.environ['SOURCE_COMMIT'][:12]}-arm64-debug.apk"
           )

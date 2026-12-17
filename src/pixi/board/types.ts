@@ -55,26 +55,40 @@ export interface HandHitZone {
   height: number;
 }
 
+export interface LibraryOrigin {
+  x: number;
+  y: number;
+  scale: number;
+}
+
 export interface SpriteEntry {
   sprite: CardSprite;
   targetX: number;
   targetY: number;
   targetZIndex: number;
   targetRotation: number;
-  etbGlowAlpha: number;
   /** Lerp state for the base (card + hover) scale, kept separate from the
    *  sprite's live scale so the entrance squash multiplier can compose with it. */
   scaleBase: number;
-  shakeFrames: number;
   pose: { y: number; rotation: number; scale: number };
   exitDirection: number;
   /** A freshly-entered card awaiting its landing stomp — fired once it lerps
    *  onto its battlefield slot (not at spawn, while it's still sliding in). */
   pendingEntrance: boolean;
   exiting?: boolean;
+  combatHold?: boolean;
   /** True while a cross-region arrival is still travelling to its home cell;
    *  the sprite renders in the unclipped guest layer until it lands. */
   gliding?: boolean;
+  stackFlight?: {
+    startX: number;
+    startY: number;
+    startScale: number;
+    arcLift: number;
+    bankDir: number;
+    elapsedMs: number;
+    durationMs: number;
+  };
   overlay: Container | null;
   /** False fades the overlay out instead of hiding it instantly — a state
    *  update that transiently drops the card's actions (prompt round-trips)
@@ -120,6 +134,7 @@ export interface RegionHost {
     scaleX: number;
     scaleY: number;
     glide?: boolean;
+    fromStack?: boolean;
   };
   /** Unclipped scene layer for combat-row attackers that travelled in from
    *  another field, so they glide across the board (past accordion masks)
@@ -168,4 +183,5 @@ export interface HandHost {
   showsHand(): boolean;
   isDestroyed(): boolean;
   setHandExclusion(rect: BlockingRect | null): void;
+  getLibraryOrigin(): LibraryOrigin | null;
 }

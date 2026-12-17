@@ -10,9 +10,11 @@ import type { EngineDirective, Prompt, ProtocolError } from "@/protocol";
 import type { GameViewDto, ZoneDto, ZoneKind } from "@/protocol/game";
 import { isPromptLoggingEnabled } from "@/lib/debugPrompts";
 import { GAME_CARD_DEFAULTS, hiddenZoneCard } from "@/lib/gameCard";
+import { detectCombatStrikeWave } from "@/lib/combatStrikes";
 import { flashItemOf, gameViewTransitions } from "@/lib/gameViewTransitions";
 import { playSound, type SoundName } from "@/lib/soundRuntime";
 import { normalizeCardCosmetics } from "@/lib/cardCosmetics";
+import { animationsEnabled } from "@/pixi/effects/enabled";
 
 function visibleCardsOf(zone: ZoneDto): ClientCardDto[] {
   return zone.cards.flatMap((card) =>
@@ -200,9 +202,22 @@ export function applyState(
     });
   }
   const view = normalizeGameView(gameView, get().gameView);
+  const previous = latestRoutedView(get);
+  const rawTransitions = gameViewTransitions(previous, view, get().myPlayerSlot);
+  const combatWave = animationsEnabled() ? detectCombatStrikeWave(previous, view) : null;
+  const combatHasDeaths =
+    combatWave?.strikes.some((s) => s.attackerDied || s.diedBlockerIds.length > 0) === true;
+  const transitions = combatWave
+    ? rawTransitions.filter(
+        (t) =>
+          t.kind !== "lifeLoss" &&
+          t.kind !== "cardDamage" &&
+          (!combatHasDeaths || t.kind !== "cardDestroy"),
+      )
+    : rawTransitions;
   route(
     {
-      transitions: gameViewTransitions(latestRoutedView(get), view, get().myPlayerSlot),
+      transitions,
       gameView: view,
       prompt: null,
     },

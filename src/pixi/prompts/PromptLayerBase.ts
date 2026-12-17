@@ -139,6 +139,7 @@ interface DragState {
 
 interface RollVisual {
   token: RollTokenVisual;
+  shadow: Graphics;
   finalValue: number | string;
   sides: number;
   seed: number;
@@ -148,6 +149,8 @@ interface RollVisual {
   startX: number;
   startY: number;
   restingRotation: number;
+  highlighted: boolean;
+  mutedOnSettle: boolean;
   ignored: boolean;
   ignoredMark: Graphics | null;
 }
@@ -176,6 +179,20 @@ interface PromptCardDisplayState {
   rulesView: boolean;
   face: 0 | 1;
   horizontalFlipped: boolean;
+}
+
+export function truncatePromptText(text: Text, value: string, maxWidth: number): void {
+  text.text = value;
+  if (text.width <= maxWidth) return;
+  let low = 0;
+  let high = value.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    text.text = `${value.slice(0, middle).trimEnd()}…`;
+    if (text.width <= maxWidth) low = middle;
+    else high = middle - 1;
+  }
+  text.text = `${value.slice(0, low).trimEnd()}…`;
 }
 
 export function promptText(
@@ -210,16 +227,8 @@ export function promptText(
       lineHeight: Math.max(options.lineHeight ?? 0, Math.ceil(size * 1.35)),
     }),
   });
-  if (options.truncate && options.width != null && text.width > options.width) {
-    let low = 0;
-    let high = value.length;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      text.text = `${value.slice(0, middle).trimEnd()}…`;
-      if (text.width <= options.width) low = middle;
-      else high = middle - 1;
-    }
-    text.text = `${value.slice(0, low).trimEnd()}…`;
+  if (options.truncate && options.width != null) {
+    truncatePromptText(text, value, options.width);
   }
   text.eventMode = "none";
   return text;
@@ -507,6 +516,39 @@ export function sameGameOverPresentation(
   );
 }
 
+function samePromptGameView(left: PromptOverlaySpec, right: PromptOverlaySpec): boolean {
+  const a = left.gameView;
+  const b = right.gameView;
+  if (a === b) return true;
+  const promptType = left.currentPrompt?.input.type;
+  if (
+    promptType === "chooseCombatDamageAssignment" ||
+    promptType === "chooseDamageAssignmentOrder" ||
+    promptType === "diceRolled"
+  ) {
+    return false;
+  }
+  if (
+    a.turn !== b.turn ||
+    a.step !== b.step ||
+    a.activePlayerId !== b.activePlayerId ||
+    a.priorityPlayerId !== b.priorityPlayerId ||
+    (a.stack.length === 0) !== (b.stack.length === 0) ||
+    a.players.length !== b.players.length
+  ) {
+    return false;
+  }
+  const aAttacking = a.battlefield.some((card) => card.isAttacking);
+  const bAttacking = b.battlefield.some((card) => card.isAttacking);
+  if (aAttacking !== bAttacking) return false;
+  for (let i = 0; i < a.players.length; i++) {
+    const pa = a.players[i]!;
+    const pb = b.players[i]!;
+    if (pa.id !== pb.id || pa.name !== pb.name || pa.status !== pb.status) return false;
+  }
+  return true;
+}
+
 export function samePromptPresentation(
   left: PromptOverlaySpec | null,
   right: PromptOverlaySpec | null,
@@ -515,7 +557,7 @@ export function samePromptPresentation(
   if (!left || !right) return false;
   if (
     left.currentPrompt !== right.currentPrompt ||
-    left.gameView !== right.gameView ||
+    !samePromptGameView(left, right) ||
     !sameOptionalStringRecord(left.playerAvatars, right.playerAvatars) ||
     left.turnColor !== right.turnColor ||
     left.sourceDeckCard !== right.sourceDeckCard ||
@@ -611,8 +653,13 @@ export abstract class PromptLayerBase {
   protected autopassRemainingMs: number | null = null;
   protected rollVisuals: RollVisual[] = [];
   protected rollHighlightText: Text | null = null;
+  protected rollAccentBar: Graphics | null = null;
+  protected rollWinnerColor: string | null = null;
+  protected rollCardWidth = 0;
   protected rollConfirm: PromptButton | null = null;
+  protected rollOnConfirm: (() => void) | null = null;
   protected rollTimeline: gsap.core.Timeline | null = null;
+  protected rollRevealTimeline: gsap.core.Timeline | null = null;
   protected rollSettled = false;
   protected autopassTotalMs = 0;
   protected autopassFill: Graphics | null = null;
@@ -638,7 +685,13 @@ export abstract class PromptLayerBase {
   protected selectionFilterView: {
     container: Container;
     background: Graphics;
+    searchIcon: Sprite;
+    searchText: Text;
+    countText: Text;
     caret: Graphics;
+    clearButton: PromptButton;
+    placeholder: string;
+    searchMaxWidth: number;
     width: number;
     y: number;
   } | null = null;
@@ -662,6 +715,9 @@ export abstract class PromptLayerBase {
     viewportHeight: number;
     scrollTrack: Graphics;
     scrollThumb: Graphics;
+    scrollThumbHeight: number;
+    scrollThumbActive: boolean;
+    contentHeightOverride?: number;
   } | null = null;
 
   protected constructor(
@@ -869,11 +925,11 @@ export abstract class PromptLayerBase {
     return state;
   }
 
-  protected configurePromptCardSprite(sprite: CardSprite, card: CardDto): void {
+  protected configurePromptCardSprite(sprite: CardSprite, card: CardDto, animate = false): void {
     sprite.onVisualChange = this.callbacks.onRenderRequested;
     const state = this.promptCardState(card);
-    sprite.setPreviewFace(state.face);
-    sprite.setHandRulesView(state.rulesView, true);
+    sprite.setPreviewFace(state.face, animate);
+    sprite.setHandRulesView(state.rulesView, animate);
     const horizontal = sprite.horizontalFrame && !card.isDoubleFaced;
     sprite.setHandControls({
       rulesView: state.rulesView,
@@ -889,17 +945,17 @@ export abstract class PromptLayerBase {
   protected togglePromptCardView(card: CardDto, sprite: CardSprite): void {
     const state = this.promptCardState(card);
     state.rulesView = !state.rulesView;
-    this.configurePromptCardSprite(sprite, card);
+    this.configurePromptCardSprite(sprite, card, true);
   }
 
   protected togglePromptCardFace(card: CardDto, sprite: CardSprite): void {
     const state = this.promptCardState(card);
     if (card.isDoubleFaced) {
       state.face = state.face === 0 ? 1 : 0;
-      this.configurePromptCardSprite(sprite, card);
+      this.configurePromptCardSprite(sprite, card, true);
     } else if (sprite.horizontalFrame) {
       state.horizontalFlipped = !state.horizontalFlipped;
-      sprite.flipPreviewOrientation(() => this.configurePromptCardSprite(sprite, card));
+      sprite.flipPreviewOrientation(() => this.configurePromptCardSprite(sprite, card, false));
     }
   }
   protected bindPromptCardLongPress(
@@ -946,11 +1002,13 @@ export abstract class PromptLayerBase {
     target: Container,
     card: CardDto,
     sprite: CardSprite,
-    actionable: boolean,
+    actionable: boolean | (() => boolean),
   ): void {
     let restingZIndex: number | null = null;
-    const hoverTarget = actionable ? sprite : target;
-    if (!actionable && target !== sprite && target.hitArea instanceof Rectangle) {
+    const isActionable = typeof actionable === "function" ? actionable : () => actionable;
+    const interactiveCard = typeof actionable === "function" || actionable;
+    const hoverTarget = interactiveCard ? sprite : target;
+    if (!interactiveCard && target !== sprite && target.hitArea instanceof Rectangle) {
       target.origin.set(
         target.hitArea.x + target.hitArea.width / 2,
         target.hitArea.y + target.hitArea.height / 2,
@@ -976,7 +1034,7 @@ export abstract class PromptLayerBase {
         overwrite: true,
       });
     };
-    if (!actionable && hoverTarget === sprite && sprite.onReorient) {
+    if (!interactiveCard && hoverTarget === sprite && sprite.onReorient) {
       const placeSprite = sprite.onReorient;
       sprite.onReorient = () => {
         placeSprite();
@@ -987,9 +1045,14 @@ export abstract class PromptLayerBase {
     }
     sprite.once("destroyed", () => gsap.killTweensOf(scale));
     const showFeedback = () => {
-      if (actionable) {
-        sprite.setElevation(1);
-        sprite.setRing(hexToNum(this.theme.gameTheme.cardRing));
+      if (interactiveCard) {
+        if (isActionable()) {
+          sprite.setElevation(1);
+          sprite.setRing(hexToNum(this.theme.gameTheme.cardRing));
+        } else {
+          sprite.setElevation(0);
+          sprite.setRing(null);
+        }
       } else if (!passiveHovered) {
         restingScaleX = scale.x;
         restingScaleY = scale.y;
@@ -999,7 +1062,7 @@ export abstract class PromptLayerBase {
       this.callbacks.onRenderRequested?.();
     };
     const hideFeedback = () => {
-      if (actionable) {
+      if (interactiveCard) {
         sprite.setElevation(0);
         sprite.setRing(null);
       } else if (passiveHovered) {

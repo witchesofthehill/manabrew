@@ -73,7 +73,8 @@ function progressionTexture(url: string): Promise<Texture> {
 export class PixiCardRailPreview extends Container {
   readonly contentHeight: number;
   readonly markers = new Container();
-  readonly highlightedRows: Container[] = [];
+  readonly highlightedBases: Graphics[] = [];
+  readonly highlightedFlashes: Graphics[] = [];
   readonly highlightedRowTop: number | null;
   constructor(options: PixiCardRailPreviewOptions) {
     super();
@@ -150,14 +151,14 @@ export class PixiCardRailPreview extends Container {
             .catch(() => undefined);
         }
         if (notch.active || highlighted) {
+          const color = hexToNum(
+            highlighted ? theme.gameTheme.activeAction.active : theme.gameTheme.counter.level,
+          );
           const tint = new Graphics().rect(0, 0, width, headerHeight).fill({
-            color: hexToNum(
-              highlighted ? theme.gameTheme.activeAction.active : theme.gameTheme.counter.level,
-            ),
-            alpha: highlighted ? 0.28 : CLASS_ACTIVE_BAND_ALPHA,
+            color,
+            alpha: highlighted ? 0.44 : CLASS_ACTIVE_BAND_ALPHA,
           });
           row.addChild(tint);
-          if (!highlighted) this.highlightedRows.push(tint);
         }
         label.anchor.set(1, 0.5);
         label.position.set(width - CLASS_TEXT_INSET, headerHeight / 2);
@@ -177,17 +178,28 @@ export class PixiCardRailPreview extends Container {
       row.addChild(rich);
       const rowHeight = headerHeight + CLASS_SECTION_GAP + textHeight + CLASS_SECTION_GAP;
       if (notch.active || highlighted) {
-        const tint = new Graphics().rect(0, 0, width, rowHeight).fill({
-          color: hexToNum(
-            highlighted ? theme.gameTheme.activeAction.active : theme.gameTheme.counter.level,
-          ),
-          alpha: highlighted ? 0.28 : ACTIVE_ABILITY_ALPHA,
-        });
+        const color = hexToNum(
+          highlighted ? theme.gameTheme.activeAction.active : theme.gameTheme.counter.level,
+        );
+        const tint = new Graphics();
+        if (highlighted) {
+          tint.roundRect(0, 0, width, rowHeight, 6).fill({ color, alpha: 0.44 });
+        } else {
+          tint.rect(0, 0, width, rowHeight).fill({ color, alpha: ACTIVE_ABILITY_ALPHA });
+        }
         row.addChildAt(tint, 0);
-        if (!highlighted) this.highlightedRows.push(tint);
+        if (highlighted) {
+          const flash = new Graphics()
+            .roundRect(0, 0, width, rowHeight, 6)
+            .fill({ color, alpha: 1 });
+          flash.eventMode = "none";
+          flash.alpha = 0;
+          row.addChildAt(flash, 1);
+          this.highlightedBases.push(tint);
+          this.highlightedFlashes.push(flash);
+        }
       }
       if (highlighted) {
-        this.highlightedRows.push(row);
         highlightedRowTop ??= y;
       }
       this.addChild(row);
@@ -257,18 +269,29 @@ export class PixiCardRailPreview extends Container {
         !!text && !!highlightedEffect && rulesEntryMatchesStackAbility(text, highlightedEffect);
       row.position.set(textX, y);
       if (active || highlighted) {
-        const tint = new Graphics().rect(0, 0, textWidth, rowHeight).fill({
-          color: hexToNum(highlighted ? theme.gameTheme.activeAction.active : accent),
-          alpha: highlighted ? 0.28 : ACTIVE_ABILITY_ALPHA,
-        });
+        const color = hexToNum(highlighted ? theme.gameTheme.activeAction.active : accent);
+        const tint = new Graphics();
+        if (highlighted) {
+          tint.roundRect(0, 0, textWidth, rowHeight, 6).fill({ color, alpha: 0.44 });
+        } else {
+          tint.rect(0, 0, textWidth, rowHeight).fill({ color, alpha: ACTIVE_ABILITY_ALPHA });
+        }
         row.addChild(tint);
-        if (!highlighted) this.highlightedRows.push(tint);
+        if (highlighted) {
+          const flash = new Graphics()
+            .roundRect(0, 0, textWidth, rowHeight, 6)
+            .fill({ color, alpha: 1 });
+          flash.eventMode = "none";
+          flash.alpha = 0;
+          row.addChild(flash);
+          this.highlightedBases.push(tint);
+          this.highlightedFlashes.push(flash);
+        }
       }
       rich.position.set(0, (rowHeight - textHeight) / 2);
       row.addChild(rich);
       this.addChild(row);
       if (highlighted) {
-        this.highlightedRows.push(row);
         highlightedRowTop ??= y;
       }
       if (marker) {
@@ -308,7 +331,6 @@ export class PixiCardRailPreview extends Container {
           markerRow.addChild(badge, numeral);
           if (notch.reached && !notch.active) markerRow.alpha = 0.65;
           this.markers.addChild(markerRow);
-          if (highlighted) this.highlightedRows.push(markerRow);
         });
       }
       y += rowHeight + 8;

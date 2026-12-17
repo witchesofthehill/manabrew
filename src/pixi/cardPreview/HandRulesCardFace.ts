@@ -44,6 +44,9 @@ export class HandRulesCardFace extends Container {
     this.preview.setParentScale(parentScale);
     this.sync();
   }
+  get settled(): boolean {
+    return this.preview.settled;
+  }
   get imageReady(): boolean {
     return this.preview.imageReady;
   }
@@ -109,6 +112,12 @@ export class HandRulesCardFace extends Container {
     if (this.highlightedEffect === text) return;
     this.highlightedEffect = text;
     this.sync();
+  }
+  triggerHighlightFlash(): void {
+    this.preview.triggerHighlightFlash();
+  }
+  get animating(): boolean {
+    return this.preview.isAnimating();
   }
   scrollBy(delta: number, mode: number, x: number, y: number): void {
     this.preview.scrollBy(delta, mode, x, y);

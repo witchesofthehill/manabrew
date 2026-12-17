@@ -1,7 +1,26 @@
-import { isToggledOff, type PromptResolver } from "./promptHandlers";
+import type { Prompt, RevealCardsInput } from "@/protocol";
+import type { PromptResolver } from "./promptHandlers";
 
-export const ackReveal: PromptResolver<"revealCards"> = (_prompt, ctx) => {
-  if (!isToggledOff("revealCards", ctx)) return { kind: "force-show" };
+const AI_CANT_PLAY_PREFIX = "AI can't play these cards";
+
+function isAiCantPlayCardsReveal(prompt: Prompt): prompt is Prompt & {
+  input: RevealCardsInput;
+} {
+  return (
+    prompt.input.type === "revealCards" &&
+    prompt.input.presentation.title.startsWith(AI_CANT_PLAY_PREFIX)
+  );
+}
+
+export const ackReveal: PromptResolver<"revealCards"> = (prompt, ctx) => {
+  if (isAiCantPlayCardsReveal(prompt)) {
+    return {
+      kind: "auto",
+      respond: { type: "revealCardsAcknowledged" },
+      reason: "AI deck warning suppressed",
+    };
+  }
+  if (ctx.prefs.show.revealCards !== false) return { kind: "force-show" };
   return {
     kind: "auto",
     respond: { type: "revealCardsAcknowledged" },
@@ -10,7 +29,7 @@ export const ackReveal: PromptResolver<"revealCards"> = (_prompt, ctx) => {
 };
 
 export const ackDiceRolled: PromptResolver<"diceRolled"> = (_prompt, ctx) => {
-  if (!isToggledOff("diceRolled", ctx)) return { kind: "force-show" };
+  if (ctx.prefs.show.diceRolled !== false) return { kind: "force-show" };
   return {
     kind: "auto",
     respond: { type: "diceRolledAcknowledged" },

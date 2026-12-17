@@ -4,6 +4,9 @@ import type { HandActionOption } from "@/stores/useGameUIStore";
 import type { PreviewPointerInput } from "@/lib/cardPreview";
 import type { HandCardControlsSpec } from "../HandCardControls";
 import { CardSprite, isRealisticOnlyCard } from "../CardSprite";
+import { animationsEnabled } from "../effects/enabled";
+import { noteUserInteraction } from "@/lib/interactionQuiet";
+import { playCardDrawSound, preloadCardDrawSound } from "@/lib/soundRuntime";
 import { getTheme } from "@/hooks/useTheme";
 import type { HandState, ScreenBounds, ScreenPos } from "../types";
 import { hexToNum } from "../colorUtils";
@@ -35,19 +38,70 @@ import {
   Z_HAND_HOVERED,
 } from "../constants";
 import { lerp, safeDestroy } from "./pixiHelpers";
-import type { BlockingRect, HandHitZone, HandHost, HandTarget } from "./types";
+import type { BlockingRect, HandHitZone, HandHost, HandTarget, LibraryOrigin } from "./types";
 
 const HAND_SELECTION_DROP_PX = 30;
 const HAND_IGNORED_DROP_PX = 24;
+const SINGLE_DRAW_RISE_MS = 320;
+const SINGLE_DRAW_HOLD_MS = 280;
+const SINGLE_DRAW_TUCK_MS = 320;
+const MULTI_DRAW_DURATION_MS = 400;
+const MULTI_DRAW_MAX_STAGGER_MS = 68;
+const MULTI_DRAW_MAX_BATCH_STAGGER_MS = 420;
+const DEAL_DURATION_MS = 460;
+const DEAL_STAGGER_MS = 200;
+const DEAL_MAX_BATCH_STAGGER_MS = 1600;
+const DRAW_BATCH_MAX_WAIT_MS = 1500;
+const SINGLE_DRAW_MAX_WAIT_MS = 900;
+
+interface DrawSweepBatch {
+  waitMs: number;
+  elapsedMs: number;
+  ready: boolean;
+}
+
+type DrawFlight =
+  | {
+      kind: "showcase";
+      startX: number;
+      startY: number;
+      startScale: number;
+      startRot: number;
+      midX: number;
+      midY: number;
+      midScale: number;
+      riseArcLift: number;
+      waitMs: number;
+      elapsedMs: number;
+      soundPlayed: boolean;
+    }
+  | {
+      kind: "sweep";
+      batch: DrawSweepBatch;
+      startX: number;
+      startY: number;
+      startScale: number;
+      startRot: number;
+      arcLift: number;
+      delayMs: number;
+      durationMs: number;
+      dealIndex: number;
+      soundPlayed: boolean;
+    };
 
 export class HandController {
   private host: HandHost;
   readonly container: Container;
   private sprites = new Map<string, CardSprite>();
   private targets = new Map<string, HandTarget>();
+  private drawFlights = new Map<string, DrawFlight>();
+  private suppressedDrawIds = new Set<string>();
+  private recentCastIds = new Set<string>();
   private hitZones: HandHitZone[] = [];
   private hoveredIndex: number | null = null;
   private hoveredCardId: string | null = null;
+  private lastHoverX = Number.NaN;
+  private lastHoverY = Number.NaN;
   private hoverHoldTimer: number | null = null;
   private hoverHeld = false;
   private pendingLeaveIndex: number | null = null;
@@ -77,6 +131,7 @@ export class HandController {
     this.hoverDebugGfx.eventMode = "none";
     this.hoverDebugGfx.zIndex = Z_HAND_HOVERED + 1;
     this.container.addChild(this.hoverDebugGfx);
+    preloadCardDrawSound();
   }
 
   setHoverDebug(on: boolean): void {
@@ -156,6 +211,10 @@ export class HandController {
     if (this.lastState) this.updateHand(this.lastState);
   }
 
+  suppressNextDraws(cardIds: Iterable<string>): void {
+    for (const id of cardIds) this.suppressedDrawIds.add(id);
+  }
+
   updateHand(state: HandState): void {
     if (this.host.isDestroyed() || !state || !Array.isArray(state.cards)) return;
     if (!this.host.showsHand()) {
@@ -163,6 +222,10 @@ export class HandController {
       return;
     }
     this.lastState = state;
+    if (state.castingCardId) this.recentCastIds.add(state.castingCardId);
+    if (state.draggingCardId && state.draggingCardId !== state.reorderingCardId) {
+      this.recentCastIds.add(state.draggingCardId);
+    }
     if (
       this.reorderIndex !== null &&
       (state.draggingCardId == null ||
@@ -174,7 +237,8 @@ export class HandController {
     if (this.hoveredIndex !== null && this.hoveredIndex >= cards.length) {
       this.hoveredIndex = null;
     }
-    this.pruneRemovedSprites(new Set(state.cards.map((card) => card.id)));
+    const previousSpriteCount = this.sprites.size;
+    const removedCount = this.pruneRemovedSprites(new Set(state.cards.map((card) => card.id)));
     this.host.setHandExclusion(this.getBlockerRect());
 
     const dims = this.getDimensions();
@@ -202,6 +266,41 @@ export class HandController {
     const bottomY = this.getBottomY();
     const hitZones: HandHitZone[] = [];
     let reorderIndicatorShown = false;
+    let newCardCount = 0;
+    let animatedNewCardCount = 0;
+    for (let i = 0; i < cards.length; i++) {
+      const id = cards[i]!.id;
+      if (!this.sprites.has(id)) {
+        newCardCount++;
+        if (!this.suppressedDrawIds.has(id) && !this.recentCastIds.has(id)) {
+          animatedNewCardCount++;
+        }
+      }
+    }
+    const isFullHandReplacement =
+      previousSpriteCount >= 4 &&
+      cards.length >= 4 &&
+      removedCount >= Math.ceil(previousSpriteCount * 0.5) &&
+      newCardCount >= Math.ceil(cards.length * 0.5);
+    const dealCount = isFullHandReplacement ? cards.length : animatedNewCardCount;
+    const isOpeningOrMulligan =
+      isFullHandReplacement || (previousSpriteCount === 0 && dealCount >= 4);
+    const animateDraws = animationsEnabled();
+    const drawStaggerMs =
+      dealCount > 1
+        ? isOpeningOrMulligan
+          ? Math.min(DEAL_STAGGER_MS, DEAL_MAX_BATCH_STAGGER_MS / dealCount)
+          : Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / dealCount)
+        : 0;
+    const sweepDurationMs = isOpeningOrMulligan ? DEAL_DURATION_MS : MULTI_DRAW_DURATION_MS;
+    const libraryOrigin = animateDraws && dealCount > 0 ? this.host.getLibraryOrigin() : null;
+    if (dealCount > 0) {
+      if (libraryOrigin) preloadCardDrawSound();
+      else playCardDrawSound();
+    }
+    const sweepBatch: DrawSweepBatch | null =
+      libraryOrigin && dealCount > 1 ? { waitMs: 0, elapsedMs: 0, ready: false } : null;
+    let dealIndex = 0;
 
     for (let i = 0; i < cards.length; i++) {
       const card = cards[i]!;
@@ -217,14 +316,55 @@ export class HandController {
           : 0;
       const drop = selectedDrop + ignoredDrop;
 
+      const destX = centerX + l.x;
+      const destY = bottomY + l.y - l.scaleH / 2 + drop;
+      const targetScaleX = l.scaleW / CARD_W;
+      const targetScaleY = l.scaleH / CARD_H;
       let sprite = this.sprites.get(card.id);
+      const isNewSprite = !sprite;
       if (!sprite) {
-        sprite = this.createSprite(card);
-        sprite.x = centerX + l.x;
-        sprite.y = bottomY + l.y - l.scaleH / 2;
-        sprite.scale.set(l.scaleW / CARD_W, l.scaleH / CARD_H);
+        sprite = this.createSprite(card, Math.max(targetScaleX, targetScaleY));
       } else {
         sprite.updateCardContent(card);
+      }
+      const suppressDraw =
+        isNewSprite &&
+        !isFullHandReplacement &&
+        (this.suppressedDrawIds.has(card.id) || this.recentCastIds.has(card.id));
+      if (suppressDraw) {
+        sprite.x = destX;
+        sprite.y = destY;
+        sprite.scale.set(targetScaleX, targetScaleY);
+      } else if (isNewSprite || isFullHandReplacement) {
+        if (libraryOrigin) {
+          if (sweepBatch) {
+            this.startSweepDraw(
+              card.id,
+              sprite,
+              destX,
+              destY,
+              libraryOrigin,
+              dealIndex * drawStaggerMs,
+              sweepBatch,
+              sweepDurationMs,
+              dealIndex,
+            );
+          } else {
+            this.startShowcaseDraw(
+              card.id,
+              sprite,
+              destY,
+              targetScaleX,
+              targetScaleY,
+              libraryOrigin,
+            );
+          }
+        } else if (isNewSprite) {
+          sprite.x = destX;
+          sprite.y = destY;
+          sprite.scale.set(targetScaleX, targetScaleY);
+        }
+        dealIndex++;
       }
 
       const isCastDrag = !selectionMode && card.id === state.draggingCardId;
@@ -235,7 +375,11 @@ export class HandController {
 
       const isHidden =
         !selectionMode && (card.id === state.castingCardId || isCastingSpell || isReordering);
-      sprite.alpha = isHidden ? 0 : 1;
+      if (!this.drawFlights.has(card.id)) {
+        sprite.alpha = isHidden ? 0 : 1;
+      } else if (isHidden) {
+        sprite.alpha = 0;
+      }
       sprite.cursor = selectionMode ? "pointer" : "grab";
 
       const verticalInHand = sprite.horizontalFrame && !isHovered;
@@ -287,15 +431,134 @@ export class HandController {
       this.applyHighlight(sprite, card, selectionMode, isSelected);
     }
     if (!reorderIndicatorShown) this.reorderIndicator.hide();
+    for (const card of cards) {
+      this.suppressedDrawIds.delete(card.id);
+      if (card.id !== state.castingCardId && card.id !== state.draggingCardId) {
+        this.recentCastIds.delete(card.id);
+      }
+    }
     this.hitZones = hitZones;
     this.drawHoverDebug();
   }
 
-  animate(): void {
+  animate(deltaMs = 16.67): void {
     const positionLerp = this.reorderIndex === null ? HAND_LERP : HAND_REORDER_LERP;
+    const motion = animationsEnabled();
+    if (motion && this.drawFlights.size > 0) {
+      const batches = new Set<DrawSweepBatch>();
+      const batchAllReady = new Map<DrawSweepBatch, boolean>();
+      for (const [id, flight] of this.drawFlights) {
+        if (flight.kind !== "sweep") continue;
+        batches.add(flight.batch);
+        const sprite = this.sprites.get(id);
+        if (sprite && !sprite.previewPresentationReady) batchAllReady.set(flight.batch, false);
+      }
+      for (const batch of batches) {
+        if (!batch.ready) {
+          const allReady = batchAllReady.get(batch) !== false;
+          if (allReady || batch.waitMs >= DRAW_BATCH_MAX_WAIT_MS) {
+            batch.ready = true;
+          } else {
+            batch.waitMs += deltaMs;
+            continue;
+          }
+        }
+        batch.elapsedMs += deltaMs;
+      }
+    }
     for (const [id, target] of this.targets) {
       const sprite = this.sprites.get(id);
       if (!sprite) continue;
+      const flight = this.drawFlights.get(id);
+      if (flight) {
+        if (
+          !motion ||
+          id === this.hoveredCardId ||
+          this.lastState?.draggingCardId === id ||
+          this.lastState?.castingCardId === id
+        ) {
+          this.finishDrawFlight(id, sprite, target);
+        } else if (flight.kind === "showcase") {
+          if (!sprite.previewPresentationReady && flight.waitMs < SINGLE_DRAW_MAX_WAIT_MS) {
+            flight.waitMs += deltaMs;
+            continue;
+          }
+          if (!flight.soundPlayed) {
+            flight.soundPlayed = true;
+            playCardDrawSound();
+          }
+          flight.elapsedMs += deltaMs;
+          const riseEnd = SINGLE_DRAW_RISE_MS;
+          const holdEnd = riseEnd + SINGLE_DRAW_HOLD_MS;
+          const totalMs = holdEnd + SINGLE_DRAW_TUCK_MS;
+          sprite.visible = true;
+          if (flight.elapsedMs < riseEnd) {
+            const t = flight.elapsedMs / SINGLE_DRAW_RISE_MS;
+            const e = 1 - Math.pow(1 - t, 3);
+            const arc = 4 * e * (1 - e) * flight.riseArcLift;
+            const s = flight.startScale + (flight.midScale - flight.startScale) * e;
+            sprite.alpha = Math.min(1, t / 0.18);
+            sprite.position.set(
+              flight.startX + (flight.midX - flight.startX) * e,
+              flight.startY + (flight.midY - flight.startY) * e - arc,
+            );
+            sprite.rotation = flight.startRot * (1 - e);
+            sprite.scale.set(s, s);
+            sprite.setChromeScale(1 / Math.max(0.01, s));
+            sprite.zIndex = Z_HAND_HOVERED + 5;
+          } else if (flight.elapsedMs < holdEnd) {
+            const t = (flight.elapsedMs - riseEnd) / SINGLE_DRAW_HOLD_MS;
+            const driftY = -Math.sin(t * Math.PI) * 4;
+            sprite.alpha = 1;
+            sprite.position.set(flight.midX, flight.midY + driftY);
+            sprite.rotation = 0;
+            sprite.scale.set(flight.midScale, flight.midScale);
+            sprite.setChromeScale(1 / Math.max(0.01, flight.midScale));
+            sprite.zIndex = Z_HAND_HOVERED + 5;
+          } else {
+            const t = Math.min(1, (flight.elapsedMs - holdEnd) / SINGLE_DRAW_TUCK_MS);
+            const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            const sx = flight.midScale + (target.scaleX - flight.midScale) * e;
+            const sy = flight.midScale + (target.scaleY - flight.midScale) * e;
+            sprite.alpha = 1;
+            sprite.position.set(
+              flight.midX + (target.x - flight.midX) * e,
+              flight.midY + (target.y - flight.midY) * e,
+            );
+            sprite.rotation = target.rot * e;
+            sprite.scale.set(sx, sy);
+            sprite.setChromeScale(1 / Math.max(0.01, sx, sy));
+            sprite.zIndex = t < 0.85 ? Z_HAND_HOVERED + 5 : target.zIndex;
+          }
+          if (flight.elapsedMs >= totalMs) this.finishDrawFlight(id, sprite, target);
+          continue;
+        } else {
+          if (!flight.batch.ready || flight.batch.elapsedMs < flight.delayMs) {
+            sprite.visible = false;
+            continue;
+          }
+          if (!flight.soundPlayed) {
+            flight.soundPlayed = true;
+            playCardDrawSound();
+          }
+          const u = Math.min(1, (flight.batch.elapsedMs - flight.delayMs) / flight.durationMs);
+          const e = 1 - Math.pow(1 - u, 3);
+          const arc = 4 * e * (1 - e) * flight.arcLift;
+          const x = flight.startX + (target.x - flight.startX) * e;
+          const y = flight.startY + (target.y - flight.startY) * e - arc;
+          const sx = flight.startScale + (target.scaleX - flight.startScale) * e;
+          const sy = flight.startScale + (target.scaleY - flight.startScale) * e;
+          sprite.visible = true;
+          sprite.alpha = Math.min(1, u / 0.16);
+          sprite.position.set(x, y);
+          sprite.rotation = flight.startRot + (target.rot - flight.startRot) * e;
+          sprite.scale.set(sx, sy);
+          sprite.setChromeScale(1 / Math.max(0.01, sx, sy));
+          sprite.zIndex = target.zIndex;
+          if (u >= 1) this.finishDrawFlight(id, sprite, target);
+          continue;
+        }
+      }
       sprite.x = lerp(sprite.x, target.x, positionLerp, SNAP_PX);
       sprite.y = lerp(sprite.y, target.y, positionLerp, SNAP_PX);
       sprite.rotation = lerp(sprite.rotation, target.rot, positionLerp, SNAP_ROT);
@@ -308,6 +571,144 @@ export class HandController {
       sprite.zIndex = target.zIndex;
     }
     this.reorderIndicator.animate();
+  }
+
+  private startShowcaseDraw(
+    cardId: string,
+    sprite: CardSprite,
+    destY: number,
+    targetScaleX: number,
+    targetScaleY: number,
+    origin: LibraryOrigin,
+  ): void {
+    const zone = this.host.getPlayZone();
+    const midX = zone.x + zone.width * 0.5;
+    const midScale = Math.max(targetScaleX * 1.25, Math.min(2.05, (zone.height * 0.34) / CARD_H));
+    const minY = zone.y + (CARD_H * midScale) / 2 + 12;
+    const midY = Math.max(minY, destY - CARD_H * Math.max(targetScaleY, midScale) * 0.95);
+    const dist = Math.hypot(midX - origin.x, midY - origin.y);
+    const dir = midX >= origin.x ? 1 : -1;
+    const startRot = -dir * 0.12;
+    sprite.x = origin.x;
+    sprite.y = origin.y;
+    sprite.rotation = startRot;
+    sprite.scale.set(origin.scale, origin.scale);
+    sprite.alpha = 0;
+    sprite.visible = true;
+    this.drawFlights.set(cardId, {
+      kind: "showcase",
+      startX: origin.x,
+      startY: origin.y,
+      startScale: origin.scale,
+      startRot,
+      midX,
+      midY,
+      midScale,
+      riseArcLift: Math.max(14, Math.min(34, dist * 0.08)),
+      waitMs: 0,
+      elapsedMs: 0,
+      soundPlayed: false,
+    });
+  }
+
+  private startSweepDraw(
+    cardId: string,
+    sprite: CardSprite,
+    destX: number,
+    destY: number,
+    origin: LibraryOrigin,
+    delayMs: number,
+    batch: DrawSweepBatch,
+    durationMs = MULTI_DRAW_DURATION_MS,
+    dealIndex = 0,
+  ): void {
+    const dist = Math.hypot(destX - origin.x, destY - origin.y);
+    const dir = destX >= origin.x ? 1 : -1;
+    const startRot = -dir * 0.14;
+    sprite.x = origin.x;
+    sprite.y = origin.y;
+    sprite.rotation = startRot;
+    sprite.scale.set(origin.scale, origin.scale);
+    sprite.alpha = 0;
+    sprite.visible = false;
+    this.drawFlights.set(cardId, {
+      kind: "sweep",
+      batch,
+      startX: origin.x,
+      startY: origin.y,
+      startScale: origin.scale,
+      startRot,
+      arcLift: Math.max(18, Math.min(42, dist * 0.1)),
+      delayMs,
+      durationMs,
+      dealIndex,
+      soundPlayed: false,
+    });
+  }
+
+  hasActiveDrawFlights(): boolean {
+    return this.drawFlights.size > 0;
+  }
+
+  drawShowcaseRemainingMs(): number {
+    if (!animationsEnabled() || this.drawFlights.size === 0) return 0;
+    let remaining = 0;
+    for (const flight of this.drawFlights.values()) {
+      const stageEnd =
+        flight.kind === "showcase"
+          ? SINGLE_DRAW_RISE_MS + SINGLE_DRAW_HOLD_MS + 60
+          : flight.delayMs + flight.durationMs * 0.7;
+      const elapsed = flight.kind === "showcase" ? flight.elapsedMs : flight.batch.elapsedMs;
+      remaining = Math.max(remaining, stageEnd - elapsed);
+    }
+    return Math.min(1150, Math.max(0, remaining));
+  }
+
+  replayDraw(origin: LibraryOrigin, count = 1): void {
+    const cards = this.lastState?.cards;
+    if (!cards || cards.length === 0) return;
+    const slice = cards.slice(-Math.max(1, count));
+    const isDeal = slice.length >= 4;
+    const staggerMs =
+      slice.length > 1
+        ? isDeal
+          ? Math.min(DEAL_STAGGER_MS, DEAL_MAX_BATCH_STAGGER_MS / slice.length)
+          : Math.min(MULTI_DRAW_MAX_STAGGER_MS, MULTI_DRAW_MAX_BATCH_STAGGER_MS / slice.length)
+        : 0;
+    const durationMs = isDeal ? DEAL_DURATION_MS : MULTI_DRAW_DURATION_MS;
+    const sweepBatch: DrawSweepBatch | null =
+      slice.length > 1 ? { waitMs: 0, elapsedMs: 0, ready: false } : null;
+    for (let i = 0; i < slice.length; i++) {
+      const card = slice[i]!;
+      const sprite = this.sprites.get(card.id);
+      const target = this.targets.get(card.id);
+      if (!sprite || !target) continue;
+      if (card.id === this.hoveredCardId) this.clearHover();
+      if (sweepBatch) {
+        this.startSweepDraw(
+          card.id,
+          sprite,
+          target.x,
+          target.y,
+          origin,
+          i * staggerMs,
+          sweepBatch,
+          durationMs,
+          i,
+        );
+      } else {
+        this.startShowcaseDraw(card.id, sprite, target.y, target.scaleX, target.scaleY, origin);
+      }
+    }
+  }
+
+  private finishDrawFlight(id: string, sprite: CardSprite, target?: HandTarget): void {
+    if (!this.drawFlights.delete(id)) return;
+    sprite.visible = true;
+    sprite.alpha = 1;
+    if (target) {
+      sprite.zIndex = target.zIndex;
+    }
   }
 
   getCardPosition(cardId: string): ScreenPos | null {
@@ -396,9 +797,17 @@ export class HandController {
   updateHoverAt(x: number, y: number, trigger?: PreviewPointerInput): void {
     const hit = this.hitAt(x, y);
     if (!hit) {
+      this.lastHoverX = Number.NaN;
+      this.lastHoverY = Number.NaN;
       this.clearHover();
       return;
     }
+    if (this.hoveredIndex === hit.index && x === this.lastHoverX && y === this.lastHoverY) {
+      return;
+    }
+    this.lastHoverX = x;
+    this.lastHoverY = y;
+    noteUserInteraction(360);
     this.setHovered(hit, trigger);
   }
 
@@ -586,6 +995,7 @@ export class HandController {
 
   destroy(): void {
     this.cancelHoverHoldTimer();
+    this.drawFlights.clear();
     for (const sprite of this.sprites.values()) safeDestroy(sprite);
     this.sprites.clear();
     this.targets.clear();
@@ -609,19 +1019,26 @@ export class HandController {
     this.relayout();
   }
 
-  private pruneRemovedSprites(currentIds: Set<string>): void {
+  private pruneRemovedSprites(currentIds: Set<string>): number {
+    let removed = 0;
     for (const [id, sprite] of this.sprites) {
       if (currentIds.has(id)) continue;
+      removed++;
+      this.finishDrawFlight(id, sprite);
       this.container.removeChild(sprite);
       safeDestroy(sprite);
       this.sprites.delete(id);
       this.targets.delete(id);
     }
+    return removed;
   }
 
-  private createSprite(card: CardDto): CardSprite {
-    const sprite = new CardSprite(card, "hand");
-    sprite.setHandRulesView(this.rulesViewDefault && !isRealisticOnlyCard(card));
+  private createSprite(card: CardDto, initialScale: number): CardSprite {
+    const sprite = new CardSprite(card, "hand", {
+      handRulesView: this.rulesViewDefault && !isRealisticOnlyCard(card),
+      handRulesScale: initialScale,
+      graceVisual: "cardBack",
+    });
     sprite.eventMode = "static";
     sprite.cursor = "grab";
     sprite.onReorient = () => this.relayout();
@@ -662,6 +1079,7 @@ export class HandController {
       return;
     }
     this.resetHoveredFace();
+    noteUserInteraction(360);
     this.hoveredIndex = hit.index;
     this.hoveredCardId = hit.card.id;
     this.recalcTargets();

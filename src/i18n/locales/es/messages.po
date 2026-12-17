@@ -14,7 +14,7 @@ msgstr ""
 "Plural-Forms: \n"
 
 #. placeholder {0}: display.stats.damage
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1316
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1329
 msgid "{0} damage"
 msgstr "{0} de daño"
 
@@ -33,7 +33,7 @@ msgstr "Características actuales"
 
 #. placeholder {0}: display.stats.power
 #. placeholder {1}: display.stats.toughness
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1115
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1126
 msgid "Current P/T: {0}/{1}"
 msgstr "F/R actuales: {0}/{1}"
 
@@ -41,12 +41,12 @@ msgstr "F/R actuales: {0}/{1}"
 msgid "Current power and toughness"
 msgstr "Fuerza y resistencia actuales"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1706
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1792
 msgid "Defense"
 msgstr "Defensa"
 
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:169
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:241
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:170
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:253
 msgid "Effect text unavailable"
 msgstr "Texto del efecto no disponible"
 
@@ -58,11 +58,11 @@ msgstr "Carta boca abajo"
 msgid "Face-down permanent"
 msgstr "Permanente boca abajo"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1287
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1300
 msgid "Flip back · F"
 msgstr "Ver el reverso · F"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1287
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1300
 msgid "Flip front · F"
 msgstr "Ver el anverso · F"
 
@@ -76,7 +76,7 @@ msgid "Level"
 msgstr "Nivel"
 
 #. placeholder {0}: notch.label
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:116
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:117
 msgid "Level {0}"
 msgstr "Nivel {0}"
 
@@ -84,7 +84,7 @@ msgstr "Nivel {0}"
 msgid "Locked"
 msgstr "Cerrada"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1705
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1791
 msgid "Loyalty"
 msgstr "Lealtad"
 
@@ -104,11 +104,11 @@ msgstr "No suspendida"
 msgid "On an Adventure"
 msgstr "De aventura"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1109
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1120
 msgid "On an Adventure · available actions are listed on their spell half"
 msgstr "De aventura · las acciones disponibles se indican en su mitad de hechizo"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1304
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1317
 msgid "Original printing · generated frame unavailable"
 msgstr ""
 
@@ -116,7 +116,7 @@ msgstr ""
 msgid "Printed alternative"
 msgstr "Alternativa impresa"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1302
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1315
 msgid "Printed face · live state belongs to the other face"
 msgstr "Cara impresa · el estado actual corresponde a la otra cara"
 

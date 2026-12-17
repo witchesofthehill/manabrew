@@ -48,8 +48,14 @@ import { HAND_CARD_BASE } from "@/components/game/game.styles";
 import { ZONE_TILE_KEY } from "@/components/game/game.constants";
 import { GAP, HAND_BOTTOM_SINK_FRAC, HAND_RESERVE_TRIM } from "@/pixi/constants";
 import type { HandActionOption } from "@/stores/useGameUIStore";
+import type { AttackTargetDto } from "@/protocol/prompts/common";
 import { ReconnectBanner } from "@/components/lobby/ReconnectBanner";
 import { GameBoardAccessibility } from "@/components/game/GameBoardAccessibility";
+
+const EMPTY_IDS: string[] = [];
+const EMPTY_ARROW_SPECS: ArrowSpec[] = [];
+const EMPTY_ATTACK_TARGETS: AttackTargetDto[] = [];
+const EMPTY_ATTACKER_OPTIONS: { attackerId: string; validTargetIds: string[] }[] = [];
 function promptOf<TType extends PromptType>(
   prompt: Prompt | null | undefined,
   type: TType,
@@ -338,7 +344,10 @@ export function GameBoard({
   const chooseBlockersPrompt = promptOf(currentPrompt, "chooseBlockers");
   const boardTargetsPrompt = promptOf(currentPrompt, "chooseBoardTargets");
   const payManaCostPrompt = promptOf(currentPrompt, "payManaCost");
-  const promptAttackerIds = chooseBlockersPrompt?.input.attackers.map((a) => a.attackerId);
+  const promptAttackerIds = useMemo(
+    () => chooseBlockersPrompt?.input.attackers.map((a) => a.attackerId),
+    [chooseBlockersPrompt],
+  );
   const [dragBlockerId, setDragBlockerId] = useState<string | null>(null);
   const [dragAttackerId, setDragAttackerId] = useState<string | null>(null);
   const [sheetPlayerId, setSheetPlayerId] = useState<string | null>(null);
@@ -403,37 +412,67 @@ export function GameBoard({
   const ignoredCardIds = useGameStore((s) => s.ignoredCardIds);
   const chooseActionActions = chooseActionPrompt?.input.actions;
   const promptActions = chooseActionActions ?? payManaCostPrompt?.input.actions;
-  const manaAbilityOptions = promptActions ? manaAbilityInfos(promptActions) : undefined;
-  const chooseActionAbilityCardIds = chooseActionActions?.reduce<string[]>((cardIds, action) => {
-    if (
-      action.type === "activateAbility" ||
-      (action.type === "cast" && action.mode.type === "unlockDoor")
-    )
-      cardIds.push(action.cardId);
-    return cardIds;
-  }, []);
+  const manaAbilityOptions = useMemo(
+    () => (promptActions ? manaAbilityInfos(promptActions) : undefined),
+    [promptActions],
+  );
+  const chooseActionAbilityCardIds = useMemo(
+    () =>
+      chooseActionActions?.reduce<string[]>((cardIds, action) => {
+        if (
+          action.type === "activateAbility" ||
+          (action.type === "cast" && action.mode.type === "unlockDoor")
+        )
+          cardIds.push(action.cardId);
+        return cardIds;
+      }, []),
+    [chooseActionActions],
+  );
   const hostileTargeting = boardTargetsPrompt?.input.hostile ?? false;
-  const targetZoneCardIds = (zone: string, cards?: CardDto[]): string[] =>
-    boardTargets?.zone?.zone === zone
-      ? validCardIdsInCards(boardTargets.zone.validCardIds, cards)
-      : [];
-  const commandTargetIds = targetZoneCardIds("Command", myCommandZone);
-  const graveyardTargetIds = targetZoneCardIds("Graveyard", graveyard);
-  const exileTargetIds = targetZoneCardIds("Exile", exile);
-  const commandPlayableIds = myCommandZone
-    ?.filter(
-      (card) =>
-        playableIds.has(card.id) ||
-        !!manaAbilityOptions?.some((option) => option.cardId === card.id),
-    )
-    .map((card) => card.id);
-  const graveyardPlayableIds = graveyard
-    .filter((card) => playableIds.has(card.id))
-    .map((card) => card.id);
-  const exilePlayableIds = exile.filter((card) => playableIds.has(card.id)).map((card) => card.id);
-  const libraryPlayableIds = library
-    .filter((card) => playableIds.has(card.id))
-    .map((card) => card.id);
+  const commandTargetIds = useMemo(
+    () =>
+      boardTargets?.zone?.zone === "Command"
+        ? validCardIdsInCards(boardTargets.zone.validCardIds, myCommandZone)
+        : EMPTY_IDS,
+    [boardTargets, myCommandZone],
+  );
+  const graveyardTargetIds = useMemo(
+    () =>
+      boardTargets?.zone?.zone === "Graveyard"
+        ? validCardIdsInCards(boardTargets.zone.validCardIds, graveyard)
+        : EMPTY_IDS,
+    [boardTargets, graveyard],
+  );
+  const exileTargetIds = useMemo(
+    () =>
+      boardTargets?.zone?.zone === "Exile"
+        ? validCardIdsInCards(boardTargets.zone.validCardIds, exile)
+        : EMPTY_IDS,
+    [boardTargets, exile],
+  );
+  const commandPlayableIds = useMemo(
+    () =>
+      myCommandZone
+        ?.filter(
+          (card) =>
+            playableIds.has(card.id) ||
+            !!manaAbilityOptions?.some((option) => option.cardId === card.id),
+        )
+        .map((card) => card.id),
+    [myCommandZone, playableIds, manaAbilityOptions],
+  );
+  const graveyardPlayableIds = useMemo(
+    () => graveyard.filter((card) => playableIds.has(card.id)).map((card) => card.id),
+    [graveyard, playableIds],
+  );
+  const exilePlayableIds = useMemo(
+    () => exile.filter((card) => playableIds.has(card.id)).map((card) => card.id),
+    [exile, playableIds],
+  );
+  const libraryPlayableIds = useMemo(
+    () => library.filter((card) => playableIds.has(card.id)).map((card) => card.id),
+    [library, playableIds],
+  );
   const selectableBattlefieldCardIds = useMemo(
     () =>
       promptType === "chooseAttackers"
@@ -1793,13 +1832,13 @@ export function GameBoard({
       !!dragAttackerId ||
       !!dragBlockerId ||
       !!draggingCardId,
-    arrowSpecs: arrowSpecs ?? [],
+    arrowSpecs: arrowSpecs ?? EMPTY_ARROW_SPECS,
     castingArrow,
     declareBlockers: promptType === "chooseBlockers",
     combatBlocks: combatAssignmentsAll,
     declareAttackers: promptType === "chooseAttackers",
-    attackTargets: chooseAttackersPrompt?.input.attackTargets ?? [],
-    attackerOptions: chooseAttackersPrompt?.input.attackers ?? [],
+    attackTargets: chooseAttackersPrompt?.input.attackTargets ?? EMPTY_ATTACK_TARGETS,
+    attackerOptions: chooseAttackersPrompt?.input.attackers ?? EMPTY_ATTACKER_OPTIONS,
     focusedOpponentId,
     combatFocusIds,
     targetingFocusIds,

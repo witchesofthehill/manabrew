@@ -132,9 +132,11 @@ export class PromptLayer extends PromptModalLayer {
   private onStageMove = (event: FederatedPointerEvent): void => this.moveDrag(event);
   private onStageUp = (event: FederatedPointerEvent): void => this.finishDrag(event);
   private onStageCancel = (event: FederatedPointerEvent): void => this.cancelPointerDrag(event);
+  private lastModifierMask = -1;
   private onModifierEvent = (event: KeyboardEvent | PointerEvent): void =>
     this.updateEndTurnModifiers(event);
   private onModifierReset = (): void => {
+    this.lastModifierMask = 0;
     this.setEndTurnModifiersHeld(false);
     this.setSelectionFilterFocused(false);
   };
@@ -408,11 +410,13 @@ export class PromptLayer extends PromptModalLayer {
     this.phaseTabSweep?.kill();
     this.turnBanner.destroy();
     this.clearReorderCardVisuals();
+    this.cardGrid = null;
     this.container.destroy({ children: true });
   }
 
   private resetLocalState(spec: PromptOverlaySpec | null): void {
     this.promptCardStates.clear();
+    this.cardGrid = null;
     this.activePromptCard = null;
     this.activePromptCardId = null;
     this.selectedIds.clear();
@@ -437,9 +441,16 @@ export class PromptLayer extends PromptModalLayer {
     this.reorderPreview = null;
     if (this.rollHighlightText) gsap.killTweensOf(this.rollHighlightText);
     this.stopRollAnimation();
+    this.rollAccentBar = null;
+    this.rollWinnerColor = null;
+    this.rollOnConfirm = null;
     this.rollVisuals = [];
     this.rollHighlightText = null;
+    this.rollAccentBar = null;
+    this.rollWinnerColor = null;
+    this.rollCardWidth = 0;
     this.rollConfirm = null;
+    this.rollOnConfirm = null;
     this.rollSettled = false;
     this.rollElapsedMs = 0;
     this.modalScrollOffset = 0;
@@ -479,6 +490,9 @@ export class PromptLayer extends PromptModalLayer {
     this.selectionFilterView = null;
     if (this.rollHighlightText) gsap.killTweensOf(this.rollHighlightText);
     this.stopRollAnimation();
+    this.rollAccentBar = null;
+    this.rollWinnerColor = null;
+    this.rollOnConfirm = null;
     this.dropZones = [];
     this.clearScryCardTiles();
     this.clearReorderCardVisuals();
@@ -507,6 +521,7 @@ export class PromptLayer extends PromptModalLayer {
       this.choiceSearchInput.blur();
     setVirtualTextInputActive(this, false);
     this.modalBody = null;
+    this.cardGrid = null;
     this.container.removeChildren().forEach((child) => child.destroy({ children: true }));
     if (!this.spec || this.viewportWidth <= 0 || this.viewportHeight <= 0) {
       this.actionPanelBounds = null;
@@ -2598,6 +2613,13 @@ export class PromptLayer extends PromptModalLayer {
   }
 
   private updateEndTurnModifiers(event: KeyboardEvent | PointerEvent): void {
+    const mask =
+      (event.metaKey ? 8 : 0) |
+      (event.ctrlKey ? 4 : 0) |
+      (event.altKey ? 2 : 0) |
+      (event.shiftKey ? 1 : 0);
+    if (mask === this.lastModifierMask) return;
+    this.lastModifierMask = mask;
     const combo = resolveCombo("pass-end-of-turn", useKeybindingsStore.getState().overrides);
     if (!combo) {
       this.setEndTurnModifiersHeld(false);
@@ -2879,10 +2901,7 @@ export class PromptLayer extends PromptModalLayer {
       return false;
     if (this.modalOpen) {
       if (this.selectionFilter) {
-        this.selectionFilter = "";
-        this.modalScrollOffset = 0;
-        this.modalScrollTarget = 0;
-        this.rebuild();
+        this.applySelectionFilter("");
       } else if (this.selectionFilterFocused) {
         this.setSelectionFilterFocused(false);
       } else if (!this.spec.gameOver) {
@@ -2944,14 +2963,12 @@ export class PromptLayer extends PromptModalLayer {
           !event.altKey))
     ) {
       event.preventDefault();
-      this.selectionFilterFocused = true;
-      this.selectionFilter =
+      this.applySelectionFilter(
         event.key === "Backspace"
           ? this.selectionFilter.slice(0, -1)
-          : `${this.selectionFilter}${event.key}`;
-      this.modalScrollOffset = 0;
-      this.modalScrollTarget = 0;
-      this.rebuild();
+          : `${this.selectionFilter}${event.key}`,
+        true,
+      );
       return;
     }
     if (!input) return;
@@ -3058,9 +3075,9 @@ export class PromptLayer extends PromptModalLayer {
         this.spec.damageOrder.onConfirm();
         return true;
       }
-    } else if (input.type === "diceRolled" && this.rollElapsedMs >= this.rollDurationMs) {
+    } else if (input.type === "diceRolled") {
       event.preventDefault();
-      this.spec.respond({ type: "diceRolledAcknowledged" });
+      this.handleRollStagePress();
       return true;
     } else if (input.type === "chooseCombatDamageAssignment") {
       const assignees = [...input.blockerIds, ...(input.defenderId ? [input.defenderId] : [])];
@@ -3079,6 +3096,38 @@ export class PromptLayer extends PromptModalLayer {
         return true;
       }
     }
+  }
+
+  isAnimating(): boolean {
+    if (this.turnBanner.isAnimating()) return true;
+    if (this.drag && (this.drag.hasMoved || this.drag.settling)) return true;
+    if (this.hasScrollMotion()) return true;
+    if (this.autopassRemainingMs != null) return true;
+    if (this.selectionFilterView && this.selectionFilterFocused) return true;
+    if (
+      this.modalOpen &&
+      this.spec?.currentPrompt?.input.type === "diceRolled" &&
+      (!this.rollSettled || this.rollRevealTimeline != null)
+    ) {
+      return true;
+    }
+    if (
+      this.entranceTween?.isActive() === true ||
+      this.phaseTabSweep?.isActive() === true ||
+      gsap.isTweening(this.phaseExpansion) ||
+      gsap.isTweening(this.phaseTabSlide) ||
+      gsap.isTweening(this.actionFeedback)
+    ) {
+      return true;
+    }
+    if (!animationsEnabled()) return false;
+    return (
+      this.actionGlow != null ||
+      (this.priorityBadge != null && this.autopassRemainingMs == null) ||
+      this.rematchBadges.length > 0 ||
+      this.actionPulseNodes.length > 0 ||
+      this.waitingTimeline?.isActive() === true
+    );
   }
 
   update(deltaMs: number): void {
@@ -3133,7 +3182,7 @@ export class PromptLayer extends PromptModalLayer {
         this.autopassRemainingMs = null;
         this.autopassTotalMs = 0;
         this.rebuild();
-      } else {
+      } else if (!this.callbacks.isAutopassHeld?.()) {
         this.autopassRemainingMs -= deltaMs;
         if (this.autopassRemainingMs <= 0) {
           this.autopassRemainingMs = null;

@@ -13,7 +13,7 @@ const loading = new Map<string, Promise<Texture>>();
 function svgFor(name: string): string | null {
   const icon = resolveIconBody(name);
   if (!icon) return null;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${icon.width} ${icon.height}" fill="#ffffff" style="color:#ffffff">${icon.body.replaceAll("currentColor", "#ffffff")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${icon.width} ${icon.height}" width="${RASTER_SIZE}" height="${RASTER_SIZE}" fill="#ffffff" style="color:#ffffff">${icon.body.replaceAll("currentColor", "#ffffff")}</svg>`;
 }
 
 export function gameIconTexture(name: string): Promise<Texture> {

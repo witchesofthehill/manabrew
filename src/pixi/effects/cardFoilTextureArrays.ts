@@ -86,6 +86,13 @@ export class CardFoilTextureArrays {
         (candidate) => candidate.key === key && candidate.residents.some((slot) => slot === null),
       );
       if (!page) {
+        page = this.pages.find(
+          (candidate) =>
+            candidate.key === key &&
+            candidate.residents.some((slot) => slot !== null && slot.references === 0),
+        );
+      }
+      if (!page) {
         const width = source.pixelWidth;
         const height = source.pixelHeight;
         const pagePixelBytes = (r8 ? 1 : 4) * PAGE_LAYERS;
@@ -128,7 +135,11 @@ export class CardFoilTextureArrays {
         this.bytes += bytes;
         cardFoilBatchCounters.allocatedPageBytes += bytes;
       }
-      const layer = page.residents.findIndex((slot) => slot === null);
+      let layer = page.residents.findIndex((slot) => slot === null);
+      if (layer < 0) {
+        layer = page.residents.findIndex((slot) => slot !== null && slot.references === 0);
+        if (layer >= 0) this.removeResident(page.residents[layer]!);
+      }
       const entry: Resident = {
         key: residentKey,
         source,

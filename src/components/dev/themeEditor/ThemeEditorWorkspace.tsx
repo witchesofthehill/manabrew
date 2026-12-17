@@ -96,16 +96,20 @@ export function ThemeEditorWorkspace({
   children,
   specimens,
   rendering,
+  combat,
   controls,
 }: {
   children: ReactNode;
   specimens: ReactNode;
   rendering: ReactNode;
+  combat?: (onBack: () => void) => ReactNode;
   controls: ReactNode;
 }) {
   const editor = useThemeDraft();
   const [params, setParams] = useSearchParams();
-  const comparing = params.get("tab") === "rendering";
+  const tab = params.get("tab") ?? "board";
+  const comparing = tab === "rendering";
+  const combatMode = tab === "combat" && Boolean(combat);
   const [invalidTokens, setInvalidTokens] = useState<Set<string>>(() => new Set());
   const onValidityChange = useCallback((token: string, invalid: boolean) => {
     setInvalidTokens((current) => {
@@ -116,6 +120,18 @@ export function ThemeEditorWorkspace({
       return next;
     });
   }, []);
+  const setTab = useCallback(
+    (id: string) =>
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set("tab", id);
+        return next;
+      }),
+    [setParams],
+  );
+  if (combatMode && combat) {
+    return <>{combat(() => setTab("board"))}</>;
+  }
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden px-4 py-3 sm:px-6 lg:px-8">
       <ThemeEditorToolbar editor={editor} hasInvalidColors={invalidTokens.size > 0} />
@@ -124,19 +140,14 @@ export function ThemeEditorWorkspace({
           {[
             { id: "board", label: "Board & theme" },
             { id: "rendering", label: "Card rendering" },
+            ...(combat ? [{ id: "combat", label: "Combat lab" }] : []),
           ].map(({ id, label }) => (
             <Button
               key={id}
               size="sm"
-              variant={comparing === (id === "rendering") ? "selected" : "outline"}
-              aria-pressed={comparing === (id === "rendering")}
-              onClick={() =>
-                setParams((current) => {
-                  const next = new URLSearchParams(current);
-                  next.set("tab", id);
-                  return next;
-                })
-              }
+              variant={tab === id ? "selected" : "outline"}
+              aria-pressed={tab === id}
+              onClick={() => setTab(id)}
             >
               {label}
             </Button>

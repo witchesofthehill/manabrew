@@ -9,6 +9,7 @@ import {
   type BattlefieldCardFaceVariant,
 } from "@/components/game/BattlefieldCardFace";
 import { BoardPlayground } from "@/components/dev/BoardPlayground";
+import { CombatLab } from "@/components/dev/CombatLab";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { ThemeEditorWorkspace } from "@/components/dev/themeEditor/ThemeEditorWorkspace";
 import CardRenderingLab from "@/components/dev/CardRenderingLab";
@@ -248,6 +249,7 @@ export default function CardMockGallery() {
     <ThemeEditorWorkspace
       specimens={<CardSpecimens />}
       rendering={<CardRenderingLab />}
+      combat={(onBack) => <CombatLab onBack={onBack} />}
       controls={<CardFoilControls />}
     >
       <BoardPlayground themeEditor />

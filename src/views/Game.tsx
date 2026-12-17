@@ -89,7 +89,6 @@ import { peekForGame as peekGauntletMatch } from "@/lib/gauntletReturn";
 import { peekLimitedMatchReturn } from "@/game/limitedSession";
 import { intentIsHostile, intentPrefersArrow } from "@/types/promptType";
 import type { PromptType } from "@/protocol";
-import { declareAttackersOutput } from "@/components/prompts/internal/playerActions";
 import { TargetingCursor } from "@/components/game/TargetingCursor";
 import { OPPONENT_SEATS } from "@/components/game/game.types";
 import type { CombatPairing } from "@/components/game/game.types";
@@ -118,6 +117,8 @@ import type { HandActionOption } from "@/stores/useGameUIStore";
 import { deriveCardRailState, parsePrintedCardRailMetadata } from "@/components/game/cardRailState";
 import { peekCard, useScryfallStore } from "@/stores/useScryfallStore";
 import { scryfallToSampleGameCard } from "@/lib/sampleGameCard";
+
+const EMPTY_STRING_ARRAY: string[] = [];
 import { haptic } from "@/lib/haptics";
 import type { GameRuntime, ManualTabletopApi } from "@/game";
 const HOVER_ALLOWED_PROMPTS = new Set<PromptType>([
@@ -284,14 +285,14 @@ export default function Game({ exitTo }: GameProps = {}) {
   const gameView = useMemo(() => {
     if (!rawGameView || !selfConceded || !myPlayerSlot) return rawGameView;
     const self = rawGameView.players.find((p) => p.id === myPlayerSlot);
-    if (!self || self.status !== "playing") return rawGameView;
+    if (!self) return rawGameView;
     return {
       ...rawGameView,
       players: rawGameView.players.map((p) =>
         p.id === myPlayerSlot
           ? {
               ...p,
-              status: "conceded" as const,
+              status: self.status === "playing" ? ("conceded" as const) : self.status,
               hand: [],
               graveyard: [],
               exile: [],
@@ -761,6 +762,7 @@ export default function Game({ exitTo }: GameProps = {}) {
     pendingAttackers,
     attackAssignments,
     submitAttack,
+    declareAttackers,
     pendingAttacker,
     pendingBlocker,
     attackDefenderId,
@@ -789,6 +791,8 @@ export default function Game({ exitTo }: GameProps = {}) {
     targetableCardIds: boardTargets?.battlefieldCardIds ?? [],
     targetablePlayerIds: boardTargets?.playerIds ?? [],
     engineHasBlocks: (gameView?.combatAssignments?.length ?? 0) > 0,
+    engineHasAttackers: gameView?.battlefield.some((c) => c.isAttacking) ?? false,
+    inCombat: gameView?.step?.startsWith("combat") ?? false,
   });
   const blockRequirementError = useMemo<string | null>(() => {
     if (!blockRequirement) return null;
@@ -1146,7 +1150,9 @@ export default function Game({ exitTo }: GameProps = {}) {
   const battlefieldContainerRef = useRef<HTMLDivElement>(null);
   const {
     draggingHandCard,
-    ghostPos,
+    ghostPosRef,
+    ghostCardRef,
+    dragFeedbackRef,
     isOverBattlefield,
     isOverHand,
     dragFeedback,
@@ -1870,15 +1876,13 @@ export default function Game({ exitTo }: GameProps = {}) {
   }, [gameView?.battlefield]);
   const myPermanents = useMemo<CardDto[]>(() => {
     if (!gameView || !me) return [];
-    const pendingSet = new Set([
-      ...pendingAttackers,
-      ...attackAssignments.map((a) => a.attackerId),
-    ]);
+    const assignedAttackers = new Set(attackAssignments.map((a) => a.attackerId));
+    const hasVigilance = (c: CardDto) =>
+      c.keywords.some((k) => k.toLowerCase() === "vigilance") ||
+      c.grantedKeywords.some((k) => k.toLowerCase() === "vigilance");
     const list = gameView.battlefield
       .filter((c) => regionOwnerOf(c, battlefieldById) === me.id)
-      .map((c) =>
-        pendingSet.has(c.id) && !c.keywords.includes("Vigilance") ? { ...c, tapped: true } : c,
-      );
+      .map((c) => (assignedAttackers.has(c.id) && !hasVigilance(c) ? { ...c, tapped: true } : c));
     if (debugCardEnabled) {
       list.push(
         buildDebugKeywordCard(
@@ -1899,7 +1903,6 @@ export default function Game({ exitTo }: GameProps = {}) {
   }, [
     gameView,
     me,
-    pendingAttackers,
     attackAssignments,
     debugCardEnabled,
     debugCardName,
@@ -2239,6 +2242,38 @@ export default function Game({ exitTo }: GameProps = {}) {
     zoneCardPreview && externalPreviewActive ? { "toggle-card-view": togglePreviewView } : {},
     zonePreviewScope,
   );
+  const playableIds = useMemo(
+    () =>
+      new Set<string>(
+        promptType === "chooseAction"
+          ? (chooseActionInput?.actions ?? []).flatMap((a) =>
+              a.type === "cast" || a.type === "activateAbility" ? [a.cardId] : [],
+            )
+          : [],
+      ),
+    [promptType, chooseActionInput],
+  );
+  useEffect(() => {
+    if (!import.meta.env.DEV || typeof document === "undefined" || !gameView) return;
+    document.documentElement.dataset.manabrewGameDebug = JSON.stringify({
+      promptType,
+      actions: chooseActionInput?.actions ?? [],
+      playableIds: [...playableIds],
+      hand: gameView.players.map((player) => ({
+        id: player.id,
+        name: player.name,
+        hand: player.hand.map((card) => ({ id: card.id, name: card.identity.name })),
+      })),
+      battlefield: gameView.battlefield.map((card) => ({
+        id: card.id,
+        name: card.identity.name,
+        tapped: card.tapped,
+        types: card.types,
+      })),
+      step: gameView.step,
+      priorityPlayerId: gameView.priorityPlayerId,
+    });
+  }, [gameView, promptType, chooseActionInput, playableIds]);
   const completed = (gameView?.gameOver ?? false) || activePrompt?.input.type === "gameOver";
   const managedReturn = !!peekGauntletMatch(gauntletId) || !!peekLimitedMatchReturn();
   const postGame = usePostGame(completed, managedReturn);
@@ -2274,33 +2309,6 @@ export default function Game({ exitTo }: GameProps = {}) {
   }
   if (!gameView || isPrefetchingCards || !me || !introDone) {
     return <GameLoadingScreen debugInfo={debugInfo} onComplete={handleLoadingComplete} />;
-  }
-  const playableIds = new Set<string>(
-    promptType === "chooseAction"
-      ? (chooseActionInput?.actions ?? []).flatMap((a) =>
-          a.type === "cast" || a.type === "activateAbility" ? [a.cardId] : [],
-        )
-      : [],
-  );
-  if (import.meta.env.DEV && typeof document !== "undefined") {
-    document.documentElement.dataset.manabrewGameDebug = JSON.stringify({
-      promptType,
-      actions: chooseActionInput?.actions ?? [],
-      playableIds: [...playableIds],
-      hand: gameView.players.map((player) => ({
-        id: player.id,
-        name: player.name,
-        hand: player.hand.map((card) => ({ id: card.id, name: card.identity.name })),
-      })),
-      battlefield: gameView.battlefield.map((card) => ({
-        id: card.id,
-        name: card.identity.name,
-        tapped: card.tapped,
-        types: card.types,
-      })),
-      step: gameView.step,
-      priorityPlayerId: gameView.priorityPlayerId,
-    });
   }
 
   const turnFlashPlayerId = activeFlash?.kind === "turn" ? activeFlash.playerId : null;
@@ -2504,8 +2512,7 @@ export default function Game({ exitTo }: GameProps = {}) {
       attackAssignmentCount: attackAssignments.length,
       attackError: chooseAttackersInput?.error,
       mustAttackHint,
-      onDeclareAttackers: (attackerIds, defenderId) =>
-        void respond(declareAttackersOutput(activePrompt, attackerIds, defenderId)),
+      onDeclareAttackers: declareAttackers,
       onBeginAttackTargetPick: selectAllAttackersForPick,
       onSubmitAttack: submitAttack,
       pendingAttacker,
@@ -2708,7 +2715,7 @@ export default function Game({ exitTo }: GameProps = {}) {
           pendingAttacker={pendingAttacker}
           pendingBlocker={pendingBlocker}
           damageOrder={damageOrder}
-          damageOrderBlockerIds={damageOrderInput?.blockerIds ?? []}
+          damageOrderBlockerIds={damageOrderInput?.blockerIds ?? EMPTY_STRING_ARRAY}
           selectedAttackDefenderId={attackDefenderId}
           blockAssignments={blockAssignments}
           combatAssignments={combatAssignments}
@@ -2932,7 +2939,7 @@ export default function Game({ exitTo }: GameProps = {}) {
         <CombatBreakdownModal
           attackerIds={
             promptType === "chooseAttackers"
-              ? pendingAttackers
+              ? [...new Set([...pendingAttackers, ...attackAssignments.map((a) => a.attackerId)])]
               : (chooseBlockersInput?.attackers.map((attacker) => attacker.attackerId) ??
                 gameView.battlefield.filter((card) => card.isAttacking).map((card) => card.id))
           }
@@ -3096,8 +3103,11 @@ export default function Game({ exitTo }: GameProps = {}) {
         (!draggingIsPermanent || isOverHand) &&
         createPortal(
           <div
-            className="fixed pointer-events-none z-[9999]"
-            style={{ left: ghostPos.x - ghostCardW / 2, top: ghostPos.y - ghostCardH / 2 }}
+            ref={ghostCardRef}
+            className="fixed left-0 top-0 pointer-events-none z-[9999]"
+            style={{
+              transform: `translate3d(${ghostPosRef.current.x}px, ${ghostPosRef.current.y}px, 0) translate(-50%, -50%)`,
+            }}
           >
             <Card
               card={draggingHandCard}
@@ -3112,9 +3122,13 @@ export default function Game({ exitTo }: GameProps = {}) {
         dragFeedback &&
         createPortal(
           <div
+            ref={dragFeedbackRef}
             role="status"
-            className="pointer-events-none fixed z-[10000] max-w-[min(18rem,80vw)] -translate-x-1/2 rounded-full border border-border bg-card/95 px-3 py-2 text-center text-ui-meta font-semibold text-foreground shadow-xl backdrop-blur-sm"
-            style={{ left: ghostPos.x, top: ghostPos.y + ghostCardH / 2 + 12 }}
+            className="pointer-events-none fixed left-0 z-[10000] max-w-[min(18rem,80vw)] rounded-full border border-border bg-card/95 px-3 py-2 text-center text-ui-meta font-semibold text-foreground shadow-xl backdrop-blur-sm"
+            style={{
+              top: ghostCardH / 2 + 12,
+              transform: `translate3d(${ghostPosRef.current.x}px, ${ghostPosRef.current.y}px, 0) translateX(-50%)`,
+            }}
           >
             {dragFeedback}
           </div>,

@@ -1,4 +1,5 @@
 import { arvad } from "@/lib/rulebreakers/arvad";
+import { claraOswald, facelessOne, prismaticPiper } from "@/lib/rulebreakers/chosenColor";
 import { daxiver } from "@/lib/rulebreakers/daxiver";
 import { everforger } from "@/lib/rulebreakers/everforger";
 import { grizzlegom } from "@/lib/rulebreakers/grizzlegom";
@@ -16,11 +17,14 @@ import type { DeckCard } from "@/protocol/deck";
 const RULEBREAKERS = new Map(
   [
     arvad,
+    claraOswald,
     daxiver,
     everforger,
+    facelessOne,
     grizzlegom,
     hadran,
     maular,
+    prismaticPiper,
     seluma,
     tolabow,
     unluckiestPlaneswalker,

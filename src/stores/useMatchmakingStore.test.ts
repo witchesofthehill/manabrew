@@ -38,7 +38,10 @@ vi.mock("@/stores/useServerStore", () => ({
   useServerStore: { getState: () => ({ currentRoom: fixture.room }) },
 }));
 vi.mock("@/lib/brackets", () => ({ assessBracket: vi.fn() }));
-vi.mock("@/lib/gameChangers", () => ({ fetchGameChangers: vi.fn() }));
+vi.mock("@/lib/gameChangers", () => ({
+  fetchGameChangers: vi.fn(),
+  fetchExtraTurnCards: vi.fn(),
+}));
 vi.mock("@/api/commanderSpellbook", () => ({ findMyCombos: vi.fn() }));
 vi.mock("@/api/edhrec", () => ({ fetchComboVotes: vi.fn() }));
 vi.mock("@/lib/queueDecks", async (original) => ({

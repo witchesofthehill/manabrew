@@ -237,6 +237,7 @@ function forgeVariant(deck) {
   const format = String((deck && deck.format) || "").toLowerCase();
   if (format === "commander") return "Commander";
   if (format === "paupercommander") return "PauperCommander";
+  if (format === "centurion") return "Centurion";
   if (format.includes("brawl")) return "Brawl";
   if (format === "oathbreaker") return "Oathbreaker";
   return "Constructed";

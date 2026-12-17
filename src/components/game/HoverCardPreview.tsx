@@ -10,6 +10,7 @@ interface HoverCardPreviewProps {
   suppressed?: boolean;
   skipEnterAnimation?: boolean;
   pinned?: boolean;
+  centerSticky?: boolean;
   onToggleView?: () => void;
   viewportRight?: number;
   viewportBounds?: DOMRect;
@@ -26,6 +27,7 @@ export function HoverCardPreview({
   suppressed,
   skipEnterAnimation,
   pinned,
+  centerSticky,
   onToggleView,
   viewportRight,
   viewportBounds,
@@ -43,7 +45,9 @@ export function HoverCardPreview({
       mouseX={preview.mousePos.x}
       mouseY={preview.mousePos.y}
       anchorRect={preview.anchorRect}
-      placement={pinned ? "pinned" : preview.placement}
+      placement={
+        pinned ? "pinned" : centerSticky && preview.isSticky ? "center" : preview.placement
+      }
       viewportRight={viewportRight}
       viewportBounds={viewportBounds}
       phase={preview.phase === "closing" ? "closing" : "open"}

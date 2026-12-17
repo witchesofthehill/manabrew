@@ -1,5 +1,35 @@
 # Changelog
 
+## [3.105.0](https://github.com/witchesofthehill/manabrew/compare/v3.104.0...v3.105.0) (2026-12-16)
+
+### Features
+
+* **decks:** add experimental web play links ([#1321](https://github.com/witchesofthehill/manabrew/issues/1321)) ([d35e2df](https://github.com/witchesofthehill/manabrew/commit/d35e2dfa66c8dc13ee6ab1b9e05bf9c61677cfe4))
+
+## [3.104.0](https://github.com/witchesofthehill/manabrew/compare/v3.103.0...v3.104.0) (2026-12-15)
+
+### Features
+
+* **deck:** apply 2026-12-14 commander bracket rules ([#1337](https://github.com/witchesofthehill/manabrew/issues/1337)) ([ffe20b5](https://github.com/witchesofthehill/manabrew/commit/ffe20b5925bc427dc72aad904806329653394d06))
+
+## [3.103.0](https://github.com/witchesofthehill/manabrew/compare/v3.102.5...v3.103.0) (2026-12-13)
+
+### Features
+
+* centurion commander ([#1335](https://github.com/witchesofthehill/manabrew/issues/1335)) ([6de63c9](https://github.com/witchesofthehill/manabrew/commit/6de63c982f926686c092938e69ad39a79e298492))
+
+## [3.102.5](https://github.com/witchesofthehill/manabrew/compare/v3.102.4...v3.102.5) (2026-12-13)
+
+### Fixes
+
+* clara oswald ([#1334](https://github.com/witchesofthehill/manabrew/issues/1334)) ([9c96d49](https://github.com/witchesofthehill/manabrew/commit/9c96d49f4aa364ed1bf2902c003c3d0d4f195fc9))
+
+## [3.102.4](https://github.com/witchesofthehill/manabrew/compare/v3.102.3...v3.102.4) (2026-12-13)
+
+### Fixes
+
+* goblin cost reduction ([#1331](https://github.com/witchesofthehill/manabrew/issues/1331)) ([bc29db6](https://github.com/witchesofthehill/manabrew/commit/bc29db69bf0bd7ef2d9ebbd15241700c7ad45a13))
+
 ## [3.102.3](https://github.com/witchesofthehill/manabrew/compare/v3.102.2...v3.102.3) (2026-12-13)
 
 ### Fixes

@@ -1,0 +1,190 @@
+name: Build private Android test APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact reviewed commit; blank uses the selected ref
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VITE_RELAY_HOST: relay.mymtg.asia
+      VITE_RELAY_PORT: "443"
+      VITE_RELAY_PASSWORD: ${{ secrets.PRIVATE_RELAY_PASSWORD }}
+      VITE_HUB_API_URL: https://play.mymtg.asia
+      VITE_HOSTED_AI_ENABLED: "true"
+      VITE_COLLECTION_SCANNER_PACK: disabled
+      VITE_FARO_ENABLED: "false"
+    steps:
+      - name: Validate private configuration
+        id: source
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_commit must be a 40-character lowercase Git commit"
+            exit 1
+          fi
+          if [[ -z "${VITE_RELAY_PASSWORD:-}" ]]; then
+            echo "::error::Set the PRIVATE_RELAY_PASSWORD Actions secret before building"
+            exit 1
+          fi
+          echo "commit=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.commit }}
+          submodules: recursive
+          clean: true
+
+      - name: Verify source and Forge revisions
+        env:
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
+          git submodule status --recursive
+          echo "SOURCE_COMMIT=$SOURCE_COMMIT" >> "$GITHUB_ENV"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: yarn
+
+      - name: Install Yarn
+        run: npm install --global yarn
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: aarch64-linux-android,wasm32-unknown-unknown
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tauri-android
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.13.1
+
+      - run: yarn install --frozen-lockfile
+
+      - name: Compute wasm output key
+        id: wasm-key
+        run: echo "key=wasm-output-$(git rev-parse HEAD:forge)-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'manabrew-rs/**/*.rs', 'manabrew-rs/**/Cargo.toml', 'scripts/build-wasm.mjs') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Wasm output cache
+        id: wasm-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            src/wasm
+            public/wasm
+          key: ${{ steps.wasm-key.outputs.key }}
+
+      - name: Build WASM and bundle cards
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: yarn build:wasm
+
+      - name: Build cardset archive
+        run: |
+          cargo run -p forge-cardset-archive --features build --release \
+            --bin build-cardset-archive
+
+      - name: Build installable arm64 test APK
+        run: node scripts/mobile-dev.mjs android build --debug --apk --target aarch64
+
+      - name: Stage APK
+        id: package
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+
+          root = Path("src-tauri/gen/android/app/build/outputs/apk")
+          candidates = sorted(root.glob("arm64/debug/*.apk"))
+          if len(candidates) != 1:
+              found = [str(path) for path in root.rglob("*.apk")]
+              raise SystemExit(f"Expected one arm64 debug APK, found {candidates}; all APKs: {found}")
+          destination = Path("target/private-android") / (
+              f"Manabrew-private-{os.environ['SOURCE_COMMIT'][:12]}-arm64-debug.apk"
+          )
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(candidates[0], destination)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"apk={destination}\n")
+          print(destination)
+          PY
+
+      - name: Locate APK signature verifier
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+          if not sdk:
+              raise SystemExit("Android SDK location is unavailable")
+          candidates = list((Path(sdk) / "build-tools").glob("*/apksigner"))
+          if not candidates:
+              raise SystemExit("apksigner was not found in the Android SDK")
+          signer = max(
+              candidates,
+              key=lambda path: tuple(int(part) for part in re.findall(r"\d+", path.parent.name)),
+          )
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"APKSIGNER={signer}\n")
+          PY
+
+      - name: Verify APK signature
+        env:
+          APK_PATH: ${{ steps.package.outputs.apk }}
+        run: '"$APKSIGNER" verify --verbose "$APK_PATH"'
+
+      - name: Upload private test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: manabrew-private-android-${{ steps.source.outputs.commit }}
+          path: ${{ steps.package.outputs.apk }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summarize private build
+        env:
+          APK_PATH: ${{ steps.package.outputs.apk }}
+        run: |
+          {
+            echo "### Private Android test APK"
+            echo "- Source: \`$SOURCE_COMMIT\`"
+            echo "- ABI: arm64"
+            echo "- Variant: debug, debug-signed"
+            echo "- Relay: relay.mymtg.asia:443"
+            echo "- Hub: https://play.mymtg.asia"
+            echo "- APK: \`$APK_PATH\`"
+            echo
+            echo "Internal testing only. Release signing and device login/gameplay checks remain required."
+          } >> "$GITHUB_STEP_SUMMARY"

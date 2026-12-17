@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.106.0](https://github.com/witchesofthehill/manabrew/compare/v3.105.0...v3.106.0) (2026-12-17)
+
+### Features
+
+* ui performance and improvements ([#1336](https://github.com/witchesofthehill/manabrew/issues/1336)) ([7b9826b](https://github.com/witchesofthehill/manabrew/commit/7b9826b1ce77a697da2dd7a6b7ea9b73cc40ac76))
+
 ## [3.105.0](https://github.com/witchesofthehill/manabrew/compare/v3.104.0...v3.105.0) (2026-12-16)
 
 ### Features

@@ -1,4 +1,5 @@
 import { TablesList } from "@/components/lobby/TablesList";
+import { SharedDeckLobby } from "@/components/lobby/SharedDeckLobby";
 import { LobbySidePanel } from "@/components/lobby/LobbySidePanel";
 import type { ConnectionState } from "@/components/lobby/UserList";
 import { TableSetup } from "@/components/lobby/TableSetup";
@@ -79,6 +80,8 @@ function awaitGameStartedAck(roomId: string): Promise<void> {
 }
 export default function Lobby() {
   const location = useLocation();
+  const shareParams = new URLSearchParams(location.search);
+  const sharedCode = shareParams.get("d");
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const isTouch = useIsTouch();
@@ -523,6 +526,19 @@ export default function Lobby() {
   return (
     <div className="flex h-full w-full min-h-0 pb-[max(0px,calc(100dvh-var(--visual-viewport-height)-var(--visual-viewport-top)))]">
       <div className="flex min-w-0 flex-1 flex-col">
+        {sharedCode !== null && (
+          <SharedDeckLobby
+            key={sharedCode}
+            code={sharedCode}
+            roomId={shareParams.get("room")}
+            canSelect={
+              !deckSelection.busy &&
+              !deckSelection.open &&
+              deckSelection.selectedUsername === username
+            }
+            onSelect={deckSelection.selectDeck}
+          />
+        )}
         {(!connected || (!showDesktopPanel && !!myUsername)) && (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 py-2 sm:px-6 lg:px-8">
             {!connected && error && (

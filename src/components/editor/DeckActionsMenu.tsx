@@ -35,6 +35,7 @@ interface DeckActionsMenuProps {
   onImport: () => void;
   onExport: () => void;
   onExactExport: () => void;
+  onShareLink: () => void;
   onDraft: () => void;
   onCheckpoints: () => void;
   onLabels: () => void;
@@ -58,6 +59,7 @@ export function DeckActionsMenu({
   onImport,
   onExport,
   onExactExport,
+  onShareLink,
   onDraft,
   onCheckpoints,
   onLabels,
@@ -89,6 +91,9 @@ export function DeckActionsMenu({
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onExactExport} disabled={!hasCards}>
           <Images /> Copy exact printings
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onShareLink} disabled={!hasCards}>
+          <Share2 /> Copy play link
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onLabels}>

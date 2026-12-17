@@ -69,6 +69,7 @@ export function AppShell() {
     pathname.startsWith(ROUTES.MY_COLLECTION) ||
     pathname.startsWith(ROUTES.HUB) ||
     pathname.startsWith(ROUTES.DESIGN_SYSTEM) ||
+    pathname === "/play/shared" ||
     pathname === "/card-mock";
   const activeTopBarOverride =
     topBarOverride?.locationKey === location.key &&

@@ -73,6 +73,7 @@ import {
   DEFAULT_CARD_SIZE,
 } from "./deckBuilder.utils";
 import { exportEditableDeckList, exportToArena, exportWithPrintings } from "./deckExport";
+import { deckShareLink } from "@/lib/deckShareLink";
 import { TokenSection } from "./TokenSection";
 import { useDerivedTokens, mergeDerivedAndCustomized } from "@/hooks/useDerivedTokens";
 import {
@@ -1159,6 +1160,15 @@ export function DeckBuilder({
       })
       .catch(() => toast.error(`Could not write to the clipboard`));
   }
+  async function handleShareLink() {
+    try {
+      await navigator.clipboard.writeText(deckShareLink(currentDeck));
+      trackClientEvent("feature_used", { feature: "deck_export" });
+      toast.success("Play link copied");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not copy the play link.");
+    }
+  }
   function openEditList() {
     onEditListChange(exportEditableDeckList(currentDeck));
   }
@@ -1619,6 +1629,12 @@ export function DeckBuilder({
       run: handleExactExport,
     },
     {
+      id: "share-link",
+      label: "Copy play link",
+      keywords: ["share", "url", "friend"],
+      run: () => void handleShareLink(),
+    },
+    {
       id: "copy-selection",
       label: `Copy selected cards`,
       keywords: ["clipboard", "duplicate"],
@@ -1923,6 +1939,7 @@ export function DeckBuilder({
                     onImport={() => setImportOpen(true)}
                     onExport={handleExport}
                     onExactExport={handleExactExport}
+                    onShareLink={() => void handleShareLink()}
                     onDraft={handleSaveDraft}
                     onCheckpoints={() => setCheckpointsOpen(true)}
                     onLabels={() => setLabelsOpen(true)}

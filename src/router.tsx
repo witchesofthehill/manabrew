@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter, Navigate, redirect } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { isFeatureEnabled } from "@/featureFlags";
@@ -25,6 +25,7 @@ import Search from "@/views/Search";
 import DeckHub from "@/views/DeckHub";
 import AuthCallback from "@/views/AuthCallback";
 import MyCollection from "@/views/MyCollection";
+import SharedDeck from "@/views/SharedDeck";
 
 export const router = createBrowserRouter([
   {
@@ -44,7 +45,15 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
+        loader: ({ request }) => {
+          const url = new URL(request.url);
+          return redirect(`${url.searchParams.has("d") ? "/play/shared" : "/play"}${url.search}`);
+        },
         element: <Navigate to="/play" replace />,
+      },
+      {
+        path: "play/shared",
+        element: <SharedDeck />,
       },
       {
         path: "play/*",

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.105.0](https://github.com/witchesofthehill/manabrew/compare/v3.104.0...v3.105.0) (2026-12-16)
+
+### Features
+
+* **decks:** add experimental web play links ([#1321](https://github.com/witchesofthehill/manabrew/issues/1321)) ([d35e2df](https://github.com/witchesofthehill/manabrew/commit/d35e2dfa66c8dc13ee6ab1b9e05bf9c61677cfe4))
+
 ## [3.104.0](https://github.com/witchesofthehill/manabrew/compare/v3.103.0...v3.104.0) (2026-12-15)
 
 ### Features

@@ -14,7 +14,7 @@ msgstr ""
 "Plural-Forms: \n"
 
 #. placeholder {0}: display.stats.damage
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1316
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1329
 msgid "{0} damage"
 msgstr "{0} 点伤害"
 
@@ -33,7 +33,7 @@ msgstr "当前特征"
 
 #. placeholder {0}: display.stats.power
 #. placeholder {1}: display.stats.toughness
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1115
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1126
 msgid "Current P/T: {0}/{1}"
 msgstr "当前力量／防御力：{0}/{1}"
 
@@ -41,12 +41,12 @@ msgstr "当前力量／防御力：{0}/{1}"
 msgid "Current power and toughness"
 msgstr "当前力量与防御力"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1706
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1792
 msgid "Defense"
 msgstr "防御"
 
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:169
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:241
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:170
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:253
 msgid "Effect text unavailable"
 msgstr "无法获取效应文本"
 
@@ -58,11 +58,11 @@ msgstr "牌面朝下的牌"
 msgid "Face-down permanent"
 msgstr "牌面朝下的永久物"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1287
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1300
 msgid "Flip back · F"
 msgstr "翻到背面 · F"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1287
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1300
 msgid "Flip front · F"
 msgstr "翻到正面 · F"
 
@@ -76,7 +76,7 @@ msgid "Level"
 msgstr "等级"
 
 #. placeholder {0}: notch.label
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:116
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:117
 msgid "Level {0}"
 msgstr "等级 {0}"
 
@@ -84,7 +84,7 @@ msgstr "等级 {0}"
 msgid "Locked"
 msgstr "已上锁"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1705
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1791
 msgid "Loyalty"
 msgstr "忠诚"
 
@@ -104,11 +104,11 @@ msgstr "未延缓"
 msgid "On an Adventure"
 msgstr "历险中"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1109
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1120
 msgid "On an Adventure · available actions are listed on their spell half"
 msgstr "历险中 · 可用操作列于咒语一侧"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1304
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1317
 msgid "Original printing · generated frame unavailable"
 msgstr ""
 
@@ -116,7 +116,7 @@ msgstr ""
 msgid "Printed alternative"
 msgstr "牌面上的另一组特征"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1302
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1315
 msgid "Printed face · live state belongs to the other face"
 msgstr "印刷牌面 · 当前状态属于另一面"
 

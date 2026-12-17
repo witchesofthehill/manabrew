@@ -30,11 +30,11 @@ Two complementary timing systems:
 
 ## Adding an effect
 
-Use a GSAP timeline for transient motion, driving `fxScale` or other plain props. Use `pulse()` or one-shot math for simple tick-driven effects. Fire effects from the existing battlefield state diff; for sound, use the changes in `lib/gameViewTransitions.ts`. The entrance landing is the one Pixi sound: `BoardRegion.animate` plays `cardEnter` once per frame in which a card lands.
+Use a GSAP timeline for transient motion, driving `fxScale` or other plain props. Use `pulse()` or one-shot math for simple tick-driven effects. Fire effects from the existing battlefield state diff; for sound, use the changes in `lib/gameViewTransitions.ts`. Pixi triggers sound only at visual contact points: `BoardRegion.animate` plays `cardEnter` on landing, and `CombatStrikeController` plays `playCombatImpactSound` on strike impact (suppressed in `applyState` when a combat wave runs).
 
 ## Current effects
 
 - **Entrance settle** (`stomp.ts`, creatures only) uses a small GSAP squash-and-settle plus the existing entry glow. The dev panel's "Flash ETB" action reaches `BoardScene.previewEtb`.
 - **Card depth** uses cached layered `GraphicsContext` shadows in `CardSprite`. `setElevation` changes shadow offset and opacity without changing the card's transform or hit area. These shadows belong to in-game objects, not DOM card-face chrome.
 - **Stat pop** (`CardSprite.playStatPop`) — P/T badge bump on power/toughness change.
-- **Damage hit** (`playDamageHit`) — white flash, alongside the existing shake + `-N` floater.
+- **Damage hit** (`playDamageHit`) — white flash, alongside the `-N` floater.

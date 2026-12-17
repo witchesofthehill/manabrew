@@ -161,7 +161,7 @@ const materialTextures = new Map<"fabric" | "vignette", Texture>();
 
 function getMaterialTexture(kind: "fabric" | "vignette"): Texture {
   const cached = materialTextures.get(kind);
-  if (cached) return cached;
+  if (cached && !cached.destroyed) return cached;
   const size = kind === "fabric" ? 64 : 128;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -259,19 +259,27 @@ export class PlaymatLayer {
       this.pendingImage = null;
       img.onload = null;
       img.onerror = null;
-      try {
-        this.imageTexture = new Texture({ source: new ImageSource({ resource: img }) });
-      } catch {
-        this.clearImageTexture();
+      const finish = () => {
+        if (this.container.destroyed || this.url !== next) return;
+        try {
+          this.imageTexture = new Texture({ source: new ImageSource({ resource: img }) });
+        } catch {
+          this.clearImageTexture();
+        }
+        this.materialDirty = true;
+        if (this.imageTexture) {
+          this.image.texture = this.imageTexture;
+          this.image.visible = true;
+        }
+        this.updateVisibility();
+        if (this.rect) this.layout(this.rect, { dropActive: this.dropActive });
+        this.onVisualChange?.();
+      };
+      if (typeof img.decode === "function") {
+        void img.decode().then(finish, finish);
+      } else {
+        finish();
       }
-      this.materialDirty = true;
-      if (this.imageTexture) {
-        this.image.texture = this.imageTexture;
-        this.image.visible = true;
-      }
-      this.updateVisibility();
-      if (this.rect) this.layout(this.rect, { dropActive: this.dropActive });
-      this.onVisualChange?.();
     };
     img.onerror = () => {
       if (this.container.destroyed || this.pendingImage !== img || this.url !== next) return;
@@ -303,7 +311,24 @@ export class PlaymatLayer {
   }
 
   setSettings(settings: PlaymatSettings | undefined): void {
-    this.settings = { ...DEFAULT_PLAYMAT_SETTINGS, ...(settings ?? {}) };
+    const next: Required<PlaymatSettings> = { ...DEFAULT_PLAYMAT_SETTINGS, ...(settings ?? {}) };
+    const prev = this.settings;
+    if (
+      prev.opacity === next.opacity &&
+      prev.texture === next.texture &&
+      prev.borderWidth === next.borderWidth &&
+      prev.borderColor === next.borderColor &&
+      prev.fit === next.fit &&
+      prev.offsetX === next.offsetX &&
+      prev.offsetY === next.offsetY &&
+      prev.zoom === next.zoom &&
+      prev.blur === next.blur &&
+      prev.brightness === next.brightness &&
+      prev.color === next.color
+    ) {
+      return;
+    }
+    this.settings = next;
     this.materialDirty = true;
     this.applySettings();
     this.updateVisibility();
@@ -335,7 +360,7 @@ export class PlaymatLayer {
       this.blurFilter.strength = blur;
       filters.push(this.blurFilter);
     }
-    this.image.filters = filters;
+    this.image.filters = filters.length > 0 ? filters : null;
   }
 
   layout(rect: PlayZoneRect, opts: { dropActive: boolean }): void {
@@ -343,8 +368,13 @@ export class PlaymatLayer {
     this.dropActive = opts.dropActive;
     this.updateVisibility();
     const opacity = clamp01(this.settings.opacity);
-    this.content.alpha = opts.dropActive ? opacity * PLAYMAT_DROP_DIM : opacity;
-    this.border.alpha = this.content.alpha;
+    this.container.alpha = opts.dropActive ? opacity * PLAYMAT_DROP_DIM : opacity;
+    this.content.alpha = 1;
+    this.border.alpha = 1;
+    if (!this.container.visible) {
+      if (this.container.isCachedAsTexture) this.container.cacheAsTexture(false);
+      return;
+    }
     const gt = getTheme().gameTheme;
     const inset = playmatInset(rect);
     const x = inset.x;
@@ -429,13 +459,27 @@ export class PlaymatLayer {
         color: hexToNum(clampBorderColor(this.settings.borderColor)),
       });
     }
+
+    const canCache = r.width > 0 && r.height > 0 && r.width <= 4096 && r.height <= 4096;
+    if (canCache) {
+      const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+      const resolution = r.width * dpr <= 4096 && r.height * dpr <= 4096 ? dpr : 1;
+      if (this.container.isCachedAsTexture) this.container.updateCacheTexture();
+      else this.container.cacheAsTexture({ resolution, antialias: true });
+    } else if (this.container.isCachedAsTexture) {
+      this.container.cacheAsTexture(false);
+    }
   }
 
   destroy(): void {
     this.cancelImageLoad();
     this.clearImageTexture();
     this.onVisualChange = undefined;
+    if (this.container.isCachedAsTexture) this.container.cacheAsTexture(false);
     this.content.mask = null;
+    this.image.filters = null;
+    this.blurFilter.destroy();
+    this.brightnessFilter.destroy();
     safeDestroy(this.container);
   }
 }

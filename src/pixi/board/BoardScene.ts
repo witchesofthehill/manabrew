@@ -1,5 +1,17 @@
 import { UI_FONT_FAMILY } from "@/themes/typography";
-import { Application, Container, Graphics, Point, Text, type FederatedPointerEvent } from "pixi.js";
+import {
+  Application,
+  Container,
+  Graphics,
+  Matrix,
+  Point,
+  RenderTexture,
+  Sprite,
+  Text,
+  Texture,
+  type FederatedPointerEvent,
+} from "pixi.js";
+import { CARD_H, CARD_W, ZONE_TILE_KEY } from "@/components/game/game.constants";
 import { isCardPreviewTarget } from "@/lib/cardPreviewEvents";
 import type { CardDto, PlaymatSettings } from "@/protocol/game";
 import type { AttackTargetDto, TargetRef } from "@/protocol/prompts/common";
@@ -12,6 +24,7 @@ import {
 import type { BattlefieldCardStyle, InlineCardStyle } from "@/stores/usePreferencesStore";
 import type { HandCardControlsSpec } from "../HandCardControls";
 import type { HandActionOption } from "@/stores/useGameUIStore";
+import { overlayResolution } from "../overlay/overlayRuntime";
 import { hexToNum, mixNum } from "../colorUtils";
 import type { Theme } from "@/hooks/useTheme";
 import { getTheme } from "@/hooks/useTheme";
@@ -23,6 +36,12 @@ import { lerp, setFrameRatio } from "./pixiHelpers";
 import { BattlefieldDividers } from "./BattlefieldDividers";
 import { DELIMITER_EASE } from "./boardLayout";
 import { animationsEnabled } from "../effects/enabled";
+import {
+  CombatStrikeController,
+  type CombatImpactPoint,
+  type CombatStrikeTuning,
+} from "../effects/combatStrike";
+import type { CombatStrike, CombatStrikeWave } from "@/lib/combatStrikes";
 import { LongPressGesture } from "../LongPressGesture";
 import { PREVIEW_TIMING, type PreviewPointerInput } from "@/lib/cardPreview";
 import { topModal } from "@/lib/modalStack";
@@ -39,7 +58,7 @@ import {
   Z_STAGED_REGION,
   Z_COMBAT_GUEST,
 } from "../constants";
-import { useGameDevStore } from "@/stores/useGameDevStore";
+import { type DevAnimationKind, useGameDevStore } from "@/stores/useGameDevStore";
 import type {
   ArrowEndpoint,
   ArrowSpec,
@@ -117,8 +136,9 @@ export class BoardScene {
   private canvasW = 0;
   private canvasH = 0;
   private canvasDomRect: DOMRect | null = null;
-  private canvasDomRectFrame = -1;
-  private domRectTick = 0;
+  private rectInvalidator = () => {
+    this.canvasDomRect = null;
+  };
   private boardWidth = 0;
   private topHeight = 0;
   private destroyed = false;
@@ -140,8 +160,22 @@ export class BoardScene {
   private promptReference: TargetRef | null = null;
 
   private floaterLayer: Container;
-  private floaters: { text: Text; age: number }[] = [];
+  private floaters: {
+    text: Text;
+    age: number;
+    vx: number;
+    vy: number;
+    gravity: number;
+    peakScale: number;
+    baseRot: number;
+  }[] = [];
   private combatGuestLayer: Container;
+  private combatStrikes: CombatStrikeController;
+  private deathSnapshotPool: RenderTexture[] = [];
+  private activeDeathSnapshots = new Set<RenderTexture>();
+  private latestPlayerBars: PlayerBarSpec[] = [];
+  private combatHeldLife = new Map<string, number>();
+  private combatImpactVisualIdx = 0;
 
   private declareBlockers = false;
   private blockDragBlockerId: string | null = null;
@@ -204,6 +238,8 @@ export class BoardScene {
 
   private hoveredCardId: string | null = null;
   private hoveredRegionRef: BoardRegion | null = null;
+  private lastHoverMoveX = Number.NaN;
+  private lastHoverMoveY = Number.NaN;
   private hoverClearTimer: number | null = null;
 
   private actionPanelLeft: number | null = null;
@@ -278,7 +314,7 @@ export class BoardScene {
     this.collapseVeil.zIndex = 5550;
     this.root.addChild(this.collapseVeil);
 
-    this.dividers = new BattlefieldDividers(this.theme, () => this.overlayInvalidation?.());
+    this.dividers = new BattlefieldDividers(this.theme, () => {});
     this.dividers.root.zIndex = 5610;
     this.root.addChild(this.dividers.root);
 
@@ -301,6 +337,74 @@ export class BoardScene {
     this.floaterLayer.eventMode = "none";
     this.floaterLayer.zIndex = 9000;
     this.root.addChild(this.floaterLayer);
+
+    this.combatStrikes = new CombatStrikeController({
+      getTheme: () => this.theme,
+      getRoot: () => this.root,
+      getGuestLayer: () => this.combatGuestLayer,
+      acquireParticipant: (cardId) => {
+        for (const rec of this.regions.values()) {
+          const handle = rec.region.acquireCombatParticipant(cardId);
+          if (handle) return handle;
+        }
+        return null;
+      },
+      getTargetCanvasPos: (targetId, targetKind) => {
+        if (targetKind === "player") {
+          const anchor = this.playerBars.getPlayerAnchor(targetId);
+          if (anchor) return anchor;
+          const rec = this.regions.get(targetId);
+          return rec
+            ? { x: rec.zone.x + rec.zone.width / 2, y: rec.zone.y + rec.zone.height / 2 }
+            : null;
+        }
+        for (const rec of this.regions.values()) {
+          const pos = rec.region.getCardPosition(targetId);
+          if (pos) return pos;
+        }
+        return null;
+      },
+      flashTargetCard: (cardId) => {
+        for (const rec of this.regions.values()) rec.region.flashCardDamage(cardId);
+      },
+      onPlayerImpact: (playerId, intensity) => {
+        this.playerBars.pulseImpact(playerId, intensity);
+      },
+      onCombatImpact: (strike, impactPoint) => {
+        this.handleCombatImpact(strike, impactPoint);
+      },
+      onCombatWaveEnd: () => {
+        this.flushCombatDeferrals();
+      },
+      snapshotSprite: (sprite) => {
+        if (sprite.destroyed || !this.app?.renderer) return null;
+        const width = Math.max(1, Math.round(sprite.pivot.x > 0 ? sprite.pivot.x * 2 : CARD_W));
+        const height = Math.max(1, Math.round(sprite.pivot.y > 0 ? sprite.pivot.y * 2 : CARD_H));
+        let texture: RenderTexture | null = null;
+        try {
+          texture = this.borrowDeathSnapshot(width, height);
+          const target = texture;
+          sprite.withShadowHidden(() =>
+            this.app.renderer.render({
+              container: sprite,
+              transform: Matrix.shared.identity(),
+              target,
+              clearColor: [0, 0, 0, 0],
+            }),
+          );
+          return {
+            texture: target,
+            width,
+            height,
+            release: () => this.releaseDeathSnapshot(target),
+          };
+        } catch {
+          if (texture) this.releaseDeathSnapshot(texture);
+          return null;
+        }
+      },
+    });
+    this.prewarmDeathSnapshotPipeline();
 
     app.stage.on("pointerdown", this.onStageDown);
     app.stage.on("pointermove", this.onStageMove);
@@ -339,6 +443,9 @@ export class BoardScene {
       }
     };
     window.addEventListener("pointermove", this.cursorListener);
+    window.addEventListener("resize", this.rectInvalidator);
+    window.addEventListener("scroll", this.rectInvalidator, true);
+    window.visualViewport?.addEventListener("resize", this.rectInvalidator);
     this.canvasLeaveListener = () => this.hand?.clearHover();
     this.app.canvas.addEventListener("pointerleave", this.canvasLeaveListener);
     app.stage.on("pointerleave", this.canvasLeaveListener);
@@ -697,8 +804,9 @@ export class BoardScene {
   setPlayerBars(specs: PlayerBarSpec[], enabled: boolean): void {
     const reserveChanged = this.barsEnabled !== enabled;
     this.barsEnabled = enabled;
+    this.latestPlayerBars = specs;
     this.playerBars.container.visible = enabled;
-    this.playerBars.setBars(enabled ? specs : []);
+    this.applyPlayerBars(specs);
     for (const spec of specs) {
       const region = this.regions.get(spec.playerId)?.region;
       region?.setSeatState(spec.color, spec.name);
@@ -712,6 +820,18 @@ export class BoardScene {
     }
     this.applyDelimiters();
     this.refreshCapsuleBlockers();
+  }
+
+  private applyPlayerBars(specs: PlayerBarSpec[]): void {
+    const masked =
+      this.combatHeldLife.size === 0
+        ? specs
+        : specs.map((spec) => {
+            const held = this.combatHeldLife.get(spec.playerId);
+            if (held == null || held <= spec.life) return spec;
+            return { ...spec, life: held };
+          });
+    this.playerBars.setBars(this.barsEnabled ? masked : []);
   }
 
   private refreshCapsuleBlockers(): void {
@@ -841,7 +961,11 @@ export class BoardScene {
 
   private updateHoveredOpponent(canvasX: number, canvasY: number): void {
     if (this.pinchStart) return;
-    const local = this.root.toLocal(new Point(canvasX, canvasY));
+    const local = this.root.toLocal(
+      RECT_SCRATCH_A.set(canvasX, canvasY),
+      undefined,
+      RECT_SCRATCH_A,
+    );
     const localX = local.x;
     const localY = local.y;
     const n = this.opponentIds.length;
@@ -1275,6 +1399,261 @@ export class BoardScene {
     for (const rec of this.regions.values()) rec.region.previewEtb();
   }
 
+  hasBattlefieldCard(cardId: string): boolean {
+    for (const rec of this.regions.values()) {
+      if (rec.region.hasCard(cardId)) return true;
+    }
+    return false;
+  }
+
+  drawShowcaseRemainingMs(): number {
+    return this.hand?.drawShowcaseRemainingMs() ?? 0;
+  }
+
+  combatStrikeRemainingMs(): number {
+    return this.combatStrikes.remainingMs();
+  }
+
+  private createDeathSnapshot(width: number, height: number): RenderTexture {
+    return RenderTexture.create({
+      width,
+      height,
+      resolution: 1,
+      antialias: false,
+      autoGenerateMipmaps: false,
+      autoGarbageCollect: false,
+      dynamic: true,
+    });
+  }
+
+  private borrowDeathSnapshot(width: number, height: number): RenderTexture {
+    let idx = this.deathSnapshotPool.findIndex((t) => t.width === width && t.height === height);
+    if (idx === -1 && this.deathSnapshotPool.length > 0) idx = this.deathSnapshotPool.length - 1;
+    let texture: RenderTexture;
+    if (idx !== -1) {
+      texture = this.deathSnapshotPool.splice(idx, 1)[0]!;
+      if (texture.width !== width || texture.height !== height) {
+        texture.resize(width, height, 1);
+      }
+    } else {
+      texture = this.createDeathSnapshot(width, height);
+    }
+    this.activeDeathSnapshots.add(texture);
+    return texture;
+  }
+
+  private releaseDeathSnapshot(texture: RenderTexture): void {
+    this.activeDeathSnapshots.delete(texture);
+    if (this.destroyed || texture.destroyed || this.deathSnapshotPool.length >= 6) {
+      if (!texture.destroyed) texture.destroy(true);
+      return;
+    }
+    this.deathSnapshotPool.push(texture);
+  }
+
+  private prewarmDeathSnapshotPipeline(): void {
+    if (this.destroyed || !this.app?.renderer) return;
+    let rt: RenderTexture | null = null;
+    try {
+      rt = this.createDeathSnapshot(CARD_W, CARD_H);
+      const container = new Container();
+      const mask = new Graphics()
+        .poly([0, 0, CARD_W, 0, CARD_W, CARD_H])
+        .fill({ color: hexToNum(this.theme.appTheme.foreground) });
+      const spr = new Sprite(Texture.WHITE);
+      spr.setSize(CARD_W, CARD_H);
+      spr.mask = mask;
+      container.addChild(mask, spr);
+      this.app.renderer.render({
+        container,
+        transform: Matrix.shared.identity(),
+        target: rt,
+        clearColor: [0, 0, 0, 0],
+      });
+      spr.mask = null;
+      container.destroy({ children: true });
+      this.deathSnapshotPool.push(rt);
+    } catch {
+      if (rt && !rt.destroyed) rt.destroy(true);
+    }
+  }
+
+  prepareCombatWave(wave: CombatStrikeWave): void {
+    if (this.destroyed || !animationsEnabled()) return;
+    const deferredDamageIds = new Set<string>();
+    const unblockedTargetPlayers = new Set<string>();
+    for (const strike of wave.strikes) {
+      if (strike.blockerIds.length > 0) {
+        deferredDamageIds.add(strike.attackerId);
+        for (const id of strike.blockerIds) deferredDamageIds.add(id);
+      } else if (strike.targetKind === "card" && strike.targetId) {
+        deferredDamageIds.add(strike.targetId);
+      } else if (strike.targetKind === "player" && strike.targetId) {
+        unblockedTargetPlayers.add(strike.targetId);
+      }
+    }
+    if (deferredDamageIds.size > 0) {
+      for (const rec of this.regions.values()) rec.region.deferCombatDamage(deferredDamageIds);
+    }
+    for (const playerId of unblockedTargetPlayers) {
+      if (this.combatHeldLife.has(playerId)) continue;
+      const spec = this.latestPlayerBars.find((b) => b.playerId === playerId);
+      if (spec) this.combatHeldLife.set(playerId, spec.life);
+    }
+    this.combatImpactVisualIdx = 0;
+  }
+
+  flushCombatDeferrals(): void {
+    for (const rec of this.regions.values()) rec.region.flushDeferredCombatDamage();
+    if (this.combatHeldLife.size > 0) {
+      this.combatHeldLife.clear();
+      if (!this.destroyed) this.applyPlayerBars(this.latestPlayerBars);
+    }
+  }
+
+  private handleCombatImpact(strike: CombatStrike, impactPoint: CombatImpactPoint): void {
+    if (this.destroyed) return;
+    const lethal = hexToNum(this.theme.gameTheme.pt.lethal);
+    const hitIdx = this.combatImpactVisualIdx++;
+    if (strike.blockerIds.length > 0) {
+      for (const rec of this.regions.values()) {
+        rec.region.revealCombatDamage(strike.attackerId);
+        for (const blockerId of strike.blockerIds) rec.region.revealCombatDamage(blockerId);
+      }
+      if (strike.power > 0) {
+        this.spawnFloatingText(impactPoint.x + 12, impactPoint.y - 16, `-${strike.power}`, lethal, {
+          vx: impactPoint.ux * 2 + 2.4 + Math.random() * 1.6,
+          vy: -(4.0 + Math.random() * 1.2),
+          scale: strike.power >= 8 ? 1.68 : strike.power >= 5 ? 1.42 : 1.26,
+        });
+      }
+      if (strike.maxBlockerPower > 0) {
+        this.spawnFloatingText(
+          impactPoint.x - 12,
+          impactPoint.y + 4,
+          `-${strike.maxBlockerPower}`,
+          lethal,
+          {
+            vx: -impactPoint.ux * 2 - (2.4 + Math.random() * 1.6),
+            vy: -(3.2 + Math.random() * 1.2),
+            scale: strike.maxBlockerPower >= 8 ? 1.68 : strike.maxBlockerPower >= 5 ? 1.42 : 1.26,
+          },
+        );
+      }
+      return;
+    }
+    if (strike.targetKind === "card" && strike.targetId) {
+      for (const rec of this.regions.values()) rec.region.revealCombatDamage(strike.targetId);
+    }
+    if (strike.power <= 0) return;
+    if (impactPoint.stampede && !impactPoint.stampedeLead) return;
+    const rawDmg = impactPoint.stampede
+      ? (impactPoint.stampedeTotalDamage ?? strike.power)
+      : strike.power;
+    let displayDmg = rawDmg;
+    if (strike.targetKind === "player") {
+      const held = this.combatHeldLife.get(strike.targetId);
+      const auth = this.latestPlayerBars.find((b) => b.playerId === strike.targetId)?.life;
+      if (held != null && auth != null) {
+        const remainingLoss = Math.max(0, held - auth);
+        displayDmg = Math.min(rawDmg, remainingLoss);
+        if (displayDmg > 0) {
+          this.combatHeldLife.set(strike.targetId, held - displayDmg);
+          this.applyPlayerBars(this.latestPlayerBars);
+        }
+      }
+    }
+    if (displayDmg <= 0) return;
+    const fanDir = impactPoint.stampede ? 0 : hitIdx % 2 === 0 ? 1 : -1;
+    const speedX = impactPoint.stampede
+      ? (Math.random() - 0.5) * 2.2
+      : fanDir * (2.6 + Math.random() * 2.6) + impactPoint.ux * 1.4;
+    const nearTop = impactPoint.y < 96;
+    this.spawnFloatingText(
+      impactPoint.x + fanDir * 8,
+      impactPoint.y + (nearTop ? 10 : -12),
+      `-${displayDmg}`,
+      lethal,
+      {
+        vx: speedX,
+        vy: nearTop ? -(0.9 + Math.random() * 0.7) : -(4.4 + Math.random() * 1.4),
+        scale: impactPoint.ultraMassive
+          ? 2.05
+          : impactPoint.massive || displayDmg > 6
+            ? 1.72
+            : displayDmg >= 5
+              ? 1.44
+              : 1.28,
+      },
+    );
+  }
+
+  playCombatWave(wave: CombatStrikeWave, tuning?: CombatStrikeTuning): boolean {
+    if (this.destroyed) return false;
+    const started = this.combatStrikes.playWave(wave, tuning);
+    if (!started) this.flushCombatDeferrals();
+    return started;
+  }
+
+  suppressNextHandDraws(cardIds: Iterable<string>): void {
+    this.hand?.suppressNextDraws(cardIds);
+  }
+
+  previewAnimation(kind: DevAnimationKind): void {
+    if (this.destroyed) return;
+    if (kind === "combatUnblocked" || kind === "combatClash") {
+      const localId = this.localPlayerId;
+      const oppId = this.opponentIds[0] ?? null;
+      const localCards = localId
+        ? (this.regions.get(localId)?.region.getDevCombatCardIds() ?? [])
+        : [];
+      const oppCards = oppId ? (this.regions.get(oppId)?.region.getDevCombatCardIds() ?? []) : [];
+      const attackers = localCards.length > 0 ? localCards : oppCards;
+      const defenders = localCards.length > 0 ? oppCards : localCards;
+      const targetPlayerId = localCards.length > 0 ? oppId : localId;
+      if (attackers.length === 0 || !targetPlayerId) return;
+      const strikes = attackers.map((attackerId, idx) => {
+        const blockerId =
+          kind === "combatClash" ? defenders[idx % Math.max(1, defenders.length)] : undefined;
+        const useBlocker =
+          kind === "combatClash" &&
+          defenders.length > 0 &&
+          idx < defenders.length &&
+          blockerId != null;
+        return {
+          attackerId,
+          blockerIds: useBlocker ? [blockerId] : [],
+          targetId: targetPlayerId,
+          targetKind: "player" as const,
+          power: 4,
+          maxBlockerPower: useBlocker ? 3 : 0,
+          attackerDied: false,
+          diedBlockerIds: [],
+        };
+      });
+      this.combatStrikes.playWave({
+        key: `dev:${kind}:${performance.now()}`,
+        firstStrike: false,
+        strikes,
+      });
+      return;
+    }
+    if (kind === "stackToBattlefield") {
+      const seed = this.stackProvider?.getDefaultSeed();
+      if (!seed) return;
+      const local = this.localRegion();
+      if (local?.replayLastCardStackEntry(seed)) return;
+      for (const rec of this.regions.values()) {
+        if (rec.region.replayLastCardStackEntry(seed)) return;
+      }
+      return;
+    }
+    if (!this.hand) return;
+    const tile = this.localRegion()?.getZoneTileRootTransform(ZONE_TILE_KEY.library);
+    if (!tile) return;
+    this.hand.replayDraw(tile, kind === "drawSelfMulti" ? 3 : 1);
+  }
+
   setCardStyle(style: BattlefieldCardStyle): void {
     if (this.destroyed) return;
     setCardSpriteStyle(style);
@@ -1324,17 +1703,16 @@ export class BoardScene {
   }
 
   private canvasRect(): DOMRect {
-    const frame = this.domRectTick;
-    if (this.canvasDomRectFrame !== frame || !this.canvasDomRect) {
+    if (!this.canvasDomRect) {
       this.canvasDomRect = this.app.canvas.getBoundingClientRect();
-      this.canvasDomRectFrame = frame;
     }
     return this.canvasDomRect;
   }
 
   resize(width: number, height: number): void {
     if (this.destroyed) return;
-    this.app.renderer.resize(width, height);
+    this.canvasDomRect = null;
+    this.app.renderer.resize(width, height, overlayResolution(width, height));
     this.dragHandler.setContainerSize(width, height);
     this.canvasW = width;
     this.canvasH = height;
@@ -1418,7 +1796,13 @@ export class BoardScene {
     };
   }
 
-  spawnFloatingText(canvasX: number, canvasY: number, content: string, color: number): void {
+  spawnFloatingText(
+    canvasX: number,
+    canvasY: number,
+    content: string,
+    color: number,
+    impulse?: { vx?: number; vy?: number; scale?: number },
+  ): void {
     if (this.destroyed) return;
     const text = new Text({
       text: content,
@@ -1432,18 +1816,54 @@ export class BoardScene {
     });
     text.anchor.set(0.5);
     text.position.set(canvasX, canvasY);
+    const nearTop = canvasY < 96;
+    const vx = impulse?.vx ?? (Math.random() - 0.5) * 4.4;
+    const rawVy =
+      impulse?.vy ?? (nearTop ? -(1.2 + Math.random() * 0.9) : -(4.0 + Math.random() * 1.4));
+    const vy = nearTop ? Math.max(rawVy, -1.5) : rawVy;
+    const gravity = nearTop ? 0.17 : 0.2;
+    const peakScale = impulse?.scale ?? 1.28;
+    const baseRot = Math.max(-0.22, Math.min(0.22, vx * 0.036));
+    if (animationsEnabled()) {
+      text.scale.set(0.55);
+      text.rotation = baseRot;
+    }
     this.floaterLayer.addChild(text);
-    this.floaters.push({ text, age: 0 });
+    this.floaters.push({ text, age: 0, vx, vy, gravity, peakScale, baseRot });
   }
 
   private animateFloaters(frameRatio: number): void {
     if (this.floaters.length === 0) return;
-    const survivors: { text: Text; age: number }[] = [];
+    const motion = animationsEnabled();
+    const maxX = Math.max(40, this.app.screen.width - 24);
+    const survivors: typeof this.floaters = [];
     for (const f of this.floaters) {
       f.age += frameRatio;
-      f.text.y -= FLOATER_RISE_PER_FRAME * frameRatio;
       const t = f.age / FLOATER_LIFETIME_FRAMES;
-      f.text.alpha = t < 0.5 ? 1 : Math.max(0, 1 - (t - 0.5) / 0.5);
+      if (motion) {
+        f.text.x = Math.max(24, Math.min(maxX, f.text.x + f.vx * frameRatio));
+        f.text.y = Math.max(18, f.text.y + f.vy * frameRatio);
+        f.vx *= Math.pow(0.955, frameRatio);
+        f.vy += f.gravity * frameRatio;
+        let scale: number;
+        if (t < 0.15) {
+          const u = t / 0.15;
+          scale = 0.55 + (f.peakScale - 0.55) * (1 - (1 - u) * (1 - u));
+        } else if (t < 0.38) {
+          const u = (t - 0.15) / 0.23;
+          scale = f.peakScale + (1 - f.peakScale) * u;
+        } else if (t > 0.7) {
+          const u = Math.min(1, (t - 0.7) / 0.3);
+          scale = 1 - 0.14 * u;
+        } else {
+          scale = 1;
+        }
+        f.text.scale.set(scale);
+        f.text.rotation = f.baseRot * Math.max(0, 1 - t * 1.6);
+      } else {
+        f.text.y -= FLOATER_RISE_PER_FRAME * frameRatio;
+      }
+      f.text.alpha = t < 0.62 ? 1 : Math.max(0, 1 - (t - 0.62) / 0.38);
       if (f.age >= FLOATER_LIFETIME_FRAMES) {
         this.floaterLayer.removeChild(f.text);
         f.text.destroy();
@@ -1502,7 +1922,28 @@ export class BoardScene {
     playerId: string,
     isLocal: boolean,
     cardId: string,
-  ): { x: number; y: number; scaleX: number; scaleY: number; glide?: boolean } {
+  ): {
+    x: number;
+    y: number;
+    scaleX: number;
+    scaleY: number;
+    glide?: boolean;
+    fromStack?: boolean;
+  } {
+    const remembered = this.lastCardPositions.get(cardId);
+    if (remembered) return { ...remembered, glide: true };
+    const stack = this.stackCardSeeds.get(cardId);
+    if (stack) {
+      this.stackCardSeeds.delete(cardId);
+      return {
+        x: stack.x,
+        y: stack.y,
+        scaleX: stack.scale,
+        scaleY: stack.scale,
+        glide: true,
+        fromStack: true,
+      };
+    }
     if (isLocal && this.hand) {
       const live = this.hand.getLiveSpriteTransform(cardId);
       if (live) {
@@ -1515,10 +1956,6 @@ export class BoardScene {
         };
       }
     }
-    const remembered = this.lastCardPositions.get(cardId);
-    if (remembered) return { ...remembered, glide: true };
-    const stack = this.stackCardSeeds.get(cardId);
-    if (stack) return { x: stack.x, y: stack.y, scaleX: stack.scale, scaleY: stack.scale };
     if (isLocal && this.hand) {
       const origin = this.hand.getOriginSeed();
       const point = this.root.toGlobal(origin);
@@ -1579,6 +2016,8 @@ export class BoardScene {
         this.presentation.setHandExclusion(this.dragHandler, rect, this.handPeek);
         this.localRegion()?.redrawBackground();
       },
+      getLibraryOrigin: () =>
+        this.localRegion()?.getZoneTileRootTransform(ZONE_TILE_KEY.library) ?? null,
     };
   }
 
@@ -1688,6 +2127,15 @@ export class BoardScene {
     });
     sprite.on("pointermove", (e: FederatedPointerEvent) => {
       if (e.pointerType !== "touch" && region) {
+        if (
+          this.hoveredCardId === sprite.card.id &&
+          e.global.x === this.lastHoverMoveX &&
+          e.global.y === this.lastHoverMoveY
+        ) {
+          return;
+        }
+        this.lastHoverMoveX = e.global.x;
+        this.lastHoverMoveY = e.global.y;
         this.setBattlefieldCardHovered(region, sprite, true, e);
       }
     });
@@ -2095,13 +2543,14 @@ export class BoardScene {
     const delimitersWereSettling = this.delimitersSettling();
     this.easeDelimiters();
     if (delimitersWereSettling && this.arrowSpecs.length > 0) this.overlayInvalidation?.();
-    for (const rec of this.regions.values()) rec.region.animate(this.app.ticker.deltaMS);
-    this.dragHandler.dampenTilt(this.app.ticker.deltaMS);
-    this.hand?.animate();
+    const deltaMs = this.app.ticker.deltaMS;
+    for (const rec of this.regions.values()) rec.region.animate(deltaMs);
+    this.dragHandler.dampenTilt(deltaMs);
+    this.hand?.animate(deltaMs);
     for (const fan of this.opponentHands.values()) fan.animate();
     this.playerBars.tick();
+    this.combatStrikes.tick(deltaMs);
     this.animateFloaters(frameRatio);
-    this.domRectTick++;
     this.captureStackSeeds();
     const handReserve = this.handReserveBottom();
     if (this.handReserveCb && handReserve !== this.lastEmittedHandReserve) {
@@ -2399,6 +2848,9 @@ export class BoardScene {
     if (import.meta.env.DEV) useGameDevStore.getState().setPixiPerfStats(null);
     this.cancelHoverClear();
     window.removeEventListener("pointermove", this.cursorListener);
+    window.removeEventListener("resize", this.rectInvalidator);
+    window.removeEventListener("scroll", this.rectInvalidator, true);
+    window.visualViewport?.removeEventListener("resize", this.rectInvalidator);
     window.removeEventListener("pointercancel", this.gestureCancelListener);
     this.app.canvas.removeEventListener("pointerdown", this.pinchDownListener);
     window.removeEventListener("pointermove", this.pinchMoveListener);
@@ -2414,6 +2866,15 @@ export class BoardScene {
     this.app.stage.off("pointerupoutside", this.onStageUp);
     this.app.stage.off("pointertapcapture", this.onStageTapCapture);
     try {
+      this.combatStrikes.clear();
+      for (const tex of this.activeDeathSnapshots) {
+        if (!tex.destroyed) tex.destroy(true);
+      }
+      this.activeDeathSnapshots.clear();
+      for (const tex of this.deathSnapshotPool) {
+        if (!tex.destroyed) tex.destroy(true);
+      }
+      this.deathSnapshotPool = [];
       this.dragHandler.destroy();
       this.playerBars.destroy();
       this.hand?.destroy();

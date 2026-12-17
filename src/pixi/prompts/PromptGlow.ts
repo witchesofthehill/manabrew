@@ -1,7 +1,14 @@
-import { BlurFilter, Container, Graphics, GraphicsPath } from "pixi.js";
+import { Container, Graphics, GraphicsPath } from "pixi.js";
 import { animationsEnabled } from "@/pixi/effects/enabled";
 
 const BREATH_MS = 3600;
+const SPILL_PASSES = [
+  { width: 28, alpha: 0.04 },
+  { width: 22, alpha: 0.07 },
+  { width: 16, alpha: 0.11 },
+  { width: 11, alpha: 0.16 },
+  { width: 7, alpha: 0.22 },
+] as const;
 
 export interface PromptPanelShape {
   width: number;
@@ -44,8 +51,9 @@ export class PromptGlow extends Container {
     super();
     this.options = options;
     this.eventMode = "none";
+    this.interactiveChildren = false;
     this.spill.eventMode = "none";
-    this.spill.filters = [new BlurFilter({ strength: 14 })];
+    this.spill.interactiveChildren = false;
     this.addChild(this.halo, this.edge);
     this.draw();
   }
@@ -62,7 +70,10 @@ export class PromptGlow extends Container {
   private draw(): void {
     const { color } = this.options;
     const path = new GraphicsPath(promptPanelOutline(this.options));
-    this.spill.clear().path(path).stroke({ color, width: 20 });
+    this.spill.clear();
+    for (const pass of SPILL_PASSES) {
+      this.spill.path(path).stroke({ color, width: pass.width, alpha: pass.alpha });
+    }
     this.halo
       .clear()
       .path(path)
@@ -84,6 +95,8 @@ export class PromptGlow extends Container {
   }
 
   override destroy(): void {
+    this.spill.parent?.removeChild(this.spill);
+    this.spill.destroy();
     super.destroy({ children: true });
   }
 }

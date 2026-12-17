@@ -76,6 +76,7 @@ export class PromptButton extends Container {
     this.accessible = true;
     this.accessibleTitle = options.title ?? options.label;
     this.tabIndex = options.disabled ? -1 : 0;
+    this.visual.interactiveChildren = false;
     this.addChild(this.visual);
     this.visual.addChild(this.background, this.feedback);
     this.feedback.eventMode = "none";
@@ -310,7 +311,7 @@ export class PromptButton extends Container {
           alpha: this.pressed ? 0.2 : 0.12,
         });
       }
-      this.labelText.style.fill = foreground;
+      if (this.labelText.style.fill !== foreground) this.labelText.style.fill = foreground;
       if (this.iconSprite && this.options.iconTint !== false) this.iconSprite.tint = foreground;
       this.visual.alpha = disabled ? 0.5 : 1;
     } else if (this.options.outline) {
@@ -329,7 +330,7 @@ export class PromptButton extends Container {
             ? (this.options.hoverBorderAlpha ?? this.options.borderAlpha ?? 0.9)
             : (this.options.borderAlpha ?? 0.9),
       });
-      this.labelText.style.fill = foreground;
+      if (this.labelText.style.fill !== foreground) this.labelText.style.fill = foreground;
       if (this.iconSprite && this.options.iconTint !== false) this.iconSprite.tint = foreground;
       this.visual.alpha = disabled ? 0.5 : 1;
     } else {
@@ -338,7 +339,7 @@ export class PromptButton extends Container {
         alpha: colorAlpha(fill) * (this.pressed ? 0.78 : active ? 1 : 0.9),
       });
       this.background.stroke({ color: border, width: 1, alpha: 0.35 });
-      this.labelText.style.fill = foreground;
+      if (this.labelText.style.fill !== foreground) this.labelText.style.fill = foreground;
       if (this.iconSprite && this.options.iconTint !== false) this.iconSprite.tint = foreground;
       this.visual.alpha = disabled ? 0.5 : 1;
     }

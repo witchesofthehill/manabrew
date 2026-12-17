@@ -6,10 +6,16 @@ import type { ClientGameView } from "@/stores/gameStore.types";
 import type { Deck, DeckCard } from "@/protocol/deck";
 import { renderCard } from "@/lib/cardRenderer";
 import { releaseCardRaster } from "@/lib/cardRenderTypes";
-import { libraryTopRendered, manabrewRenderVariants, warmDeckFaces } from "@/lib/cardFaceWarmup";
+import {
+  libraryTopRendered,
+  manabrewRenderVariants,
+  registerGameDecks,
+  warmDeckFaces,
+} from "@/lib/cardFaceWarmup";
 import { isForgeWasmActive } from "@/lib/forgeWasm";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { gameCardFaceIndex } from "@/lib/gameCard";
+import { loadCardBack } from "@/pixi/cardBackTexture";
 
 export type GamePrefetchMode = "visible" | "full";
 
@@ -21,14 +27,21 @@ function cardsToPrefetchImmediately(
   gameDecks: Record<string, Deck>,
 ): DeckCard[] {
   const cards: DeckCard[] = [];
-  const visible = view.players
-    .flatMap((p) => [...p.hand, ...p.commandZone])
-    .filter((card) => !card.isFaceDown && card.identity.name !== "Hidden Card");
+  const visible = [
+    ...view.players.flatMap((p) => [
+      ...p.commandZone,
+      ...p.hand,
+      ...p.graveyard.slice(-6),
+      ...p.exile.slice(-6),
+    ]),
+    ...view.battlefield,
+  ].filter((card) => !card.isFaceDown && card.identity.name !== "Hidden Card");
   for (const gc of visible) {
     const deck = gameDecks[gc.ownerId];
     if (deck) cards.push(asDeckCard(deck, gc));
   }
   for (const deck of Object.values(gameDecks)) {
+    for (const cmd of deck.commanders ?? []) cards.push(cmd);
     cards.push(...deck.cards.slice(0, 5));
   }
   return cards;
@@ -36,12 +49,13 @@ function cardsToPrefetchImmediately(
 function cardsToPrefetchNext(view: ClientGameView, gameDecks: Record<string, Deck>): DeckCard[] {
   const cards: DeckCard[] = [];
   const visible = [
-    ...view.battlefield,
     ...view.players.flatMap((player) => [
-      ...player.graveyard.slice(-4),
-      ...player.exile.slice(-4),
-      ...player.library.slice(0, 2),
+      ...player.commandZone,
+      ...player.graveyard,
+      ...player.exile,
+      ...player.library.slice(0, 4),
     ]),
+    ...view.battlefield,
   ].filter((card) => !card.isFaceDown && card.identity.name !== "Hidden Card");
   for (const card of visible) {
     const deck = gameDecks[card.ownerId];
@@ -65,15 +79,16 @@ function scheduleIdle(work: () => void): () => void {
 
 async function prefetchAllCards(visibleCards: DeckCard[], deckCards: DeckCard[]): Promise<void> {
   const printedCards = [...visibleCards, ...deckCards];
-  const total = printedCards.length + deckCards.length;
+  const needsArt = usePreferencesStore.getState().battlefieldCardStyle === "art";
+  const total = printedCards.length + (needsArt ? deckCards.length : 0);
   let loaded = 0;
   useGameStore.setState({ cardPrefetchProgress: { loaded, total } });
   const onSettled = () => {
     loaded += 1;
     useGameStore.setState({ cardPrefetchProgress: { loaded, total } });
   };
-  await prefetchCards(printedCards, "full", onSettled);
-  await prefetchCards(deckCards, "art", onSettled);
+  await prefetchCards(printedCards, "full", onSettled, { concurrency: 6 });
+  if (needsArt) await prefetchCards(deckCards, "art", onSettled, { concurrency: 6 });
 }
 
 async function renderOpeningCards(): Promise<void> {
@@ -134,6 +149,8 @@ export function useGamePrefetch(mode: GamePrefetchMode): void {
     startedRef.current = true;
 
     const decks = useGameStore.getState().gameDecks;
+    registerGameDecks(decks);
+    void loadCardBack().catch(() => undefined);
     const likelyCards = cardsToPrefetchNext(gameView, decks);
     let cancelled = false;
     let cancelIdle = () => {};
@@ -152,12 +169,27 @@ export function useGamePrefetch(mode: GamePrefetchMode): void {
       renderDeckPools();
     });
     if (waitForDeck) return;
-    void prefetchCards(likelyCards).then(() => {
+    void prefetchCards(likelyCards, "full", undefined, {
+      concurrency: 3,
+      isCancelled: () => cancelled,
+    }).then(() => {
       if (cancelled) return;
       cancelIdle = scheduleIdle(() => {
-        void prefetchCards(deckCards).then(() => {
+        void prefetchCards(deckCards, "full", undefined, {
+          concurrency: 2,
+          waitForQuiet: true,
+          isCancelled: () => cancelled,
+        }).then(() => {
           if (cancelled) return;
-          cancelIdle = scheduleIdle(() => void prefetchCards(deckCards, "art"));
+          if (usePreferencesStore.getState().battlefieldCardStyle !== "art") return;
+          cancelIdle = scheduleIdle(
+            () =>
+              void prefetchCards(deckCards, "art", undefined, {
+                concurrency: 2,
+                waitForQuiet: true,
+                isCancelled: () => cancelled,
+              }),
+          );
         });
       });
     });

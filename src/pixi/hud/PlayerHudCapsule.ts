@@ -58,6 +58,11 @@ const TRAY_RADIUS = 6;
 const STATE_ORDER = ["incoming-damage", "poison", "commander", "monarch", "initiative"];
 
 const COMMANDER_ART_BRIGHTNESS = 0.38;
+const COMMANDER_ART_TINT_CHANNEL = Math.round(COMMANDER_ART_BRIGHTNESS * 255);
+const COMMANDER_ART_TINT =
+  (COMMANDER_ART_TINT_CHANNEL << 16) |
+  (COMMANDER_ART_TINT_CHANNEL << 8) |
+  COMMANDER_ART_TINT_CHANNEL;
 const iconTextures = new Map<string, Texture>();
 
 const SCRATCH_A = new Point();
@@ -141,7 +146,6 @@ export class PlayerHudCapsule {
   private avatarTex: Texture | null = null;
   private commanderArt = new Sprite();
   private commanderArtMask = new Graphics();
-  private commanderArtDim = new ColorMatrixFilter();
   private commanderArtCardId: string | null = null;
   private avatarPhoto = new Sprite();
   private avatarMask = new Graphics();
@@ -201,6 +205,7 @@ export class PlayerHudCapsule {
   private flashTween: gsap.core.Tween | null = null;
   private promptReferenceTween: gsap.core.Tween | null = null;
   private promptReferenceColor: string | null = null;
+  private promptReferenceDrawKey = "";
   private lifeTween: gsap.core.Tween | null = null;
   private offlineTween: gsap.core.Tween | null = null;
   private offlineActive = false;
@@ -245,6 +250,7 @@ export class PlayerHudCapsule {
     this.avatarPhoto.mask = this.avatarMask;
     this.avatarMask.eventMode = "none";
     this.avatarFx.eventMode = "none";
+    this.avatarFx.interactiveChildren = false;
     this.combatGlow.eventMode = "none";
     this.combatGlow.visible = false;
     this.bot.anchor.set(0.5);
@@ -260,10 +266,14 @@ export class PlayerHudCapsule {
     this.promptReferenceRing.eventMode = "none";
     this.promptReferenceRing.visible = false;
     this.manaTray.eventMode = "none";
+    this.manaTray.interactiveChildren = false;
     this.boundsOutline.eventMode = "none";
     this.stateTray.eventMode = "none";
+    this.stateTray.interactiveChildren = false;
     this.sparkles.eventMode = "none";
+    this.sparkles.interactiveChildren = false;
     this.resourceFloatLayer.eventMode = "none";
+    this.resourceFloatLayer.interactiveChildren = false;
 
     this.avatarHit.eventMode = "static";
     this.avatarHit.cursor = "pointer";
@@ -281,8 +291,7 @@ export class PlayerHudCapsule {
     this.commanderArt.anchor.set(0.5);
     this.commanderArt.eventMode = "none";
     this.commanderArt.mask = this.commanderArtMask;
-    this.commanderArtDim.brightness(COMMANDER_ART_BRIGHTNESS, false);
-    this.commanderArt.filters = [this.commanderArtDim];
+    this.commanderArt.tint = COMMANDER_ART_TINT;
     this.lifeFloat.anchor.set(0.5);
     this.lifeFloat.visible = false;
     this.handCount = new Text({ text: "", style: this.textStyle(13) });
@@ -299,6 +308,7 @@ export class PlayerHudCapsule {
     this.overflow.eventMode = "none";
     this.overflowHit.eventMode = "none";
     this.handFan.eventMode = "none";
+    this.handFan.interactiveChildren = false;
     for (let i = 0; i < 3; i++) {
       const back = new Sprite();
       back.anchor.set(0.5, 1);
@@ -395,7 +405,8 @@ export class PlayerHudCapsule {
   }
 
   getAvatarCenter(): ScreenPos {
-    return this.container.toGlobal(new Point(this.avatarCx, this.avatarCy));
+    const p = this.container.toGlobal(SCRATCH_A.set(this.avatarCx, this.avatarCy), SCRATCH_A);
+    return { x: p.x, y: p.y };
   }
 
   setPromptReference(color: string | null): void {
@@ -428,26 +439,24 @@ export class PlayerHudCapsule {
   }
 
   private static signature(s: PlayerHudSpec): string {
-    return JSON.stringify([
-      s.isSelf,
-      s.life,
-      s.isActiveTurn,
-      s.isPriorityPlayer,
-      s.isTargetable,
-      s.isSelectedTarget,
-      s.targetingIntent,
-      s.isFlashing,
-      s.isEliminated,
-      s.isDisconnected,
-      s.inCombat,
-      s.combatLethal,
-      s.color,
-      s.name,
-      s.isBot,
-      s.manaPool,
-      s.badges,
-      s.commander?.id,
-    ]);
+    let mana = "";
+    for (const k in s.manaPool) {
+      const v = s.manaPool[k];
+      if (v) mana += `${k}:${v},`;
+    }
+    let badges = "";
+    for (let i = 0; i < s.badges.length; i++) {
+      const b = s.badges[i]!;
+      let rev = "";
+      if (b.revealedCards) {
+        for (let j = 0; j < b.revealedCards.length; j++) {
+          const c = b.revealedCards[j]!;
+          rev += `${c.id}:${c.isFaceDown ? 1 : 0}:${c.isTransformed ? 1 : 0},`;
+        }
+      }
+      badges += `${b.id}|${b.icon}|${b.color}|${b.label}|${b.count ?? ""}|${b.lethal ? 1 : 0}|${b.actionable ? 1 : 0}|${b.zone ? 1 : 0}|${b.referenceCard?.id ?? ""}|${rev};`;
+    }
+    return `${s.isSelf ? 1 : 0}|${s.life}|${s.isActiveTurn ? 1 : 0}|${s.isPriorityPlayer ? 1 : 0}|${s.isTargetable ? 1 : 0}|${s.isSelectedTarget ? 1 : 0}|${s.targetingIntent ?? ""}|${s.isFlashing ? 1 : 0}|${s.isEliminated ? 1 : 0}|${s.isDisconnected ? 1 : 0}|${s.inCombat ? 1 : 0}|${s.combatLethal ? 1 : 0}|${s.color}|${s.name}|${s.isBot ? 1 : 0}|${s.commander?.id ?? ""}|${mana}|${badges}`;
   }
 
   setSquareAvatar(square: boolean): void {
@@ -1543,10 +1552,14 @@ export class PlayerHudCapsule {
         duration: 0.5,
         ease: "power1.out",
         onUpdate: () => {
-          if (!this.life.destroyed) this.life.text = String(Math.round(counter.v));
+          if (this.life.destroyed) return;
+          const nextText = String(Math.round(counter.v));
+          if (this.life.text !== nextText) this.life.text = nextText;
         },
         onComplete: () => {
-          if (!this.life.destroyed) this.life.text = String(next);
+          if (this.life.destroyed) return;
+          const nextText = String(next);
+          if (this.life.text !== nextText) this.life.text = nextText;
         },
       });
       this.life.style = this.styled(this.lifeFontSize, "800", flash);
@@ -1845,6 +1858,9 @@ export class PlayerHudCapsule {
   }
 
   private drawPromptReference(): void {
+    const drawKey = `${this.promptReferenceColor ?? ""}|${this.avatarCx}|${this.avatarCy}|${this.avatarDia}|${this.motionEnabled ? 1 : 0}`;
+    if (drawKey === this.promptReferenceDrawKey) return;
+    this.promptReferenceDrawKey = drawKey;
     this.promptReferenceTween?.kill();
     this.promptReferenceTween = null;
     this.promptReferenceRing.clear();

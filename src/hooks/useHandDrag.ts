@@ -37,7 +37,9 @@ export function useHandDrag({
   onLongPress,
 }: UseHandDragOptions) {
   const [draggingHandCard, setDraggingHandCard] = useState<CardDto | null>(null);
-  const [ghostPos, setGhostPos] = useState({ x: 0, y: 0 });
+  const ghostPosRef = useRef({ x: 0, y: 0 });
+  const ghostCardRef = useRef<HTMLDivElement | null>(null);
+  const dragFeedbackRef = useRef<HTMLDivElement | null>(null);
   const [isOverBattlefield, setIsOverBattlefield] = useState(false);
   const [isOverHand, setIsOverHand] = useState(false);
   const [dragFeedback, setDragFeedback] = useState<string | null>(null);
@@ -86,8 +88,21 @@ export function useHandDrag({
       longPress.cancel();
       teardownRef.current = null;
     };
+    const syncGhostDom = (x: number, y: number) => {
+      ghostPosRef.current.x = x;
+      ghostPosRef.current.y = y;
+      const ghostEl = ghostCardRef.current;
+      if (ghostEl) {
+        ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+      }
+      const feedbackEl = dragFeedbackRef.current;
+      if (feedbackEl) {
+        feedbackEl.style.transform = `translate3d(${x}px, ${y}px, 0) translateX(-50%)`;
+      }
+    };
+    const cachedRect = battlefieldContainerRef.current?.getBoundingClientRect() ?? null;
     const classifyPosition = (clientX: number, clientY: number) => {
-      const rect = battlefieldContainerRef.current?.getBoundingClientRect();
+      const rect = cachedRect ?? battlefieldContainerRef.current?.getBoundingClientRect();
       const inside =
         rect != null &&
         clientX >= rect.left &&
@@ -122,16 +137,15 @@ export function useHandDrag({
         if (dx * dx + dy * dy < deadZoneSq) return;
         moved = true;
         longPress.cancel();
+        ghostPosRef.current.x = event.clientX;
+        ghostPosRef.current.y = event.clientY;
         setDraggingHandCard(card);
         haptic("select");
       }
 
       dismissHover();
       const { overHand, overBattlefield } = classifyPosition(event.clientX, event.clientY);
-      setGhostPos({
-        x: event.clientX,
-        y: overHand ? start.clientY : event.clientY,
-      });
+      syncGhostDom(event.clientX, overHand ? start.clientY : event.clientY);
       setIsOverBattlefield(overBattlefield);
       setIsOverHand(overHand);
       setDragFeedback(
@@ -195,7 +209,9 @@ export function useHandDrag({
 
   return {
     draggingHandCard,
-    ghostPos,
+    ghostPosRef,
+    ghostCardRef,
+    dragFeedbackRef,
     isOverBattlefield,
     isOverHand,
     dragFeedback,

@@ -58,6 +58,8 @@ export interface CardRenderOptions {
 const MAX_FINISHED_CARDS = 1024;
 const MAX_FINISHED_BYTES = 256 * 1024 * 1024;
 const finished = new Map<string, { raster: CardRaster; bytes: number; release(): void }>();
+const inputIndex = new Map<string, { key: string; faceKey: string }>();
+const baseFaceIndex = new Map<string, { key: string; faceKey: string }>();
 const decisions = new WeakMap<CardRaster, CardRenderDecision>();
 const restoring = new Map<string, Promise<void>>();
 const compositions = new WeakMap<
@@ -107,6 +109,8 @@ export function clearCardRenderCache(): boolean {
   if (active || queued || preparing) return false;
   for (const entry of finished.values()) entry.release();
   finished.clear();
+  inputIndex.clear();
+  baseFaceIndex.clear();
   finishedBytes = 0;
   for (const key of Object.keys(counters) as (keyof typeof counters)[]) counters[key] = 0;
   resetCardQueueStats();
@@ -154,6 +158,15 @@ function tierKey(faceKey: string, tier: CardRenderTier): string {
 function takeLargerFinished(faceKey: string, tier: CardRenderTier): CardRaster | undefined {
   for (const candidate of CARD_RENDER_TIERS.slice(CARD_RENDER_TIERS.indexOf(tier) + 1)) {
     const raster = takeFinished(tierKey(faceKey, candidate));
+    if (raster) return raster;
+  }
+  return undefined;
+}
+
+function takeSmallerFinished(faceKey: string, tier: CardRenderTier): CardRaster | undefined {
+  const smaller = CARD_RENDER_TIERS.slice(0, CARD_RENDER_TIERS.indexOf(tier));
+  for (let i = smaller.length - 1; i >= 0; i--) {
+    const raster = takeFinished(tierKey(faceKey, smaller[i]!));
     if (raster) return raster;
   }
   return undefined;
@@ -225,7 +238,169 @@ async function restoreFinished(
     releaseCardRaster(raster);
 }
 
+function isUnmodifiedForBaseLookup(request: CardRenderRequest): boolean {
+  const card = request.card;
+  if (!card) return true;
+  if (
+    card.isCopy ||
+    card.isFaceDown ||
+    card.isPrototyped ||
+    card.damage !== 0 ||
+    card.grantedKeywords.length > 0 ||
+    card.choices.length > 0
+  ) {
+    return false;
+  }
+  if (card.basePower != null && String(card.basePower) !== card.power) return false;
+  if (card.baseToughness != null && String(card.baseToughness) !== card.toughness) return false;
+  for (const _ in card.counters) return false;
+  return true;
+}
+
+function baseFaceLookupKey(
+  request: CardRenderRequest,
+  locale: ScryfallLanguage,
+  rulesText: boolean,
+  standardFrameFallback: boolean,
+): string | null {
+  const identity = request.deckCard?.identity ?? request.card?.identity;
+  if (!identity?.name) return null;
+  const { cardChange, cardPrinting } = getTheme().gameTheme;
+  return JSON.stringify([
+    locale,
+    identity.name,
+    identity.setCode ?? "",
+    identity.cardNumber ?? "",
+    request.faceIndex ?? 0,
+    rulesText,
+    standardFrameFallback,
+    cardChange,
+    cardPrinting,
+  ]);
+}
+
+function inputLookupKey(
+  request: CardRenderRequest,
+  rulesText: boolean,
+  standardFrameFallback: boolean,
+): string {
+  const { cardChange, cardPrinting } = getTheme().gameTheme;
+  return JSON.stringify([
+    cardRenderInputKey(request),
+    rulesText,
+    standardFrameFallback,
+    cardChange,
+    cardPrinting,
+  ]);
+}
+
+function recordSyncLookup(
+  request: CardRenderRequest,
+  locale: ScryfallLanguage,
+  rulesText: boolean,
+  standardFrameFallback: boolean,
+  key: string,
+  faceKey: string,
+): void {
+  const entry = { key, faceKey };
+  try {
+    inputIndex.set(inputLookupKey(request, rulesText, standardFrameFallback), entry);
+    if (inputIndex.size > MAX_FINISHED_CARDS * 2) {
+      const oldest = inputIndex.keys().next().value;
+      if (oldest !== undefined) inputIndex.delete(oldest);
+    }
+  } catch {
+    // Hidden or incomplete requests cannot be keyed.
+  }
+  if (isUnmodifiedForBaseLookup(request)) {
+    const baseKey = baseFaceLookupKey(request, locale, rulesText, standardFrameFallback);
+    if (baseKey) {
+      baseFaceIndex.set(baseKey, entry);
+      if (baseFaceIndex.size > MAX_FINISHED_CARDS * 2) {
+        const oldest = baseFaceIndex.keys().next().value;
+        if (oldest !== undefined) baseFaceIndex.delete(oldest);
+      }
+    }
+  }
+}
+
+function lookupCachedEntry(
+  request: CardRenderRequest,
+  rulesText: boolean,
+  standardFrameFallback: boolean,
+): { key: string; faceKey: string } | undefined {
+  let entry: { key: string; faceKey: string } | undefined;
+  try {
+    entry = inputIndex.get(inputLookupKey(request, rulesText, standardFrameFallback));
+  } catch {
+    return undefined;
+  }
+  if (!entry && isUnmodifiedForBaseLookup(request)) {
+    const baseKey = baseFaceLookupKey(
+      request,
+      useScryfallStore.getState().locale,
+      rulesText,
+      standardFrameFallback,
+    );
+    if (baseKey) entry = baseFaceIndex.get(baseKey);
+  }
+  return entry;
+}
+
+export function peekRenderedCard(
+  request: CardRenderRequest,
+  {
+    rulesText = true,
+    standardFrameFallback = false,
+    tier = "native",
+  }: Pick<CardRenderOptions, "rulesText" | "standardFrameFallback" | "tier"> = {},
+): CardRaster | undefined {
+  const entry = lookupCachedEntry(request, rulesText, standardFrameFallback);
+  if (!entry) return undefined;
+  return takeFinished(tierKey(entry.faceKey, tier)) ?? takeLargerFinished(entry.faceKey, tier);
+}
+
+export function peekAnyRenderedCard(
+  request: CardRenderRequest,
+  {
+    rulesText = true,
+    standardFrameFallback = false,
+    tier = "native",
+  }: Pick<CardRenderOptions, "rulesText" | "standardFrameFallback" | "tier"> = {},
+): { raster: CardRaster; exact: boolean } | undefined {
+  const entry = lookupCachedEntry(request, rulesText, standardFrameFallback);
+  if (!entry) return undefined;
+  const exact =
+    takeFinished(tierKey(entry.faceKey, tier)) ?? takeLargerFinished(entry.faceKey, tier);
+  if (exact) return { raster: exact, exact: true };
+  const fallback = takeSmallerFinished(entry.faceKey, tier);
+  return fallback ? { raster: fallback, exact: false } : undefined;
+}
+
+export function peekRulesCard(
+  request: CardRenderRequest,
+  options: Pick<CardRenderOptions, "tier"> = {},
+): CardRaster | undefined {
+  return peekRenderedCard(request, {
+    rulesText: false,
+    standardFrameFallback: true,
+    ...options,
+  });
+}
+
+export function peekAnyRulesCard(
+  request: CardRenderRequest,
+  options: Pick<CardRenderOptions, "tier"> = {},
+): { raster: CardRaster; exact: boolean } | undefined {
+  return peekAnyRenderedCard(request, {
+    rulesText: false,
+    standardFrameFallback: true,
+    ...options,
+  });
+}
+
 function composeCard(
+  request: CardRenderRequest,
   prepared: PreparedCard,
   rulesText: boolean,
   priority: CardRenderPriority,
@@ -258,7 +433,17 @@ function composeCard(
     compositions.set(prepared, composition);
   }
   const cached = takeFinished(composition.key) ?? takeLargerFinished(composition.faceKey, tier);
-  if (cached) return Promise.resolve(cached);
+  if (cached) {
+    recordSyncLookup(
+      request,
+      prepared.locale,
+      rulesText,
+      standardFrameFallback,
+      composition.key,
+      composition.faceKey,
+    );
+    return Promise.resolve(cached);
+  }
   const restoringKey = composition.key;
   let restore = restoring.get(restoringKey);
   if (!restore) {
@@ -268,73 +453,92 @@ function composeCard(
     restoring.set(restoringKey, restore);
   }
   const { face, decision, key, palette } = composition;
-  return restore.then(
-    () =>
-      takeFinished(key) ??
-      enqueueCardRender(
+  return restore.then(() => {
+    const restored = takeFinished(key);
+    if (restored) {
+      recordSyncLookup(
+        request,
+        prepared.locale,
+        rulesText,
+        standardFrameFallback,
         key,
-        async (compositionSignal) => {
-          try {
-            counters[`${tier}Compositions`]++;
-            const result = await composeCardOffThread(
-              {
-                key,
-                face,
-                palette,
-                tier,
-                rulesText,
-                printingId: prepared.printing[prepared.faceIndex]?.id ?? null,
-                artUrls: prepared.artUrls,
-              },
-              compositionSignal,
-            );
-            if (compositionSignal.aborted || result.key !== key) {
-              disposeCardComposition(result);
-              compositionSignal.throwIfAborted();
-              throw new DOMException("Card composition was superseded", "AbortError");
-            }
-            const raster = result.raster;
-            try {
-              attachCardRenderGeometry(raster, face, prepared.faceIndex);
-              registerCardOpticalSource(raster, face, prepared.artUrls, rulesText, tier, palette);
-              decisions.set(raster, decision);
-              setCardLiveHighlights(raster, result.highlights);
-            } catch (error) {
-              disposeCardComposition(result);
-              throw error;
-            }
-            const highlightPixels =
-              result.highlights?.regions.reduce(
-                (total, region) =>
-                  total +
-                  region.ink.width * region.ink.height +
-                  region.paper.width * region.paper.height,
-                0,
-              ) ?? 0;
-            const bytes = (raster.width * raster.height + highlightPixels) * 4;
-            ownCardRaster(raster, bytes, () => disposeCardLiveHighlights(result.highlights));
-            const release = retainCardRaster(raster);
-            if (!cacheFinished(key, raster, bytes, release)) release();
-            if (!result.highlights) storeCardFace(key, raster);
-            return raster;
-          } catch (cause) {
-            if (
-              compositionSignal.aborted ||
-              cause instanceof CardRenderError ||
-              (cause instanceof Error && cause.name === "AbortError")
-            )
-              throw cause;
-            throw new CardRenderError(
-              { ...decision, mode: "original", reason: "composition-failed" },
-              "Card Glint could not compose this face",
-              { cause },
-            );
+        composition.faceKey,
+      );
+      return restored;
+    }
+    return enqueueCardRender(
+      key,
+      async (compositionSignal) => {
+        try {
+          counters[`${tier}Compositions`]++;
+          const result = await composeCardOffThread(
+            {
+              key,
+              face,
+              palette,
+              tier,
+              rulesText,
+              printingId: prepared.printing[prepared.faceIndex]?.id ?? null,
+              artUrls: prepared.artUrls,
+            },
+            compositionSignal,
+          );
+          if (compositionSignal.aborted || result.key !== key) {
+            disposeCardComposition(result);
+            compositionSignal.throwIfAborted();
+            throw new DOMException("Card composition was superseded", "AbortError");
           }
-        },
-        priority,
-        signal,
-      ),
-  );
+          const raster = result.raster;
+          try {
+            attachCardRenderGeometry(raster, face, prepared.faceIndex);
+            registerCardOpticalSource(raster, face, prepared.artUrls, rulesText, tier, palette);
+            decisions.set(raster, decision);
+            setCardLiveHighlights(raster, result.highlights);
+          } catch (error) {
+            disposeCardComposition(result);
+            throw error;
+          }
+          const highlightPixels =
+            result.highlights?.regions.reduce(
+              (total, region) =>
+                total +
+                region.ink.width * region.ink.height +
+                region.paper.width * region.paper.height,
+              0,
+            ) ?? 0;
+          const bytes = (raster.width * raster.height + highlightPixels) * 4;
+          ownCardRaster(raster, bytes, () => disposeCardLiveHighlights(result.highlights));
+          const release = retainCardRaster(raster);
+          if (!cacheFinished(key, raster, bytes, release)) release();
+          else
+            recordSyncLookup(
+              request,
+              prepared.locale,
+              rulesText,
+              standardFrameFallback,
+              key,
+              composition.faceKey,
+            );
+          if (!result.highlights) storeCardFace(key, raster);
+          return raster;
+        } catch (cause) {
+          if (
+            compositionSignal.aborted ||
+            cause instanceof CardRenderError ||
+            (cause instanceof Error && cause.name === "AbortError")
+          )
+            throw cause;
+          throw new CardRenderError(
+            { ...decision, mode: "original", reason: "composition-failed" },
+            "Card Glint could not compose this face",
+            { cause },
+          );
+        }
+      },
+      priority,
+      signal,
+    );
+  });
 }
 
 export async function renderCard(
@@ -359,7 +563,15 @@ export async function renderCard(
     signal?.throwIfAborted();
     if (useScryfallStore.getState().locale !== locale)
       throw new DOMException("Card language changed during preparation", "AbortError");
-    pending = composeCard(prepared, rulesText, priority, standardFrameFallback, tier, signal);
+    pending = composeCard(
+      request,
+      prepared,
+      rulesText,
+      priority,
+      standardFrameFallback,
+      tier,
+      signal,
+    );
   } catch (error) {
     if (!signal?.aborted) counters.failures++;
     throw error;

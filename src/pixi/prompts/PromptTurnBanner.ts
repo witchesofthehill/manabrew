@@ -186,6 +186,10 @@ export class PromptTurnBanner {
     this.onFrame();
   }
 
+  isAnimating(): boolean {
+    return this.timeline?.isActive() === true;
+  }
+
   destroy(): void {
     this.timeline?.kill();
     this.container.destroy({ children: true });

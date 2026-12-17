@@ -117,9 +117,11 @@ class CardFoilPipe {
     this.supported = undefined;
     for (const instruction of this.instructions)
       for (const draw of instruction.draws) draw.uploaded = false;
+    for (const draw of this.drawPool) draw.uploaded = false;
   };
   private epoch = 0;
   private readonly transformData = new Float32Array(16);
+  private readonly drawPool: DrawData[] = [];
 
   private readonly renderer: WebGLRenderer;
   constructor(renderer: WebGLRenderer) {
@@ -174,7 +176,10 @@ class CardFoilPipe {
       if (resident.used !== this.epoch) resident.dispose();
     for (const instruction of this.instructions) {
       if (instruction.used === this.epoch) continue;
-      for (const draw of instruction.draws) draw.source.destroy();
+      for (const draw of instruction.draws) {
+        draw.dirty.fill(true);
+        this.drawPool.push(draw);
+      }
       instruction.draws.length = 0;
       this.instructions.delete(instruction);
     }
@@ -226,6 +231,12 @@ class CardFoilPipe {
     mesh.once("destroyed", dispose);
     this.residency.set(mesh, resident);
     return resident;
+  }
+
+  private acquireDraw(): DrawData {
+    const pooled = this.drawPool.pop();
+    if (pooled) return pooled;
+    return this.createDraw();
   }
 
   private createDraw(): DrawData {
@@ -341,7 +352,7 @@ class CardFoilPipe {
       const time = finish.uniforms.surfaceTime;
       const cardstock = finish.shader.resources.cardstockMap;
       const caustics = finish.shader.resources.caustics;
-      const draw = (instruction.draws[drawIndex] ??= this.createDraw());
+      const draw = (instruction.draws[drawIndex] ??= this.acquireDraw());
       drawIndex++;
       let count = 0;
       let cursor = first;
@@ -366,11 +377,15 @@ class CardFoilPipe {
         )
           break;
         const nextResident = this.getResidency(next);
-        if (
-          !nextResident ||
-          !nextResident.leases.every((lease, index) => lease.page === resident.leases[index].page)
-        )
-          break;
+        if (!nextResident) break;
+        let samePages = true;
+        for (let index = 0; index < nextResident.leases.length; index++) {
+          if (nextResident.leases[index]!.page !== resident.leases[index]!.page) {
+            samePages = false;
+            break;
+          }
+        }
+        if (!samePages) break;
         const row = draw.rows[count];
         let offset = 0;
         let changed = false;
@@ -560,6 +575,8 @@ class CardFoilPipe {
     for (const resident of this.residency.values()) resident.dispose();
     for (const instruction of this.instructions)
       for (const draw of instruction.draws) draw.source.destroy();
+    for (const draw of this.drawPool) draw.source.destroy();
+    this.drawPool.length = 0;
     for (const shader of this.shaders.values()) shader.destroy(false);
     this.arrays.destroy();
     this.finishes.destroy();

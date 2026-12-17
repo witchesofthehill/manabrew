@@ -119,14 +119,6 @@ export function PlayHome() {
             >
               Ready to play?
             </h1>
-            <p
-              className={cn(
-                "mt-2 text-ui-body leading-relaxed text-muted-foreground",
-                compact && "mt-1 text-ui-body",
-              )}
-            >
-              Start a match your way, or open a deck from your collection.
-            </p>
           </header>
 
           <UpdateCallout />

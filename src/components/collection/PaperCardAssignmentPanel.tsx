@@ -106,8 +106,13 @@ export function PaperCardAssignmentPanel({
       <div>
         <p className="font-semibold">{printingCaption(cardKey)}</p>
         <p className="text-muted-foreground">
-          {quantity} owned · {available} available
+          {quantity} owned · {available} unassigned
         </p>
+        {!targetDeckId && (
+          <p className="text-ui-meta text-muted-foreground">
+            Open the paper deck to apply assigned printings, then save the deck.
+          </p>
+        )}
       </div>
       {rows.length > 0 && (
         <ul className="divide-y">
@@ -147,12 +152,12 @@ export function PaperCardAssignmentPanel({
             <p>
               {source
                 ? `From ${details?.[source.deckId]?.deck.name ?? "paper deck"} · ${paperZoneLabels[source.zone]}`
-                : "From available copies"}
+                : "From unassigned copies"}
             </p>
             <div className="grid gap-2">
               {decks.length > 0 && (
                 <AppSelect
-                  prefix="To"
+                  label="To"
                   value={deck?.id ?? ""}
                   disabled={saving}
                   onValueChange={(id) => {
@@ -175,7 +180,7 @@ export function PaperCardAssignmentPanel({
               )}
               {deck && (
                 <AppSelect
-                  prefix="Zone"
+                  label="Zone"
                   value={destination}
                   disabled={saving}
                   onValueChange={(value) => setZone(value as PaperZone)}

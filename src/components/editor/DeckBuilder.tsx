@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAccountDecksStore } from "@/stores/useAccountDecksStore";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { fetchAccountDeck, HubRequestError } from "@/api/hub";
+import { scryfallCardKey } from "@/api/scryfall";
 import { useGameDevStore } from "@/stores/useGameDevStore";
 import { PublishDeckDialog } from "@/components/deck/PublishDeckDialog";
 import { useKeybindings } from "@/hooks/useKeybindings";
@@ -48,6 +49,7 @@ import {
 } from "@/lib/formats";
 import { commanderSlotFor } from "./deckEditor.utils";
 import { CardContextMenu, CardMenuButton, DeckListView } from "./DeckListView";
+import { CollectionOwnershipTooltip } from "./CollectionOwnershipTooltip";
 import { DeckHero } from "./DeckHero";
 import type { CardPreviewController } from "@/hooks/useCardPreview";
 import { CardDetailModal } from "./CardDetailModal";
@@ -553,8 +555,16 @@ export function DeckBuilder({
         ...currentDeck.cards,
         ...(currentDeck.commanders ?? []),
         ...currentDeck.sideboard,
+        ...(paperDeckId && currentDeck.companion ? [currentDeck.companion] : []),
       ]),
-    [collectionQuantities, currentDeck.cards, currentDeck.commanders, currentDeck.sideboard],
+    [
+      collectionQuantities,
+      currentDeck.cards,
+      currentDeck.commanders,
+      currentDeck.sideboard,
+      currentDeck.companion,
+      paperDeckId,
+    ],
   );
   useEffect(() => {
     let cancelled = false;
@@ -626,7 +636,7 @@ export function DeckBuilder({
     const uniqueCards = [
       ...new Map(
         toFetch.map((card) => [
-          `${card.name.toLowerCase()}::${card.setCode.toLowerCase()}::${card.collectorNumber.toLowerCase()}`,
+          scryfallCardKey(card.name, card.setCode, card.collectorNumber),
           card,
         ]),
       ).values(),
@@ -640,10 +650,20 @@ export function DeckBuilder({
       .fetchCardCollection(uniqueCards)
       .then((scryfallMap) => {
         const updates = new Map<string, Partial<DeckCard>>();
-        for (const [key, sc] of scryfallMap) {
+        for (const { name, setCode, collectorNumber } of uniqueCards) {
+          const key = scryfallCardKey(name, setCode, collectorNumber);
+          const sc = scryfallMap.get(key);
+          if (
+            !sc ||
+            (setCode &&
+              collectorNumber &&
+              scryfallCardKey(name, sc.set, sc.collector_number) !== key)
+          )
+            continue;
           const { identity: _identity, ...update } = scryfallToDeckCard(sc);
           updates.set(key, update);
         }
+        if (!updates.size) return;
         const before = useDeckStore.getState().currentDeck;
         enrichDeckCards(updates);
         rebaseDeckHistory(before, useDeckStore.getState().currentDeck);
@@ -2029,7 +2049,8 @@ export function DeckBuilder({
           )}
           <EditorCollectionScope
             deckId={paperDeckId}
-            disabled={isReadOnly}
+            preview={preview}
+            disabled={isReadOnly || editingText}
             quantities={collectionQuantities}
             deckOwnership={ownershipByName}
           >
@@ -2081,6 +2102,9 @@ export function DeckBuilder({
                         >
                           {currentDeck.companion.identity.name}
                         </button>
+                        {paperDeckId && (
+                          <CollectionOwnershipTooltip card={currentDeck.companion} surface="text" />
+                        )}
                         <CardMenuButton />
                       </div>
                     </CardContextMenu>

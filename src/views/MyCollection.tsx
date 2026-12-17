@@ -815,11 +815,21 @@ function CollectionInventory({
               >
                 <CardBrowsePanel.Toolbar
                   standalone
-                  className={cn("w-full max-h-none border-b-0", shortTouch && "space-y-1 py-1")}
+                  className={cn(
+                    "w-full max-h-none border-b-0",
+                    !firstUse &&
+                      "grid grid-cols-[minmax(0,var(--container-md))_max-content_auto] gap-x-2",
+                    shortTouch && "space-y-1 py-1",
+                  )}
                 >
-                  <header className="flex items-center gap-2">
+                  <header
+                    className={cn(
+                      "items-center gap-2",
+                      firstUse ? "flex" : "col-span-full grid grid-cols-subgrid",
+                    )}
+                  >
                     {!firstUse && (
-                      <div className="relative min-w-0 max-w-md flex-1">
+                      <div className="relative min-w-0">
                         <Search
                           aria-hidden="true"
                           className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -897,7 +907,7 @@ function CollectionInventory({
                       </DropdownMenu>
                     </div>
                   </header>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 [contain:inline-size] @max-[36rem]/collection:col-span-full">
                     {!firstUse && (
                       <>
                         <div
@@ -954,62 +964,65 @@ function CollectionInventory({
                         {rows.length} {rows.length === 1 ? "match" : "matches"}
                       </span>
                     )}
+                    {!firstUse && (
+                      <>
+                        {hasFilters && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setQuery("");
+                              setPaperFilter("all");
+                              setPaperDeckFilter("all");
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            Clear filters
+                          </Button>
+                        )}
+                        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+                          <AppSelect
+                            label="Copies"
+                            className="my-1"
+                            value={paperFilter}
+                            disabled={!ready}
+                            onValueChange={(value) => {
+                              setPaperFilter(value);
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            <AppSelectOption value="all">All copies</AppSelectOption>
+                            <AppSelectOption value="available">Available</AppSelectOption>
+                            <AppSelectOption value="in-decks">In paper decks</AppSelectOption>
+                            <AppSelectOption value="fully-assigned">Fully assigned</AppSelectOption>
+                            <AppSelectOption value="review" disabled={!reviewReady}>
+                              Needs review
+                            </AppSelectOption>
+                          </AppSelect>
+                          <AppSelect
+                            label="Paper deck"
+                            value={paperDeckFilter}
+                            disabled={!ready}
+                            className="my-1 min-w-28 max-w-full"
+                            onValueChange={(value) => {
+                              setPaperDeckFilter(value);
+                              setVisibleRowCount(100);
+                            }}
+                          >
+                            <AppSelectOption value="all">All paper decks</AppSelectOption>
+                            {paperDeckIds.map((id) => (
+                              <AppSelectOption key={id} value={id}>
+                                {deckNames.get(id) ??
+                                  (paperDeckLoad.error
+                                    ? `Paper deck ${id.slice(0, 8)}`
+                                    : "Loading paper deck…")}
+                              </AppSelectOption>
+                            ))}
+                          </AppSelect>
+                        </div>
+                      </>
+                    )}
                   </div>
-                  {!firstUse && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <AppSelect
-                        prefix="Copies"
-                        value={paperFilter}
-                        disabled={!ready}
-                        onValueChange={(value) => {
-                          setPaperFilter(value);
-                          setVisibleRowCount(100);
-                        }}
-                      >
-                        <AppSelectOption value="all">All copies</AppSelectOption>
-                        <AppSelectOption value="available">Available</AppSelectOption>
-                        <AppSelectOption value="in-decks">In paper decks</AppSelectOption>
-                        <AppSelectOption value="fully-assigned">Fully assigned</AppSelectOption>
-                        <AppSelectOption value="review" disabled={!reviewReady}>
-                          Needs review
-                        </AppSelectOption>
-                      </AppSelect>
-                      <AppSelect
-                        prefix="Paper deck"
-                        value={paperDeckFilter}
-                        disabled={!ready}
-                        className="max-w-full"
-                        onValueChange={(value) => {
-                          setPaperDeckFilter(value);
-                          setVisibleRowCount(100);
-                        }}
-                      >
-                        <AppSelectOption value="all">All paper decks</AppSelectOption>
-                        {paperDeckIds.map((id) => (
-                          <AppSelectOption key={id} value={id}>
-                            {deckNames.get(id) ??
-                              (paperDeckLoad.error
-                                ? `Paper deck ${id.slice(0, 8)}`
-                                : "Loading paper deck…")}
-                          </AppSelectOption>
-                        ))}
-                      </AppSelect>
-                      {hasFilters && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setQuery("");
-                            setPaperFilter("all");
-                            setPaperDeckFilter("all");
-                            setVisibleRowCount(100);
-                          }}
-                        >
-                          Clear filters
-                        </Button>
-                      )}
-                    </div>
-                  )}
                 </CardBrowsePanel.Toolbar>
               </div>
             )}

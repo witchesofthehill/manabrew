@@ -1,17 +1,22 @@
 import { useMemo, useState, type ComponentProps } from "react";
 import type { PaperZone } from "@/api/hubTypes";
+import type { CardPreviewController } from "@/hooks/useCardPreview";
 import { indexAssignments } from "@/lib/paperDecks";
 import { useAccountDecksStore } from "@/stores/useAccountDecksStore";
 import { useCollectionStore } from "@/stores/useCollectionStore";
 import { useDeckStore } from "@/stores/useDeckStore";
 import { CardCollectionOwnershipScope } from "./useCardCollectionOwnership";
-import { PaperDeckContext } from "./usePaperDeck";
+import { PaperDeckContext, useAssignedPrintings } from "./usePaperDeck";
 import { PaperPrintingDialog } from "./PaperPrintingDialog";
 
 export function EditorCollectionScope({
   deckId,
+  preview,
   ...props
-}: ComponentProps<typeof CardCollectionOwnershipScope> & { deckId?: string }) {
+}: ComponentProps<typeof CardCollectionOwnershipScope> & {
+  deckId?: string;
+  preview: CardPreviewController;
+}) {
   const accountId = useCollectionStore((state) => state.accountId);
   const decks = useAccountDecksStore((state) =>
     state.accountId === accountId ? state.decks : undefined,
@@ -29,6 +34,7 @@ export function EditorCollectionScope({
     }
     return byId;
   }, [assignments.length, cards, commanders, companion, deckId, props.disabled, sideboard]);
+  useAssignedPrintings(deckId, zones, assignments);
   const [selection, setSelection] = useState<{
     name: string;
     zone?: PaperZone;
@@ -40,13 +46,14 @@ export function EditorCollectionScope({
   const value = useMemo(
     () => ({
       deckId,
+      preview,
       locations,
       deckNames,
       zones,
       openCard: (name: string, zone?: PaperZone) =>
         setSelection({ name, zone, session, accountId }),
     }),
-    [accountId, deckId, deckNames, locations, session, zones],
+    [accountId, deckId, deckNames, locations, preview, session, zones],
   );
   return (
     <PaperDeckContext.Provider value={value}>

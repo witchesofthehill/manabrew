@@ -103,7 +103,7 @@ export function PaperBulkAssignmentReview({
         <h5 className="text-ui-label font-semibold">Review proposed assignments</h5>
         <p className="text-ui-meta text-muted-foreground">
           Exact printings get first choice across all zones. Only unassigned copies are offered.
-          Existing assignments stay in place.
+          Assigning copies updates the deck printings. Save the deck to keep the changes.
         </p>
       </div>
       {stale && (

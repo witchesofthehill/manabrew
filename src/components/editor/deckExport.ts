@@ -47,6 +47,7 @@ export function exportToArena(deck: {
 export function exportWithPrintings(deck: {
   cards: DeckCard[];
   sideboard: DeckCard[];
+  companion?: DeckCard;
   maybeboard?: DeckCard[];
   commanders?: DeckCard[];
   attractions?: DeckCard[];
@@ -56,6 +57,7 @@ export function exportWithPrintings(deck: {
 }): string {
   const sections = [
     ["Commander", deck.commanders ?? []],
+    ["Companion", deck.companion ? [deck.companion] : []],
     ["Mainboard", deck.cards],
     ["Sideboard", deck.sideboard],
     ["Maybeboard", deck.maybeboard ?? []],

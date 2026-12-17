@@ -20,19 +20,14 @@ import { useIsDesktop } from "@/hooks/useBreakpoints";
 import { parseCollectionCardKey } from "@/lib/collection";
 import { ROUTES } from "@/lib/constants";
 import { printingCaption } from "@/lib/paperDecks";
-import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { cn } from "@/lib/utils";
 import { useCollectionStore } from "@/stores/useCollectionStore";
-import { useCard } from "@/stores/useScryfallStore";
 import { CardThumbnail } from "./deckEditor.primitives";
-import { printingLocations, usePaperDeck } from "./usePaperDeck";
+import { printingLocations, useCollectionPrinting, usePaperDeck } from "./usePaperDeck";
 
 function PrintingArt({ cardKey }: { cardKey: string }) {
-  const { name, setCode, collectorNumber, foil } = parseCollectionCardKey(cardKey);
-  const info = useCard({ name, setCode, collectorNumber })?.info;
-  if (!info || !setCode || !collectorNumber) return null;
-  const card = scryfallToDeckCard(info);
-  card.identity.foil = foil ?? false;
+  const card = useCollectionPrinting(cardKey);
+  if (!card) return null;
   return (
     <div className="w-12 shrink-0">
       <CardThumbnail card={card} imageSize="small" loading="lazy" />
@@ -60,7 +55,7 @@ export function PaperPrintingDialog({
   const cardKey =
     selected && quantities[selected] ? selected : keys.length === 1 ? keys[0] : undefined;
   const description = paper.deckId
-    ? "Choose a physical printing. This does not change the deck list or artwork."
+    ? "Assign a copy to match its printing in the deck list. Save the deck to keep the change."
     : "These are your physical copies. Turn on Paper deck to assign them to this deck.";
   const content = (
     <div className="space-y-3">

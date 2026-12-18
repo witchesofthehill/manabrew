@@ -16,6 +16,7 @@ import type {
   DeckPlayReportRequest,
   FavoriteResponse,
   HubCapabilities,
+  PaperChange,
   PublishDeckHubEntryRequest,
   SaveDeckVersionRequest,
   TopDeckBucket,
@@ -190,6 +191,35 @@ export function saveAccountCollection(collection: CardCollection): Promise<CardC
   });
 }
 
+export function updatePaperAssignments(change: PaperChange): Promise<CardCollection> {
+  return withRequestTimeout(15_000, (signal) =>
+    hubRequest(
+      "/api/collection/assignments",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change),
+        signal,
+      },
+      true,
+    ).then((response) => response.json()),
+  );
+}
+
+export function updatePaperDeck(
+  id: string,
+  enabled: boolean,
+  version: number,
+): Promise<CardCollection> {
+  return withRequestTimeout(15_000, (signal) =>
+    hubRequest(
+      `/api/collection/paper-decks/${encodeURIComponent(id)}?version=${version}`,
+      { method: enabled ? "PUT" : "DELETE", signal },
+      true,
+    ).then((response) => response.json()),
+  );
+}
+
 export function fetchAccountDecks(): Promise<AccountDeckList> {
   return hubJson<AccountDeckList>("/api/decks");
 }
@@ -223,8 +253,9 @@ export function saveAccountDeck(
   });
 }
 
-export async function deleteAccountDeck(id: string): Promise<void> {
-  await hubRequest(`/api/decks/${encodeURIComponent(id)}`, { method: "DELETE" });
+export async function deleteAccountDeck(id: string, paperVersion?: number): Promise<void> {
+  const query = paperVersion === undefined ? "" : `?paperVersion=${paperVersion}`;
+  await hubRequest(`/api/decks/${encodeURIComponent(id)}${query}`, { method: "DELETE" }, true);
 }
 
 export function fetchDeckHubEntries(params: DeckHubEntryListParams): Promise<DeckHubEntryList> {

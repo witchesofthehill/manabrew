@@ -1,5 +1,9 @@
 import { Check, Move } from "lucide-react";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useCompanionStore } from "@/stores/useCompanionStore";
 import {
@@ -17,6 +21,7 @@ export function LayoutMenuItems({
   onArrangeSeats: () => void;
 }) {
   const setLayout = useCompanionStore((state) => state.setLayout);
+  const setFitSeats = useCompanionStore((state) => state.setFitSeats);
   const layouts = COMPANION_LAYOUT_OPTIONS[session.players.length] ?? ["free" as const];
   return (
     <>
@@ -31,13 +36,18 @@ export function LayoutMenuItems({
           {session.layout === layout && <Check className="ml-auto" aria-label="Selected" />}
         </DropdownMenuItem>
       ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuCheckboxItem
+        checked={session.fitSeats ?? session.layout !== "free"}
+        onCheckedChange={setFitSeats}
+        onSelect={(event) => event.preventDefault()}
+      >
+        Fill available space
+      </DropdownMenuCheckboxItem>
       {session.layout === "free" && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onArrangeSeats}>
-            <Move /> Arrange seats
-          </DropdownMenuItem>
-        </>
+        <DropdownMenuItem onSelect={onArrangeSeats}>
+          <Move /> Arrange seats
+        </DropdownMenuItem>
       )}
     </>
   );

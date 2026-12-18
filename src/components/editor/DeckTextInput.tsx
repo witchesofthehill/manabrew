@@ -33,7 +33,7 @@ interface DeckTextInputProps {
   previewActive?: boolean;
   onChange: (text: string) => void;
   onNativePaste: () => void;
-  onPaste: () => void;
+  onPaste?: () => void;
 }
 
 export function DeckTextInput({
@@ -130,7 +130,7 @@ export function DeckTextInput({
         <span id={labelId} className="text-ui-label font-semibold">
           Deck list
         </span>
-        {!workspace && (
+        {!workspace && onPaste && (
           <Button
             variant="ghost"
             size="sm"

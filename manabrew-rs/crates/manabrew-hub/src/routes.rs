@@ -7,14 +7,14 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{SecondsFormat, Utc};
 use manabrew_hub::dto::{
     AccountAsset, AccountAssetList, AccountDeckList, AdminTopDeckSnapshotRequest,
-    AssetCapabilities, AssetQuota, AssetUpload, Capability, CardCollection, CardCollectionEntry,
+    AssetCapabilities, AssetQuota, AssetUpload, Capability, CardCollection,
     CreateAccountDeckRequest, CreateAssetUploadRequest, DeckHubEntryList, DeckPlayReportRequest,
-    EnginePlayStats, HubCapabilities, MissingCapabilityError, OfflinePlayGame,
+    EnginePlayStats, HubCapabilities, MissingCapabilityError, OfflinePlayGame, PaperChange,
     PublishDeckHubEntryRequest, SaveDeckVersionRequest, SetAccountAvatarRequest,
     UpdateDeckHubEntryRequest, VerifyCardPrintingsRequest, VerifyCardPrintingsResponse,
     MAX_AVATAR_BYTES, MAX_PLAYMAT_BYTES,
@@ -31,16 +31,16 @@ use crate::rate_limit::RateLimiter;
 use crate::scryfall_bulk::ScryfallBulkIndex;
 use crate::seal::{chat_seal_aad, presence_seal_aad, SealOpener};
 use crate::storage::{
-    AssetReservation, CreateDeckOutcome, DeckHubColorMatch, DeckHubEntryUpdate, DeckHubListParams,
-    DeckHubSortOrder, DeckHubTagMatch, DeleteOutcome, NewDeckHubEntry, RecordDeckPlayOutcome,
-    RelayDeckPlay, ReplaceSnapshotOutcome, ReserveAssetOutcome, SaveVersionOutcome, Storage,
+    AssetReservation, CollectionError, CreateDeckOutcome, DeckHubColorMatch, DeckHubEntryUpdate,
+    DeckHubListParams, DeckHubSortOrder, DeckHubTagMatch, DeleteOutcome, NewDeckHubEntry,
+    RecordDeckPlayOutcome, RelayDeckPlay, ReplaceSnapshotOutcome, ReserveAssetOutcome,
+    SaveVersionOutcome, Storage,
 };
 use crate::validate;
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_COLLECTION_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RELAY_EVENTS_BODY_BYTES: usize = 8 * 1024 * 1024;
-const MAX_COLLECTION_ENTRIES: usize = 25_000;
 const MAX_VERIFY_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_VERIFY_IDENTIFIERS: usize = 5_000;
 const DEFAULT_PAGE_SIZE: u32 = 20;
@@ -115,6 +115,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(card_collection_handler)
                 .put(replace_card_collection_handler)
                 .layer(DefaultBodyLimit::max(MAX_COLLECTION_BODY_BYTES)),
+        )
+        .route(
+            "/api/collection/assignments",
+            patch(change_paper_assignments_handler)
+                .layer(DefaultBodyLimit::max(MAX_COLLECTION_BODY_BYTES)),
+        )
+        .route(
+            "/api/collection/paper-decks/:id",
+            put(enable_paper_deck_handler).delete(disable_paper_deck_handler),
         )
         .route(
             "/api/cards/verify",
@@ -250,15 +259,13 @@ async fn card_collection_handler(
     State(state): State<Arc<AppState>>,
     auth::SessionAccount(account): auth::SessionAccount,
 ) -> Response {
-    match state.storage.lock().unwrap().card_collection(&account.id) {
-        Ok((version, cards)) => Json(CardCollection {
-            version: Some(version),
-            cards: cards
-                .into_iter()
-                .map(|(card_key, quantity)| CardCollectionEntry { card_key, quantity })
-                .collect(),
-        })
-        .into_response(),
+    match state
+        .storage
+        .lock()
+        .unwrap()
+        .collection_snapshot(&account.id)
+    {
+        Ok(collection) => Json(collection).into_response(),
         Err(error) => internal_error(error),
     }
 }
@@ -271,38 +278,98 @@ async fn replace_card_collection_handler(
     if !state.collection_limiter.allow(&account.id) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if collection.cards.len() > MAX_COLLECTION_ENTRIES
-        || collection
-            .cards
-            .iter()
-            .any(|card| card.card_key.is_empty() || card.card_key.len() > 200)
-    {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
-    }
     let cards = collection
         .cards
         .into_iter()
         .map(|card| (card.card_key, card.quantity))
         .collect::<Vec<_>>();
-    match state.storage.lock().unwrap().replace_card_collection(
-        &account.id,
-        &cards,
-        collection.version,
-    ) {
-        Ok(Some(version)) => Json(CardCollection {
-            version: Some(version),
-            cards: cards
-                .into_iter()
-                .map(|(card_key, quantity)| CardCollectionEntry { card_key, quantity })
-                .collect(),
-        })
-        .into_response(),
-        Ok(None) => (
+    let storage = state.storage.lock().unwrap();
+    match storage.replace_card_collection(&account.id, &cards, collection.version) {
+        Ok(Some(_)) => match storage.collection_snapshot(&account.id) {
+            Ok(snapshot) => Json(snapshot).into_response(),
+            Err(error) => internal_error(error),
+        },
+        Ok(None) => collection_error(CollectionError::Conflict),
+        Err(error) => collection_error(error),
+    }
+}
+
+fn collection_error(error: CollectionError) -> Response {
+    match error {
+        CollectionError::Database(error) => internal_error(error),
+        CollectionError::Conflict => (
             StatusCode::CONFLICT,
-            "This collection changed on another device. Reload it and try again.",
+            "This collection changed or needs version confirmation. Reload it and try again.",
         )
             .into_response(),
-        Err(error) => internal_error(error),
+        CollectionError::Forbidden => StatusCode::FORBIDDEN.into_response(),
+        CollectionError::NotFound => StatusCode::NOT_FOUND.into_response(),
+        CollectionError::Invalid(message) => {
+            (StatusCode::UNPROCESSABLE_ENTITY, message).into_response()
+        }
+    }
+}
+
+async fn change_paper_assignments_handler(
+    State(state): State<Arc<AppState>>,
+    auth::SessionAccount(account): auth::SessionAccount,
+    Json(change): Json<PaperChange>,
+) -> Response {
+    if !state.collection_limiter.allow(&account.id) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    match state
+        .storage
+        .lock()
+        .unwrap()
+        .change_paper_assignments(&account.id, change)
+    {
+        Ok(snapshot) => Json(snapshot).into_response(),
+        Err(error) => collection_error(error),
+    }
+}
+
+#[derive(Deserialize)]
+struct CollectionVersionQuery {
+    version: Option<u32>,
+}
+
+async fn enable_paper_deck_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<CollectionVersionQuery>,
+    auth::SessionAccount(account): auth::SessionAccount,
+) -> Response {
+    set_paper_deck(&state, &account.id, &id, true, query.version)
+}
+
+async fn disable_paper_deck_handler(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<CollectionVersionQuery>,
+    auth::SessionAccount(account): auth::SessionAccount,
+) -> Response {
+    set_paper_deck(&state, &account.id, &id, false, query.version)
+}
+
+fn set_paper_deck(
+    state: &AppState,
+    account_id: &str,
+    deck_id: &str,
+    enabled: bool,
+    version: Option<u32>,
+) -> Response {
+    if !state.collection_limiter.allow(account_id) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    match state
+        .storage
+        .lock()
+        .unwrap()
+        .set_paper_deck(account_id, deck_id, enabled, version)
+    {
+        Ok(snapshot) => Json(snapshot).into_response(),
+        Err(error) => collection_error(error),
     }
 }
 
@@ -594,21 +661,28 @@ async fn save_account_deck_handler(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteDeckQuery {
+    paper_version: Option<u32>,
+}
+
 async fn delete_account_deck_handler(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
+    Query(query): Query<DeleteDeckQuery>,
     auth::SessionAccount(account): auth::SessionAccount,
 ) -> Response {
-    match state
-        .storage
-        .lock()
-        .unwrap()
-        .delete_account_deck(&account.id, &id, &now_string())
-    {
+    match state.storage.lock().unwrap().delete_account_deck(
+        &account.id,
+        &id,
+        &now_string(),
+        query.paper_version,
+    ) {
         Ok(DeleteOutcome::Deleted) => StatusCode::NO_CONTENT.into_response(),
         Ok(DeleteOutcome::Forbidden) => StatusCode::FORBIDDEN.into_response(),
         Ok(DeleteOutcome::NotFound) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => internal_error(error),
+        Err(error) => collection_error(error),
     }
 }
 

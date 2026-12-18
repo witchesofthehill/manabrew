@@ -23,6 +23,7 @@ import { resolveTokenCustomizationScript, tokenIdentityKey } from "@/stores/useS
 import { collectProducedTokenKeys, deriveTokens } from "@/lib/decks";
 import { cardCosmeticsKey, normalizeCardCosmetics, randomCardWearSeed } from "@/lib/cardCosmetics";
 import { resolveCardWearAmount } from "@/lib/cardFinish";
+import { scryfallCardKey } from "@/api/scryfall";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { resolveDeckName } from "@/lib/deckName";
 import { mergeDeckImportIntoDeck, replaceDeckSectionsWithImport } from "@/lib/deckImport";
@@ -30,9 +31,6 @@ import { mergeDeckImportIntoDeck, replaceDeckSectionsWithImport } from "@/lib/de
 function migrateFormatId(id: string): DeckFormat {
   if (id === "constructed") return "standard";
   return id as DeckFormat;
-}
-function getCardUpdateKey(name: string, setCode?: string): string {
-  return setCode ? `${name.toLowerCase()}::${setCode.toLowerCase()}` : name.toLowerCase();
 }
 /** A card patch may carry a partial `identity` (e.g. a reprint changes only
  *  `setCode`/`cardNumber`), deep-merged onto the card's existing identity. */
@@ -42,15 +40,6 @@ type CardPatch = Partial<Omit<DeckCard, "identity">> & {
 function applyPatch(card: DeckCard, patch: CardPatch | undefined): DeckCard {
   if (!patch) return card;
   return { ...card, ...patch, identity: { ...card.identity, ...patch.identity } };
-}
-function patchCardsByName(cards: DeckCard[], updates: Map<string, CardPatch>): DeckCard[] {
-  return cards.map((c) =>
-    applyPatch(
-      c,
-      updates.get(getCardUpdateKey(c.identity.name, c.identity.setCode)) ??
-        updates.get(getCardUpdateKey(c.identity.name)),
-    ),
-  );
 }
 /** Drop entries from `deck.tokens` whose identity isn't produced by any remaining
  *  card's `allParts`. Called after every card removal so that a customized
@@ -219,32 +208,26 @@ function mergeLocalEditorState(deck: EditorDeck, localDeck: EditorDeck | undefin
 }
 function patchDeckCards(deck: EditorDeck, updates: Map<string, CardPatch>): EditorDeck {
   const normalized = normalizeDeck(deck);
+  function patch(card: DeckCard) {
+    const { name, setCode, cardNumber } = card.identity;
+    return applyPatch(
+      card,
+      updates.get(scryfallCardKey(name, setCode, cardNumber)) ??
+        updates.get(scryfallCardKey(name, setCode)) ??
+        updates.get(scryfallCardKey(name)),
+    );
+  }
   return {
     ...normalized,
-    cards: patchCardsByName(normalized.cards, updates),
-    sideboard: patchCardsByName(normalized.sideboard, updates),
-    attractions: patchCardsByName(normalized.attractions ?? [], updates),
-    contraptions: patchCardsByName(normalized.contraptions ?? [], updates),
-    schemes: patchCardsByName(normalized.schemes ?? [], updates),
-    planes: patchCardsByName(normalized.planes ?? [], updates),
-    commanders: normalized.commanders
-      ? patchCardsByName(normalized.commanders, updates)
-      : undefined,
-    companion: normalized.companion
-      ? applyPatch(
-          normalized.companion,
-          updates.get(
-            getCardUpdateKey(
-              normalized.companion.identity.name,
-              normalized.companion.identity.setCode,
-            ),
-          ) ?? updates.get(getCardUpdateKey(normalized.companion.identity.name)),
-        )
-      : undefined,
-    maybeboard: normalized.maybeboard
-      ? patchCardsByName(normalized.maybeboard, updates)
-      : undefined,
-    tokens: normalized.tokens,
+    cards: normalized.cards.map(patch),
+    sideboard: normalized.sideboard.map(patch),
+    attractions: normalized.attractions?.map(patch) ?? [],
+    contraptions: normalized.contraptions?.map(patch) ?? [],
+    schemes: normalized.schemes?.map(patch) ?? [],
+    planes: normalized.planes?.map(patch) ?? [],
+    commanders: normalized.commanders?.map(patch),
+    companion: normalized.companion ? patch(normalized.companion) : undefined,
+    maybeboard: normalized.maybeboard?.map(patch),
   };
 }
 function patchDeckCardById(deck: EditorDeck, cardId: string, patch: CardPatch): EditorDeck {

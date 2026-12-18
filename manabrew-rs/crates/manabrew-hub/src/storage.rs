@@ -1,12 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use manabrew_hub::dto::{
     AccountDeckDetail, AccountDeckSummary, AccountExport, AccountExportDeck, AccountExportFavorite,
     AccountExportIdentity, AccountExportProfile, AccountExportPublication, AccountExportSession,
     AdminTopDeckSnapshotEntry, AssetKind, AssetQuota, AssetState, AuthAccount, AuthIdentity,
-    ChatReportRequest, DeckHubEntryDetail, DeckHubEntrySummary, DeckHubFacet, DeckHubFacets,
-    DeckHubTag, DeckVersionDetail, DeckVersionSummary, FavoriteResponse, TopDeckBucket,
+    CardCollection, CardCollectionEntry, ChatReportRequest, DeckHubEntryDetail,
+    DeckHubEntrySummary, DeckHubFacet, DeckHubFacets, DeckHubTag, DeckVersionDetail,
+    DeckVersionSummary, FavoriteResponse, PaperAssignment, PaperChange, PaperZone, TopDeckBucket,
     TopDeckSnapshot, TopDeckSnapshotEntry,
 };
 
@@ -247,6 +248,22 @@ pub enum LoginCodeOutcome {
 include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
 const ERASED_USERNAME: &str = "(erased)";
+const MAX_COLLECTION_ENTRIES: usize = 25_000;
+
+#[derive(Debug)]
+pub enum CollectionError {
+    Database(rusqlite::Error),
+    Conflict,
+    Forbidden,
+    NotFound,
+    Invalid(String),
+}
+
+impl From<rusqlite::Error> for CollectionError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(error)
+    }
+}
 
 pub struct Storage {
     conn: Connection,
@@ -254,25 +271,24 @@ pub struct Storage {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub fn card_collection(&self, account_id: &str) -> SqlResult<(u32, Vec<(String, u32)>)> {
-        let version = self
-            .conn
-            .query_row(
-                "SELECT version FROM card_collection_versions WHERE account_id = ?1",
-                params![account_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or_default();
-        let mut statement = self.conn.prepare(
-            "SELECT card_key, quantity FROM card_collection WHERE account_id = ?1 ORDER BY card_key",
-        )?;
-        let cards = statement
-            .query_map(params![account_id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
-            })?
-            .collect::<SqlResult<Vec<_>>>()?;
-        Ok((version, cards))
+        let snapshot = self.collection_snapshot(account_id)?;
+        Ok((
+            snapshot.version.unwrap_or_default(),
+            snapshot
+                .cards
+                .into_iter()
+                .map(|card| (card.card_key, card.quantity))
+                .collect(),
+        ))
+    }
+
+    pub fn collection_snapshot(&self, account_id: &str) -> SqlResult<CardCollection> {
+        let tx = self.conn.unchecked_transaction()?;
+        let snapshot = collection_snapshot(&tx, account_id)?;
+        tx.commit()?;
+        Ok(snapshot)
     }
 
     pub fn replace_card_collection(
@@ -280,50 +296,127 @@ impl Storage {
         account_id: &str,
         cards: &[(String, u32)],
         expected_version: Option<u32>,
-    ) -> SqlResult<Option<u32>> {
+    ) -> Result<Option<u32>, CollectionError> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute(
-            "INSERT INTO card_collection_versions (account_id, version) VALUES (?1, 0)
-             ON CONFLICT (account_id) DO NOTHING",
-            params![account_id],
-        )?;
-        let updated = match expected_version {
-            Some(version) => tx.execute(
-                "UPDATE card_collection_versions SET version = version + 1
-                 WHERE account_id = ?1 AND version = ?2",
-                params![account_id, version],
-            )?,
-            None => tx.execute(
-                "UPDATE card_collection_versions SET version = version + 1 WHERE account_id = ?1",
-                params![account_id],
-            )?,
+        let version = match advance_collection_version(&tx, account_id, expected_version) {
+            Ok(version) => version,
+            Err(CollectionError::Conflict) => return Ok(None),
+            Err(error) => return Err(error),
         };
-        if updated == 0 {
-            tx.rollback()?;
-            return Ok(None);
-        }
-        tx.execute(
-            "DELETE FROM card_collection WHERE account_id = ?1",
-            params![account_id],
-        )?;
-        {
-            let mut statement = tx.prepare(
-                "INSERT INTO card_collection (account_id, card_key, quantity) VALUES (?1, ?2, ?3)",
-            )?;
-            for (card_key, quantity) in cards {
-                if *quantity == 0 {
-                    continue;
-                }
-                statement.execute(params![account_id, card_key, quantity])?;
-            }
-        }
-        let version = tx.query_row(
-            "SELECT version FROM card_collection_versions WHERE account_id = ?1",
-            params![account_id],
-            |row| row.get(0),
-        )?;
+        write_inventory(&tx, account_id, cards)?;
+        validate_inventory_capacity(&tx, account_id)?;
         tx.commit()?;
         Ok(Some(version))
+    }
+
+    pub fn change_paper_assignments(
+        &self,
+        account_id: &str,
+        change: PaperChange,
+    ) -> Result<CardCollection, CollectionError> {
+        if change.assignments.len() > MAX_COLLECTION_ENTRIES {
+            return Err(CollectionError::Invalid(
+                "Too many assignment changes.".into(),
+            ));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        advance_collection_version(&tx, account_id, Some(change.version))?;
+        if let Some(cards) = change.cards {
+            let cards = cards
+                .into_iter()
+                .map(|card| (card.card_key, card.quantity))
+                .collect::<Vec<_>>();
+            write_inventory(&tx, account_id, &cards)?;
+        }
+        let mut keys = BTreeSet::new();
+        let mut decks = BTreeSet::new();
+        for assignment in &change.assignments {
+            if assignment.card_key.is_empty() || assignment.card_key.len() > 200 {
+                return Err(CollectionError::Invalid(
+                    "Invalid collection card key.".into(),
+                ));
+            }
+            if !keys.insert((
+                assignment.deck_id.as_str(),
+                assignment.card_key.as_str(),
+                assignment.zone.as_str(),
+            )) {
+                return Err(CollectionError::Invalid(
+                    "Each deck, printing and zone must appear only once.".into(),
+                ));
+            }
+            if decks.insert(assignment.deck_id.as_str()) {
+                require_owned_deck(&tx, account_id, &assignment.deck_id)?;
+                let paper: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM paper_decks WHERE account_id = ?1 AND deck_id = ?2)",
+                    params![account_id, assignment.deck_id],
+                    |row| row.get(0),
+                )?;
+                if !paper {
+                    return Err(CollectionError::Invalid(
+                        "Enable paper tracking for this deck before assigning cards.".into(),
+                    ));
+                }
+            }
+            if assignment.quantity == 0 {
+                tx.execute(
+                    "DELETE FROM paper_deck_cards
+                     WHERE account_id = ?1 AND deck_id = ?2 AND card_key = ?3 AND zone = ?4",
+                    params![
+                        account_id,
+                        assignment.deck_id,
+                        assignment.card_key,
+                        assignment.zone.as_str(),
+                    ],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO paper_deck_cards (account_id, deck_id, card_key, zone, quantity)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT (account_id, deck_id, card_key, zone)
+                     DO UPDATE SET quantity = excluded.quantity",
+                    params![
+                        account_id,
+                        assignment.deck_id,
+                        assignment.card_key,
+                        assignment.zone.as_str(),
+                        assignment.quantity,
+                    ],
+                )?;
+            }
+        }
+        validate_inventory_capacity(&tx, account_id)?;
+        let snapshot = collection_snapshot(&tx, account_id)?;
+        tx.commit()?;
+        Ok(snapshot)
+    }
+
+    pub fn set_paper_deck(
+        &self,
+        account_id: &str,
+        deck_id: &str,
+        enabled: bool,
+        expected_version: Option<u32>,
+    ) -> Result<CardCollection, CollectionError> {
+        let tx = self.conn.unchecked_transaction()?;
+        require_owned_deck(&tx, account_id, deck_id)?;
+        let version = expected_version.ok_or(CollectionError::Conflict)?;
+        advance_collection_version(&tx, account_id, Some(version))?;
+        if enabled {
+            tx.execute(
+                "INSERT INTO paper_decks (account_id, deck_id) VALUES (?1, ?2)
+                 ON CONFLICT (account_id, deck_id) DO NOTHING",
+                params![account_id, deck_id],
+            )?;
+        } else {
+            tx.execute(
+                "DELETE FROM paper_decks WHERE account_id = ?1 AND deck_id = ?2",
+                params![account_id, deck_id],
+            )?;
+        }
+        let snapshot = collection_snapshot(&tx, account_id)?;
+        tx.commit()?;
+        Ok(snapshot)
     }
 
     pub fn open(path: &str, asset_base_url: Option<String>) -> SqlResult<Self> {
@@ -1460,9 +1553,10 @@ impl Storage {
         account_id: &str,
         deck_id: &str,
         now: &str,
-    ) -> SqlResult<DeleteOutcome> {
-        let owner = self
-            .conn
+        paper_version: Option<u32>,
+    ) -> Result<DeleteOutcome, CollectionError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let owner = tx
             .query_row(
                 "SELECT account_id FROM decks
                  WHERE id = ?1 AND kind = 'user' AND deleted_at IS NULL
@@ -1475,10 +1569,26 @@ impl Storage {
             None => Ok(DeleteOutcome::NotFound),
             Some(owner) if owner != account_id => Ok(DeleteOutcome::Forbidden),
             Some(_) => {
-                self.conn.execute(
+                let paper: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM paper_decks WHERE account_id = ?1 AND deck_id = ?2)",
+                    params![account_id, deck_id],
+                    |row| row.get(0),
+                )?;
+                if paper != paper_version.is_some() {
+                    return Err(CollectionError::Conflict);
+                }
+                if let Some(version) = paper_version {
+                    advance_collection_version(&tx, account_id, Some(version))?;
+                    tx.execute(
+                        "DELETE FROM paper_decks WHERE account_id = ?1 AND deck_id = ?2",
+                        params![account_id, deck_id],
+                    )?;
+                }
+                tx.execute(
                     "UPDATE decks SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
                     params![deck_id, now],
                 )?;
+                tx.commit()?;
                 Ok(DeleteOutcome::Deleted)
             }
         }
@@ -2358,6 +2468,10 @@ impl Storage {
     pub fn delete_account(&self, account_id: &str) -> SqlResult<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
+            "DELETE FROM paper_decks WHERE account_id = ?1",
+            params![account_id],
+        )?;
+        tx.execute(
             "DELETE FROM deckhub_entries
              WHERE EXISTS (
                        SELECT 1 FROM decks d
@@ -2762,6 +2876,7 @@ impl Storage {
             decks,
             publications,
             favorites,
+            collection: self.collection_snapshot(account_id)?,
         })
     }
 
@@ -2977,6 +3092,193 @@ struct AnalyticsDeckPlay {
     played_at: String,
     completed_game: bool,
     winner: Option<String>,
+}
+
+fn collection_snapshot(conn: &Connection, account_id: &str) -> SqlResult<CardCollection> {
+    let version = conn
+        .query_row(
+            "SELECT version FROM card_collection_versions WHERE account_id = ?1",
+            params![account_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_default();
+    let cards = conn
+        .prepare(
+            "SELECT card_key, quantity FROM card_collection WHERE account_id = ?1 ORDER BY card_key",
+        )?
+        .query_map(params![account_id], |row| {
+            Ok(CardCollectionEntry {
+                card_key: row.get(0)?,
+                quantity: row.get(1)?,
+            })
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let paper_deck_ids = conn
+        .prepare("SELECT deck_id FROM paper_decks WHERE account_id = ?1 ORDER BY deck_id")?
+        .query_map(params![account_id], |row| row.get(0))?
+        .collect::<SqlResult<Vec<String>>>()?;
+    let assignments = conn
+        .prepare(
+            "SELECT deck_id, card_key, zone, quantity FROM paper_deck_cards
+             WHERE account_id = ?1 ORDER BY deck_id, card_key, zone",
+        )?
+        .query_map(params![account_id], |row| {
+            let zone: String = row.get(2)?;
+            Ok(PaperAssignment {
+                deck_id: row.get(0)?,
+                card_key: row.get(1)?,
+                zone: match zone.as_str() {
+                    "main" => PaperZone::Main,
+                    "sideboard" => PaperZone::Sideboard,
+                    "commander" => PaperZone::Commander,
+                    "companion" => PaperZone::Companion,
+                    _ => return Err(column_domain_error(2, &zone)),
+                },
+                quantity: row.get(3)?,
+            })
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    Ok(CardCollection {
+        version: Some(version),
+        cards,
+        paper_deck_ids: Some(paper_deck_ids),
+        assignments: Some(assignments),
+    })
+}
+
+fn advance_collection_version(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    expected_version: Option<u32>,
+) -> Result<u32, CollectionError> {
+    tx.execute(
+        "INSERT INTO card_collection_versions (account_id, version) VALUES (?1, 0)
+         ON CONFLICT (account_id) DO NOTHING",
+        params![account_id],
+    )?;
+    let current: u32 = tx.query_row(
+        "SELECT version FROM card_collection_versions WHERE account_id = ?1",
+        params![account_id],
+        |row| row.get(0),
+    )?;
+    if expected_version.is_some_and(|version| version != current) {
+        return Err(CollectionError::Conflict);
+    }
+    let next = current.checked_add(1).ok_or_else(|| {
+        CollectionError::Invalid("This collection has reached its version limit.".into())
+    })?;
+    if tx.execute(
+        "UPDATE card_collection_versions SET version = ?3 WHERE account_id = ?1 AND version = ?2",
+        params![account_id, current, next],
+    )? == 0
+    {
+        return Err(CollectionError::Conflict);
+    }
+    Ok(next)
+}
+
+fn write_inventory(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    cards: &[(String, u32)],
+) -> Result<(), CollectionError> {
+    if cards.len() > MAX_COLLECTION_ENTRIES {
+        return Err(CollectionError::Invalid(
+            "Too many collection entries.".into(),
+        ));
+    }
+    let mut keys = BTreeSet::new();
+    for (key, _) in cards {
+        if key.is_empty() || key.len() > 200 {
+            return Err(CollectionError::Invalid(
+                "Invalid collection card key.".into(),
+            ));
+        }
+        if !keys.insert(key.as_str()) {
+            return Err(CollectionError::Invalid(format!(
+                "Collection printing '{key}' appears more than once."
+            )));
+        }
+    }
+    let mut upsert = tx.prepare(
+        "INSERT INTO card_collection (account_id, card_key, quantity) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account_id, card_key) DO UPDATE SET quantity = excluded.quantity",
+    )?;
+    let mut delete =
+        tx.prepare("DELETE FROM card_collection WHERE account_id = ?1 AND card_key = ?2")?;
+    for (key, quantity) in cards {
+        if *quantity == 0 {
+            delete.execute(params![account_id, key])?;
+        } else {
+            upsert.execute(params![account_id, key, quantity])?;
+        }
+    }
+    let mut existing = tx.prepare("SELECT card_key FROM card_collection WHERE account_id = ?1")?;
+    let mut rows = existing.query(params![account_id])?;
+    let mut omitted = Vec::new();
+    while let Some(row) = rows.next()? {
+        let key = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        if !keys.contains(key) {
+            omitted.push(key.to_owned());
+        }
+    }
+    for key in omitted {
+        delete.execute(params![account_id, key])?;
+    }
+    Ok(())
+}
+
+fn validate_inventory_capacity(
+    tx: &Transaction<'_>,
+    account_id: &str,
+) -> Result<(), CollectionError> {
+    let excess = tx
+        .query_row(
+            "SELECT p.card_key, sum(p.quantity), coalesce(c.quantity, 0)
+             FROM paper_deck_cards p
+             LEFT JOIN card_collection c ON c.account_id = p.account_id AND c.card_key = p.card_key
+             WHERE p.account_id = ?1 GROUP BY p.card_key
+             HAVING sum(p.quantity) > coalesce(c.quantity, 0) LIMIT 1",
+            params![account_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u64>(1)?,
+                    row.get::<_, u32>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    if let Some((key, assigned, owned)) = excess {
+        return Err(CollectionError::Invalid(format!(
+            "'{key}' has {assigned} assigned copies but only {owned} owned. Return or move assigned copies before reducing inventory."
+        )));
+    }
+    Ok(())
+}
+
+fn require_owned_deck(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    deck_id: &str,
+) -> Result<(), CollectionError> {
+    let owner = tx
+        .query_row(
+            "SELECT account_id FROM decks WHERE id = ?1 AND kind = 'user' AND deleted_at IS NULL",
+            params![deck_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten();
+    match owner {
+        Some(owner) if owner == account_id => Ok(()),
+        Some(_) => Err(CollectionError::Forbidden),
+        None => Err(CollectionError::NotFound),
+    }
 }
 
 const PRUNE_DECK_HISTORY: &str = "DELETE FROM deck_versions WHERE id IN (

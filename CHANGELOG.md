@@ -1,5 +1,7 @@
 # Changelog
 
+## [3.106.1](https://github.com/witchesofthehill/manabrew/compare/v3.106.0...v3.106.1) (2026-12-18)
+
 ## [3.106.0](https://github.com/witchesofthehill/manabrew/compare/v3.105.0...v3.106.0) (2026-12-17)
 
 ### Features

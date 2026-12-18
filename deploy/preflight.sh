@@ -24,10 +24,6 @@ done
 [ "$APP_DOMAIN" != "$RELAY_DOMAIN" ] || { echo "preflight: domains must differ" >&2; exit 1; }
 [ "${#MANABREW_SERVER_KEY}" -ge 48 ] || { echo "preflight: relay key is missing or too short" >&2; exit 1; }
 [ "$MANABREW_SERVER_KEY" != "forge" ] || { echo "preflight: replace the default relay key" >&2; exit 1; }
-case "${PRIVATE_ACCESS_BCRYPT_HASH:-}" in
-  '$2'*) ;;
-  *) echo "preflight: bcrypt access hash is missing" >&2; exit 1 ;;
-esac
 [ "${#HUB_SECRET_KEY}" -ge 48 ] || { echo "preflight: Hub secret is missing or too short" >&2; exit 1; }
 [ "${#RESEND_API_KEY}" -ge 20 ] || { echo "preflight: Resend API key is missing or too short" >&2; exit 1; }
 case "${AUTH_EMAIL_FROM:-}" in

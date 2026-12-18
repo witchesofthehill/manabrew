@@ -104,7 +104,7 @@ cd "$REPO_DIR/deploy"
 docker compose --env-file .env -f compose.yml ps
 ```
 
-回滚后重新执行上面的 HTTPS、私人访问、五色符号、Relay 和实际对局验证。
+回滚后重新执行上面的 HTTPS、公开访问与邮箱登录、五色符号、Relay 和实际对局验证。
 
 ## 日志与状态
 
@@ -123,7 +123,7 @@ docker stats --no-stream
 
 - `.env` 权限必须为 `600`，不得提交到 Git。
 - 仅 Caddy 发布 80／443，内部端口不得直接暴露。
-- Basic Auth 是私人访问层；Manabrew 原生邮箱账号负责登录和牌组同步，共享 Relay 密钥不是用户账号。
+- 网站不使用 owner Basic Auth；Manabrew 原生邮箱账号负责登录和牌组同步，共享 Relay 密钥不是用户账号。
 - 登录账号的牌组保存在 Hub 的 SQLite 数据库中；未登录牌组仍保存在当前浏览器。设置同步和对局恢复需要分别验收。
 - `hub-data` 卷保存账号数据库和 JWT 密钥，升级前必须备份并验证恢复。
 - 当前没有跨设备对局接续保证。

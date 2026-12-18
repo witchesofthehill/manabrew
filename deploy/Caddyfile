@@ -1,12 +1,6 @@
 {$APP_DOMAIN} {
 	encode zstd gzip
 
-	@protected not path /scryfall-symbols/*.svg
-
-	basic_auth @protected {
-		{$PRIVATE_ACCESS_USERNAME} {$PRIVATE_ACCESS_BCRYPT_HASH}
-	}
-
 	header {
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Embedder-Policy "require-corp"

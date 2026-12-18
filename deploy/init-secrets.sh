@@ -18,22 +18,6 @@ for domain in "$app_domain" "$relay_domain"; do
   esac
 done
 
-printf 'Private access username [owner]: '
-read -r access_user
-access_user=${access_user:-owner}
-case "$access_user" in
-  *[!A-Za-z0-9_.-]*) echo "init: invalid username" >&2; exit 1 ;;
-esac
-
-printf 'Private access password (not stored): '
-stty -echo
-trap 'stty echo' EXIT INT TERM
-read -r access_password
-stty echo
-trap - EXIT INT TERM
-printf '\n'
-[ "${#access_password}" -ge 16 ] || { echo "init: use at least 16 characters" >&2; exit 1; }
-
 printf 'Resend API key (not stored in Git): '
 stty -echo
 trap 'stty echo' EXIT INT TERM
@@ -54,10 +38,6 @@ case "$auth_email_from" in *"'"*) echo "init: email sender cannot contain a sing
 
 relay_key=$(openssl rand -hex 32)
 hub_secret=$(openssl rand -hex 32)
-access_hash=$(printf '%s\n' "$access_password" | docker run --rm -i --entrypoint caddy \
-  ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3 \
-  hash-password)
-unset access_password
 
 umask 077
 {
@@ -67,8 +47,6 @@ umask 077
   printf "HUB_SECRET_KEY='%s'\n" "$hub_secret"
   printf "RESEND_API_KEY='%s'\n" "$resend_api_key"
   printf "AUTH_EMAIL_FROM='%s'\n" "$auth_email_from"
-  printf "PRIVATE_ACCESS_USERNAME='%s'\n" "$access_user"
-  printf "PRIVATE_ACCESS_BCRYPT_HASH='%s'\n" "$access_hash"
 } > .env
-unset relay_key hub_secret resend_api_key auth_email_from access_hash
+unset relay_key hub_secret resend_api_key auth_email_from
 printf '%s\n' "init: wrote deploy/.env with mode 600; no secret was printed"

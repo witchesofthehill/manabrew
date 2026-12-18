@@ -184,4 +184,4 @@ The server has three images totaling 1.748 GB, zero active pulls, zero container
 
 ## Minimum next step
 
-Provide a real domain and DNS management details. Then approve the exact server Docker installation and isolated test deployment. Deploy the same pinned images to a test pair of subdomains, validate HTTPS/Basic Auth/isolation/Relay, run a hosted-node manual game, and only then perform two-device acceptance and production promotion.
+Provide a real domain and DNS management details. Then approve the exact server Docker installation and isolated test deployment. Deploy the same pinned images to a test pair of subdomains, validate HTTPS/public access/email sign-in/isolation/Relay, run a hosted-node manual game, and only then perform two-device acceptance and production promotion.

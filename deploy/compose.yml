@@ -13,8 +13,6 @@ services:
     environment:
       APP_DOMAIN: "${APP_DOMAIN:?set APP_DOMAIN in deploy/.env}"
       RELAY_DOMAIN: "${RELAY_DOMAIN:?set RELAY_DOMAIN in deploy/.env}"
-      PRIVATE_ACCESS_USERNAME: "${PRIVATE_ACCESS_USERNAME:?set PRIVATE_ACCESS_USERNAME}"
-      PRIVATE_ACCESS_BCRYPT_HASH: "${PRIVATE_ACCESS_BCRYPT_HASH:?set PRIVATE_ACCESS_BCRYPT_HASH}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

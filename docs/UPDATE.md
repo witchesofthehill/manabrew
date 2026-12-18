@@ -51,7 +51,7 @@ Reconcile MTGJSON using temporary per-set files. Complete the browser checks in 
 
 Deploy the pinned candidate to an isolated test environment first. Use a separate Compose project, domains, secrets, and state directory. Do not point a test stack at the production Relay or production ports.
 
-Verify HTTPS, Basic Auth, `window.crossOriginIsolated`, Relay connectivity, deck import, a complete manual game against AI, card images, and the Marvel acceptance cards. Measure memory with one active game and during any tested rewind operation.
+Verify HTTPS, public access and email sign-in, `window.crossOriginIsolated`, Relay connectivity, deck import, a complete manual game against AI, card images, and the Marvel acceptance cards. Measure memory with one active game and during any tested rewind operation.
 
 If no isolated test environment is available, stop after local verification. Do not promote an untested candidate directly to production.
 

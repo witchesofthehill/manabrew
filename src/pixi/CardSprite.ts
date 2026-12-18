@@ -27,14 +27,15 @@ import { deriveCardChoiceIndicators } from "@/components/game/game.utils";
 import { isHorizontalGameCard } from "@/lib/horizontalGameCard";
 import { gameCardFaceIndex } from "@/lib/gameCard";
 import type { Theme } from "@/hooks/useTheme";
-import { cardFrameTintHex, readableTextColor, withAlpha } from "@/themes/gameTheme";
+import { cardFrameTintHex, withAlpha } from "@/themes/gameTheme";
 import { getTheme } from "@/hooks/useTheme";
 import { hexToNum } from "./colorUtils";
+import { CardPlaceholder } from "./CardPlaceholder";
 import { DOOMED_FILL_ALPHA } from "./constants";
 import { PulseRing } from "./effects/PulseRing";
 import { CardFoil } from "./effects/CardFoil";
 import { CardLiveHighlight } from "./effects/CardLiveHighlight";
-import { peekCard, useScryfallStore } from "@/stores/useScryfallStore";
+import { peekCard, peekCardTexture, useScryfallStore } from "@/stores/useScryfallStore";
 import { isEtchedOnlyPrinting } from "@/lib/cardFinish";
 import { isRealisticOnlySet } from "@/lib/cardLayout";
 import { useGameStore } from "@/stores/useGameStore";
@@ -42,7 +43,7 @@ import { usePreferencesStore, type BattlefieldCardStyle } from "@/stores/usePref
 import { battlefieldKeywords } from "@/lib/battlefieldKeywords";
 import { applyManaSymbol, parseManaCost } from "./manaSymbols";
 import { asGameDeckCard } from "@/lib/decks";
-import { cardRenderInputKey, renderCard } from "@/lib/cardRenderer";
+import { cardRenderInputKey, peekAnyRenderedCard, renderCard } from "@/lib/cardRenderer";
 import {
   releaseCardRaster,
   selectCardRenderTier,
@@ -50,7 +51,7 @@ import {
 } from "@/lib/cardRenderTypes";
 import { createGeneratedCardTexture, getGeneratedCardArtWindows } from "./generatedCardTexture";
 import { writeCardTextureUvs } from "./cardTextureUvs";
-import { loadCardBack } from "./cardBackTexture";
+import { loadCardBack, peekCardBack } from "./cardBackTexture";
 import { DEBUG_KEYWORD_CARD_ID, useGameDevStore } from "@/stores/useGameDevStore";
 import { applyIcon } from "./panelIcons";
 import { isCoarsePointer } from "@/lib/responsive";
@@ -78,43 +79,7 @@ let activeTheme: Theme = getTheme();
 const TINTED_TEXT_STYLES: TextStyle[] = [];
 const SHADOW_CONTEXTS: { width: number; height: number; context: GraphicsContext }[] = [];
 const NO_FOIL_EXCLUSIONS = [] as const;
-const FACE_HOLD_CAP_MS = 3000;
-const FACE_HOLD_JOIN_MS = 50;
-
-interface FaceHold {
-  readonly members: Set<CardSprite>;
-  readonly waiting: Set<CardSprite>;
-  released: boolean;
-  timer: ReturnType<typeof setTimeout>;
-}
-let joinableFaceHold: FaceHold | null = null;
-
-function joinFaceHold(sprite: CardSprite): FaceHold {
-  let hold = joinableFaceHold;
-  if (!hold) {
-    const created: FaceHold = {
-      members: new Set(),
-      waiting: new Set(),
-      released: false,
-      timer: setTimeout(() => releaseFaceHold(created), FACE_HOLD_CAP_MS),
-    };
-    hold = joinableFaceHold = created;
-    setTimeout(() => {
-      if (joinableFaceHold === created) joinableFaceHold = null;
-    }, FACE_HOLD_JOIN_MS);
-  }
-  hold.members.add(sprite);
-  hold.waiting.add(sprite);
-  return hold;
-}
-
-function releaseFaceHold(hold: FaceHold): void {
-  if (hold.released) return;
-  hold.released = true;
-  clearTimeout(hold.timer);
-  if (joinableFaceHold === hold) joinableFaceHold = null;
-  for (const sprite of hold.members) sprite.revealHeldFace();
-}
+const PLACEHOLDER_GRACE_MS = 300;
 
 function drawShadowContext(context: GraphicsContext, width: number, height: number): void {
   context.clear();
@@ -143,11 +108,6 @@ export function setCardSpriteTheme(theme: Theme): void {
   for (const style of TINTED_TEXT_STYLES) {
     style.fill = theme.gameTheme.textOnTinted;
   }
-  NAME_STYLE.fill = readableTextColor(
-    theme.gameTheme.cardPlaceholder.fill,
-    theme.gameTheme.canvas.shadow,
-    theme.gameTheme.textOnTinted,
-  );
   updateFoilTheme(theme);
   if (shadowChanged) {
     for (const { context, width, height } of SHADOW_CONTEXTS) {
@@ -171,7 +131,7 @@ function registerTintedTextStyle(style: TextStyle): TextStyle {
   TINTED_TEXT_STYLES.push(style);
   return style;
 }
-const TEXT_RASTER_RESOLUTION = 5;
+const TEXT_RASTER_RESOLUTION = 3;
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -202,18 +162,6 @@ const COUNTER_STYLE = registerTintedTextStyle(
     fill: tintedTextFill(),
   }),
 );
-const NAME_STYLE = new TextStyle({
-  fontFamily: UI_FONT_FAMILY,
-  fontSize: 8,
-  fill: readableTextColor(
-    activeTheme.gameTheme.cardPlaceholder.fill,
-    activeTheme.gameTheme.canvas.shadow,
-    activeTheme.gameTheme.textOnTinted,
-  ),
-  wordWrap: true,
-  wordWrapWidth: CARD_W - 8,
-  align: "center",
-});
 // Not registered as a tinted style: the frame text color is contrast-aware
 // (dark on light tint bars, light on the dark art scrim) and set per-card in
 // `renderFrame`, so each frame Text gets its own cloned style instance.
@@ -332,13 +280,13 @@ function sameCounters(left: Record<string, number>, right: Record<string, number
 type CardStatusKey = keyof Theme["gameTheme"]["cardStatus"];
 interface BadgeRule {
   label: string;
-  test: (card: CardDto) => boolean;
+  test: (card: CardDto, kind: "battlefield" | "hand" | "zone") => boolean;
   colorKey: CardStatusKey;
 }
 const BADGE_RULES: BadgeRule[] = [
   {
     label: `MORPH`,
-    test: (c) => !!c.isFaceDown,
+    test: (c, kind) => kind === "battlefield" && !!c.isFaceDown,
     colorKey: "morph",
   },
   {
@@ -383,8 +331,8 @@ const BADGE_RULES: BadgeRule[] = [
   },
 ];
 
-function badgeRule(card: CardDto): BadgeRule | undefined {
-  return BADGE_RULES.find((rule) => rule.test(card));
+function badgeRule(card: CardDto, kind: "battlefield" | "hand" | "zone"): BadgeRule | undefined {
+  return BADGE_RULES.find((rule) => rule.test(card, kind));
 }
 
 function badgeColor(key: CardStatusKey): number {
@@ -411,6 +359,14 @@ const resolvePTBgColor = (card: CardDto): number => {
   if (debuffed) return hexToNum(pt.debuffed);
   return hexToNum(pt.neutral);
 };
+
+export interface CardSpriteInitialOptions {
+  handRulesView?: boolean;
+  handRulesScale?: number;
+  previewFace?: 0 | 1 | null;
+  onVisualChange?: () => void;
+  graceVisual?: "hide" | "cardBack";
+}
 
 export class CardSprite extends Container {
   private static readonly instances = new Set<CardSprite>();
@@ -489,8 +445,7 @@ export class CardSprite extends Container {
   private railRendered = false;
   private counterContainer: Container;
   private keywordsContainer: Container;
-  private placeholderGfx: Graphics;
-  private nameText: Text;
+  private placeholder: CardPlaceholder;
   private foilRing: Graphics;
   private foilStar: Text;
   private readonly foilSheen: CardFoil;
@@ -508,7 +463,6 @@ export class CardSprite extends Container {
   private orderBadgeContainer: Container;
   private orderBadgeBg: Graphics;
   private orderBadgeText: Text;
-  private etbGlow: Graphics;
   private hoverDebugGfx: Graphics;
   private _imageLoaded = false;
   private _imageSettled = false;
@@ -524,13 +478,21 @@ export class CardSprite extends Container {
   private imageAbort: AbortController | null = null;
   private imageRequestKey: string | null = null;
   private renderTier: CardRenderTier | undefined;
+  private lastSyncedRasterScale = -1;
+  private lastSyncedFlipping = false;
   private ownedImageTexture: Texture | null = null;
   private imageIsArtwork = false;
   private readonly kind: "battlefield" | "hand" | "zone";
   private handRulesFace: HandRulesCardFace | null = null;
   private handRulesView = false;
   private handRulesScreenScale = 1;
-  private faceHold: FaceHold | null = null;
+  private readonly graceVisual: "hide" | "cardBack";
+  private graceBackSpr: Sprite | null = null;
+  private graceBackFallbackGfx: Graphics | null = null;
+  private everLoaded = false;
+  private placeholderGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  private placeholderGraceActive = false;
+  private placeholderGraceElapsed = false;
   private handRulesInteractive = true;
   private handRulesActions: HandActionOption[] = [];
   private onSelectHandRulesAction: ((action: HandActionOption) => void) | null = null;
@@ -550,17 +512,25 @@ export class CardSprite extends Container {
     },
     () => this.previewPresentationReady,
   );
-  constructor(card: CardDto, kind: "battlefield" | "hand" | "zone" = "battlefield") {
+  constructor(
+    card: CardDto,
+    kind: "battlefield" | "hand" | "zone" = "battlefield",
+    initial?: CardSpriteInitialOptions,
+  ) {
     super();
     this.card = card;
     this.kind = kind;
     this.isBattlefield = kind !== "hand";
     this.showsBattlefieldRail = kind === "battlefield";
+    this.graceVisual = initial?.graceVisual ?? "hide";
+    if (initial?.previewFace !== undefined) this.previewFace = initial.previewFace;
+    if (initial?.handRulesScale != null) this.handRulesScreenScale = initial.handRulesScale;
+    if (initial?.onVisualChange) this.onVisualChange = initial.onVisualChange;
     const { width, height } = this.displayDimensions();
     this.cw = width;
     this.ch = height;
     this.eventMode = "static";
-    this.onRender = () => this.syncRasterTier();
+    this.syncRasterHook();
     this.cursor = "pointer";
 
     this.shadowGfx = new Graphics({ context: shadowContext(this.cw, this.ch) });
@@ -582,30 +552,15 @@ export class CardSprite extends Container {
     this.printedChromeContainer = new Container();
     this.contentContainer.addChild(this.printedFaceContainer);
     this.addChild(this.contentContainer);
-    this.placeholderGfx = new Graphics();
-    this.placeholderGfx.roundRect(0, 0, this.cw, this.ch, CARD_RADIUS);
-    this.placeholderGfx.fill({
-      color: hexToNum(activeTheme.gameTheme.cardPlaceholder.fill),
-      alpha: 0.8,
-    });
-    this.placeholderGfx.stroke({
-      color: hexToNum(activeTheme.gameTheme.cardPlaceholder.stroke),
-      width: 1,
-    });
-    this.printedFaceContainer.addChild(this.placeholderGfx);
-    this.nameText = new Text({ text: card.identity.name, style: NAME_STYLE });
-    this.nameText.resolution = TEXT_RASTER_RESOLUTION;
-    this.nameText.anchor.set(0.5);
-    this.nameText.x = this.cw / 2;
-    this.nameText.y = this.ch / 2;
-    this.addChild(this.nameText);
+    this.placeholder = new CardPlaceholder(activeTheme);
+    this.printedFaceContainer.addChild(this.placeholder);
     this.imageMask = new Graphics();
     this.imageMask.roundRect(0, 0, this.cw, this.ch, CARD_RADIUS);
     this.imageMask.fill(hexToNum(activeTheme.gameTheme.canvas.neutral));
+    this.imageMask.visible = false;
     this.printedFaceContainer.addChild(this.imageMask);
     this.imageSpr = new Sprite(Texture.EMPTY);
     this.imageSpr.setSize(this.cw, this.ch);
-    this.imageSpr.mask = this.imageMask;
     this.printedFaceContainer.addChild(this.imageSpr);
     this.liveHighlight = new CardLiveHighlight(() => this.onVisualChange?.());
     this.fitImageToSlot();
@@ -728,9 +683,6 @@ export class CardSprite extends Container {
     this.orderBadgeContainer.addChild(this.orderBadgeText);
     this.orderBadgeContainer.visible = false;
     this.addChild(this.orderBadgeContainer);
-    this.etbGlow = new Graphics();
-    this.etbGlow.visible = false;
-    this.addChild(this.etbGlow);
     this.hoverDebugGfx = new Graphics();
     this.hoverDebugGfx.eventMode = "none";
     this.addChild(this.hoverDebugGfx);
@@ -749,7 +701,9 @@ export class CardSprite extends Container {
         child !== this.ringGfx &&
         child !== this.pulseRing.gfx &&
         child !== this.promptReferenceGfx &&
-        child !== this.contentContainer
+        child !== this.contentContainer &&
+        child !== this.edgeGlowMask &&
+        child !== this.edgeGlowGfx
       ) {
         this.printedChromeContainer.addChild(child);
       }
@@ -761,6 +715,8 @@ export class CardSprite extends Container {
     this.contentContainer.addChild(this.roomDoorsGfx);
     this.contentContainer.addChild(this.printedChromeContainer);
     this.contentContainer.addChild(this.liveHighlight);
+    this.addChild(this.edgeGlowMask);
+    this.addChild(this.edgeGlowGfx);
     this.addChild(this.pulseRing.gfx);
     this.pivot.set(this.cw / 2, this.ch / 2);
     CardSprite.instances.add(this);
@@ -771,7 +727,11 @@ export class CardSprite extends Container {
       });
     }
     this.rebuildDecorations(true);
-    this.loadImage();
+    if (this.kind === "hand" && initial?.handRulesView && !this.hasHiddenIdentity()) {
+      this.setHandRulesView(true);
+    } else {
+      this.loadImage();
+    }
   }
   redrawHoverDebug(): void {
     this.hoverDebugGfx.clear();
@@ -802,7 +762,7 @@ export class CardSprite extends Container {
   private imageKey(card = this.card): string {
     if (this.hasHiddenIdentity(card)) return "hidden";
     const deckCard = this.deckCard(card);
-    const faceIndex = this.previewFace ?? gameCardFaceIndex(card);
+    const faceIndex = this.previewFace ?? gameCardFaceIndex(card, deckCard.layout);
     const style = this.cardStyle(card);
     const tier = this.selectRasterTier();
     return JSON.stringify([
@@ -833,13 +793,18 @@ export class CardSprite extends Container {
     );
   }
 
+  private syncRasterHook(): void {
+    const needed = this.cardStyle() === "frame" || this.handRulesFace != null;
+    this.onRender = needed ? () => this.syncRasterTier() : null;
+  }
+
   private syncRasterTier(): void {
     const scale = this.projectedRasterScale();
-    this.handRulesFace?.setRasterProjection(
-      this.cw * scale,
-      this.ch * scale,
-      this.previewFlipPhase !== "idle",
-    );
+    const flipping = this.previewFlipPhase !== "idle";
+    if (scale === this.lastSyncedRasterScale && flipping === this.lastSyncedFlipping) return;
+    this.lastSyncedRasterScale = scale;
+    this.lastSyncedFlipping = flipping;
+    this.handRulesFace?.setRasterProjection(this.cw * scale, this.ch * scale, flipping);
     const tier = this.selectRasterTier(scale);
     if (tier === this.renderTier) return;
     this.renderTier = tier;
@@ -859,8 +824,9 @@ export class CardSprite extends Container {
   // Scryfall serves horizontal-frame cards as upright 5:7 PNGs — rotate
   // the sprite 90° so the printed art reads in landscape inside the slot.
   private isHorizontal(): boolean {
-    const faceIndex = this.previewFace ?? gameCardFaceIndex(this.card);
-    return isHorizontalGameCard(this.card, this.deckCard().layout, faceIndex);
+    const layout = this.deckCard().layout;
+    const faceIndex = this.previewFace ?? gameCardFaceIndex(this.card, layout);
+    return isHorizontalGameCard(this.card, layout, faceIndex);
   }
   get horizontalFrame(): boolean {
     return this.cw > this.ch;
@@ -894,24 +860,17 @@ export class CardSprite extends Container {
     this.shadowGfx.context = shadowContext(cw, ch);
     this.foilRing.context = foilContext(cw, ch);
     this.updateShadow();
-    this.placeholderGfx.clear();
-    this.placeholderGfx.roundRect(0, 0, cw, ch, CARD_RADIUS);
-    this.placeholderGfx.fill({
-      color: hexToNum(activeTheme.gameTheme.cardPlaceholder.fill),
-      alpha: 0.8,
-    });
-    this.placeholderGfx.stroke({
-      color: hexToNum(activeTheme.gameTheme.cardPlaceholder.stroke),
-      width: 1,
-    });
+    if (this.placeholder.visible) this.syncPlaceholder();
     const neutral = hexToNum(activeTheme.gameTheme.canvas.neutral);
     for (const mask of [this.imageMask, this.frameMask, this.edgeGlowMask]) {
       mask.clear();
       mask.roundRect(0, 0, cw, ch, CARD_RADIUS).fill(neutral);
     }
-    this.nameText.position.set(cw / 2, ch / 2);
     this.foilStar.x = cw - 3;
     this.pivot.set(cw / 2, ch / 2);
+    if (this.contentContainer.filterArea) {
+      this.contentContainer.filterArea.set(0, 0, cw, ch);
+    }
     if (this.promptReferenceColor != null) this.setPromptReference(this.promptReferenceColor);
     this.onReorient?.();
     this.updateHandRulesFace();
@@ -958,14 +917,75 @@ export class CardSprite extends Container {
     else this.imageSpr.setSize(visualW, visualH);
   }
   private async loadImage(key = this.imageKey()): Promise<void> {
+    const hidden = this.hasHiddenIdentity();
+    if (this.handRulesView && !hidden) {
+      this.imageAbort?.abort();
+      this.imageAbort = null;
+      this.imageRequestKey = null;
+      this._imageSettled = false;
+      this._imageLoaded = false;
+      this.imageSpr.texture = Texture.EMPTY;
+      this.foilSheen.setTexture(null);
+      this.liveHighlight.setSource(null);
+      this.ownedImageTexture?.destroy(true);
+      this.ownedImageTexture = null;
+      this.imageIsArtwork = false;
+      this.syncHandFaceVisibility();
+      if (this.reapplyOrientation()) this.rebuildDecorations(true);
+      return;
+    }
     if (key === this.imageRequestKey) return;
     this.imageRequestKey = key;
     const generation = ++this.loadGeneration;
     this.imageAbort?.abort();
+    const card = this.card;
+    const deckCard = hidden ? undefined : this.deckCard();
+    const style = this.cardStyle();
+    const custom = style !== "realistic" && !hidden;
+    const faceIndex = this.previewFace ?? gameCardFaceIndex(card, deckCard?.layout);
+    const tier = this.selectRasterTier();
+    this.renderTier = tier;
+    if (!hidden && deckCard) {
+      if (custom && style === "art") {
+        const cached = peekCardTexture(deckCard, "art", faceIndex);
+        if (cached) {
+          this.imageAbort = null;
+          this._imageSettled = true;
+          if (this.reapplyOrientation()) this.rebuildDecorations(true);
+          this.showImage(cached, false, true);
+          return;
+        }
+      } else if (custom) {
+        const cached = peekAnyRenderedCard({ card, deckCard, faceIndex }, { tier });
+        if (cached) {
+          let cachedTexture: Texture;
+          try {
+            cachedTexture = createGeneratedCardTexture(cached.raster);
+          } finally {
+            releaseCardRaster(cached.raster);
+          }
+          if (cached.exact) {
+            this.imageAbort = null;
+            this._imageSettled = true;
+          }
+          if (this.reapplyOrientation()) this.rebuildDecorations(true);
+          this.showImage(cachedTexture, true, false);
+          if (cached.exact) return;
+        }
+      } else {
+        const cached = peekCardTexture(deckCard, "full", faceIndex);
+        if (cached) {
+          this.imageAbort = null;
+          this._imageSettled = true;
+          if (this.reapplyOrientation()) this.rebuildDecorations(true);
+          this.showImage(cached, false, false);
+          return;
+        }
+      }
+    }
     const controller = new AbortController();
     this.imageAbort = controller;
     this._imageSettled = false;
-    const hidden = this.hasHiddenIdentity();
     if (hidden) {
       this.imageSpr.texture = Texture.EMPTY;
       this.foilSheen.setTexture(null);
@@ -975,17 +995,8 @@ export class CardSprite extends Container {
       this.imageIsArtwork = false;
       this._imageLoaded = false;
     }
-    this.nameText.text = hidden ? "" : this.card.identity.name;
     this.syncHandFaceVisibility();
     if (this.reapplyOrientation()) this.rebuildDecorations(true);
-
-    const card = this.card;
-    const deckCard = hidden ? undefined : this.deckCard();
-    const style = this.cardStyle();
-    const custom = style !== "realistic" && !hidden;
-    const faceIndex = this.previewFace ?? gameCardFaceIndex(card);
-    const tier = this.selectRasterTier();
-    this.renderTier = tier;
     let texture: Texture;
     let owned = false;
     let artwork = false;
@@ -1037,6 +1048,7 @@ export class CardSprite extends Container {
     }
     this._imageSettled = true;
     if (texture === Texture.EMPTY) {
+      this.imageRequestKey = null;
       this.imageSpr.texture = Texture.EMPTY;
       this.foilSheen.setTexture(null);
       this.liveHighlight.setSource(null);
@@ -1181,6 +1193,7 @@ export class CardSprite extends Container {
       };
       this.handRulesFace.setActions(this.handRulesActions, this.onSelectHandRulesAction);
       this.handRulesFace.setHighlightedEffect(this.handRulesHighlight);
+      this.syncRasterHook();
     } else {
       this.handRulesFace.visible = active;
       if (active) this.updateHandRulesFace();
@@ -1188,47 +1201,117 @@ export class CardSprite extends Container {
     this.syncHandFaceVisibility();
     this.updateHandControls();
     this.refreshCardRadiusChrome();
+    if (!active && this.imageRequestKey === null) void this.loadImage();
   }
-  // Cards that start waiting together appear together, never one by one.
-  private holdUntilFaceReady(pending: boolean): void {
-    const hold = this.faceHold;
-    if (!pending) {
-      if (hold && !hold.released) {
-        hold.waiting.delete(this);
-        if (hold.waiting.size > 0) {
-          this.renderable = false;
-          return;
-        }
-        releaseFaceHold(hold);
+  private syncPlaceholder(): void {
+    const hidden = this.hasHiddenIdentity();
+    this.placeholder.sync({
+      card: this.card,
+      deckCard: hidden ? undefined : this.deckCard(),
+      faceIndex: this.previewFace ?? gameCardFaceIndex(this.card),
+      width: this.cw,
+      height: this.ch,
+      hidden,
+      theme: activeTheme,
+    });
+  }
+
+  private clearPlaceholderGrace(): void {
+    if (this.placeholderGraceTimer) {
+      clearTimeout(this.placeholderGraceTimer);
+      this.placeholderGraceTimer = null;
+    }
+    this.placeholderGraceActive = false;
+  }
+
+  private hideGraceBack(): void {
+    if (this.graceBackSpr) this.graceBackSpr.visible = false;
+    if (this.graceBackFallbackGfx) this.graceBackFallbackGfx.visible = false;
+  }
+
+  private showGraceBack(): void {
+    const tex = peekCardBack();
+    if (tex) {
+      if (!this.graceBackSpr) {
+        this.graceBackSpr = new Sprite(tex);
+        this.graceBackSpr.eventMode = "none";
+        this.printedFaceContainer.addChild(this.graceBackSpr);
+      } else if (this.graceBackSpr.texture !== tex) {
+        this.graceBackSpr.texture = tex;
       }
-      this.faceHold = null;
-      this.renderable = true;
+      this.graceBackSpr.position.set(0, 0);
+      this.graceBackSpr.setSize(this.cw, this.ch);
+      this.graceBackSpr.visible = true;
+      if (this.graceBackFallbackGfx) this.graceBackFallbackGfx.visible = false;
       return;
     }
-    if (hold?.released) {
-      this.renderable = true;
-      return;
+    if (!this.graceBackFallbackGfx) {
+      this.graceBackFallbackGfx = new Graphics();
+      this.graceBackFallbackGfx.eventMode = "none";
+      this.printedFaceContainer.addChild(this.graceBackFallbackGfx);
     }
-    if (hold) hold.waiting.add(this);
-    else this.faceHold = joinFaceHold(this);
-    this.renderable = false;
+    this.graceBackFallbackGfx
+      .clear()
+      .roundRect(0, 0, this.cw, this.ch, CARD_RADIUS)
+      .fill({ color: hexToNum(activeTheme.gameTheme.canvas.shadow) })
+      .stroke({ color: hexToNum(activeTheme.gameTheme.canvas.neutral), width: 1.5, alpha: 0.45 });
+    this.graceBackFallbackGfx.visible = true;
+    void loadCardBack()
+      .then(() => {
+        if (this.destroyed || !this.placeholderGraceActive) return;
+        this.showGraceBack();
+        this.onVisualChange?.();
+      })
+      .catch(() => undefined);
   }
-  revealHeldFace(): void {
-    if (this.destroyed) return;
-    this.renderable = true;
-    this.onVisualChange?.();
-  }
+
   private syncHandFaceVisibility(): void {
     const hidden = this.hasHiddenIdentity();
     const ready = !hidden && this.handRulesFace?.imageReady === true;
     const pending = !hidden && this.handRulesView && !ready;
-    this.holdUntilFaceReady(pending);
+    const hasFace = (this.handRulesView && ready) || (!pending && this._imageLoaded);
+    if (hasFace) {
+      this.everLoaded = true;
+      this.clearPlaceholderGrace();
+      this.hideGraceBack();
+      this.renderable = true;
+    } else if (!this.everLoaded && !this.placeholderGraceElapsed && !hidden) {
+      if (!this.placeholderGraceActive && !this.placeholderGraceTimer) {
+        this.placeholderGraceActive = true;
+        this.renderable = this.graceVisual === "cardBack";
+        this.placeholderGraceTimer = setTimeout(() => {
+          this.placeholderGraceTimer = null;
+          this.placeholderGraceActive = false;
+          this.placeholderGraceElapsed = true;
+          if (this.destroyed) return;
+          this.hideGraceBack();
+          this.renderable = true;
+          this.syncHandFaceVisibility();
+          this.onVisualChange?.();
+        }, PLACEHOLDER_GRACE_MS);
+      }
+      if (this.graceVisual === "cardBack") {
+        this.renderable = true;
+        this.showGraceBack();
+      } else {
+        this.hideGraceBack();
+      }
+    } else {
+      this.clearPlaceholderGrace();
+      this.hideGraceBack();
+      this.renderable = true;
+    }
     this.printedFaceContainer.visible = hidden || !this.handRulesView || pending;
     this.printedChromeContainer.visible = hidden || !this.handRulesView;
     this.imageSpr.visible = this._imageLoaded && !pending;
-    this.imageMask.visible = this.imageSpr.visible;
-    this.placeholderGfx.visible = !this.imageSpr.visible;
-    this.nameText.visible = !hidden && !this.imageSpr.visible;
+    const needsImageMask =
+      this.imageSpr.visible &&
+      (this.imageIsArtwork || this.compactSquare || this.ownedImageTexture !== null);
+    this.imageSpr.mask = needsImageMask ? this.imageMask : null;
+    this.imageMask.visible = needsImageMask;
+    this.placeholder.visible =
+      !this.placeholderGraceActive && this.printedFaceContainer.visible && !this.imageSpr.visible;
+    if (this.placeholder.visible) this.syncPlaceholder();
     if (this.handRulesFace) {
       this.handRulesFace.visible = !hidden && ready && (this.handRulesView || !this._imageLoaded);
     }
@@ -1342,6 +1425,12 @@ export class CardSprite extends Container {
     this.handRulesHighlight = text;
     this.handRulesFace?.setHighlightedEffect(text);
   }
+  triggerHandRulesHighlightFlash(): void {
+    this.handRulesFace?.triggerHighlightFlash();
+  }
+  get isHandRulesAnimating(): boolean {
+    return this.handRulesView && this.handRulesFace?.animating === true;
+  }
   scrollHandRules(delta: number, mode: number, x: number, y: number): boolean {
     if (!this.handRulesFace?.visible) return false;
     this.handRulesFace.scrollBy(delta, mode, x, y);
@@ -1393,16 +1482,7 @@ export class CardSprite extends Container {
   }
 
   private redrawTheme(): void {
-    this.placeholderGfx.clear();
-    this.placeholderGfx.roundRect(0, 0, this.cw, this.ch, CARD_RADIUS);
-    this.placeholderGfx.fill({
-      color: hexToNum(activeTheme.gameTheme.cardPlaceholder.fill),
-      alpha: 0.8,
-    });
-    this.placeholderGfx.stroke({
-      color: hexToNum(activeTheme.gameTheme.cardPlaceholder.stroke),
-      width: 1,
-    });
+    if (this.placeholder.visible) this.syncPlaceholder();
     const neutral = hexToNum(activeTheme.gameTheme.canvas.neutral);
     for (const mask of [this.imageMask, this.frameMask, this.edgeGlowMask]) {
       mask.clear();
@@ -1414,6 +1494,8 @@ export class CardSprite extends Container {
   }
 
   restyle(): void {
+    this.lastSyncedRasterScale = -1;
+    this.syncRasterHook();
     this.rebuildDecorations(true);
     this.loadImage();
   }
@@ -1501,7 +1583,9 @@ export class CardSprite extends Container {
   }
 
   get imageSettled(): boolean {
-    return this._imageSettled;
+    return this.handRulesView && !this.hasHiddenIdentity()
+      ? this.handRulesFace?.settled === true
+      : this._imageSettled;
   }
 
   /**
@@ -1528,7 +1612,7 @@ export class CardSprite extends Container {
       card.basePower !== previous.basePower ||
       card.baseToughness !== previous.baseToughness ||
       card.damage !== previous.damage;
-    const badgeChanged = badgeRule(card) !== badgeRule(previous);
+    const badgeChanged = badgeRule(card, this.kind) !== badgeRule(previous, this.kind);
     const countersChanged = !sameCounters(card.counters, previous.counters);
     const keywordsChanged = !sameStrings(card.keywords, previous.keywords);
     const filterChanged =
@@ -1607,9 +1691,10 @@ export class CardSprite extends Container {
   }
   private updateEdgeGlow(): void {
     const card = this.card;
-    const attacking = this.isBattlefield && !!card.isAttacking;
+    const onBattlefield = this.kind === "battlefield";
+    const attacking = onBattlefield && !!card.isAttacking;
     const sick =
-      this.isBattlefield &&
+      onBattlefield &&
       !!card.summoningSick &&
       (card.types?.some((t) => t.toLowerCase() === "creature") ?? false);
     this.edgeGlowGfx.clear();
@@ -1691,13 +1776,7 @@ export class CardSprite extends Container {
     }
   }
   destroy(options?: DestroyOptions): void {
-    const hold = this.faceHold;
-    this.faceHold = null;
-    if (hold && !hold.released) {
-      hold.members.delete(this);
-      hold.waiting.delete(this);
-      if (hold.waiting.size === 0) releaseFaceHold(hold);
-    }
+    this.clearPlaceholderGrace();
     this.loadGeneration++;
     this.previewFlipGeneration += 1;
     this.previewFlip.cancel();
@@ -1708,7 +1787,14 @@ export class CardSprite extends Container {
     this.foilSheen.destroy();
     this.handRulesFace?.destroy({ children: true });
     this.handRulesFace = null;
+    this.placeholder.parent?.removeChild(this.placeholder);
+    this.placeholder.destroy({ children: true });
     this.liveHighlight.destroy();
+    if (this.graceBackSpr) {
+      this.graceBackSpr.texture = Texture.EMPTY;
+      this.graceBackSpr = null;
+    }
+    this.graceBackFallbackGfx = null;
     this.imageSpr.texture = Texture.EMPTY;
     this.ownedImageTexture?.destroy(true);
     this.ownedImageTexture = null;
@@ -1744,17 +1830,19 @@ export class CardSprite extends Container {
    *  board tick. */
   private updateCardFilter(): void {
     const card = this.card;
+    const onBattlefield = this.kind === "battlefield";
     const sick =
-      this.isBattlefield &&
+      onBattlefield &&
       !!card.summoningSick &&
       (card.types?.some((t) => t.toLowerCase() === "creature") ?? false);
-    const phased = this.isBattlefield && !!card.phasedOut;
+    const phased = onBattlefield && !!card.phasedOut;
     // Rebuild only when the state changes — updateCardContent runs every tick.
     const key = this.ignored ? "ignored" : sick ? "sick" : phased ? "phased" : "none";
     if (key === this.lastFilterKey) return;
     this.lastFilterKey = key;
     if (key === "none") {
-      this.contentContainer.filters = [];
+      this.contentContainer.filters = null;
+      this.contentContainer.filterArea = undefined;
       return;
     }
     if (!this.sickFilter) this.sickFilter = new ColorMatrixFilter();
@@ -1768,6 +1856,7 @@ export class CardSprite extends Container {
     } else {
       f.saturate(SUMMONING_FILTER.phasedSaturate, false);
     }
+    this.contentContainer.filterArea = new Rectangle(0, 0, this.cw, this.ch);
     this.contentContainer.filters = [f];
   }
   setIgnored(active: boolean): void {
@@ -1859,24 +1948,6 @@ export class CardSprite extends Container {
     shown.forEach((kw) => addChip(truncateChipLabel(kw)));
     if (hidden > 0) addChip(`+${hidden}`);
   }
-  setEntryGlowAlpha(alpha: number): void {
-    if (alpha <= 0) {
-      if (this.etbGlow.visible) {
-        this.etbGlow.visible = false;
-        this.etbGlow.clear();
-      }
-      return;
-    }
-    this.etbGlow.visible = true;
-    this.etbGlow.clear();
-    this.etbGlow.roundRect(-2, -2, this.cw + 4, this.ch + 4, CARD_RADIUS + 2);
-    this.etbGlow.stroke({
-      color: hexToNum(activeTheme.gameTheme.cardRing),
-      width: 3,
-      alpha,
-    });
-  }
-
   private stackBadgeTap: (() => void) | null = null;
 
   setStackBadgeInteractive(onTap: (() => void) | null): void {
@@ -1968,7 +2039,7 @@ export class CardSprite extends Container {
       this.ch - th - 3 - (this.frameTypeBandH > 0 ? this.frameTypeBandH + 1 : 0) + th / 2;
   }
   private updateBadge(): void {
-    const rule = badgeRule(this.card);
+    const rule = badgeRule(this.card, this.kind);
     if (!rule) {
       this.badgeContainer.visible = false;
       return;
@@ -2407,6 +2478,15 @@ export class CardSprite extends Container {
       color: hexToNum(activeTheme.gameTheme.pt.lethal),
       alpha: DOOMED_FILL_ALPHA,
     });
+  }
+  withShadowHidden<T>(fn: () => T): T {
+    const prev = this.shadowGfx.visible;
+    this.shadowGfx.visible = false;
+    try {
+      return fn();
+    } finally {
+      this.shadowGfx.visible = prev;
+    }
   }
   private cardRadius(): number {
     return this.usesHandRulesView ? rulesCardRadius(this.cw, this.ch) : CARD_RADIUS;

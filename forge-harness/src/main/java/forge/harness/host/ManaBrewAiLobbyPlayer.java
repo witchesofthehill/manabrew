@@ -8,6 +8,7 @@ import forge.game.player.PlayerController;
 import forge.game.spellability.SpellAbility;
 
 import java.util.List;
+import java.util.Set;
 
 public final class ManaBrewAiLobbyPlayer extends LobbyPlayerAi {
     private final ManaBrewInteractiveSession session;
@@ -36,6 +37,21 @@ public final class ManaBrewAiLobbyPlayer extends LobbyPlayerAi {
                 final ManaBrewInteractiveSession session) {
             super(player.getGame(), player, lobbyPlayer);
             this.session = session;
+        }
+
+        @Override
+        public Player chooseStartingPlayer(final boolean isFirstGame) {
+            final List<Player> players = getGame().getPlayers();
+            if (!isFirstGame || players.size() <= 1) {
+                return super.chooseStartingPlayer(isFirstGame);
+            }
+            final Set<Integer> humans = session.humanSeats();
+            if (humans.isEmpty()) {
+                return super.chooseStartingPlayer(isFirstGame);
+            }
+            final int firstHumanSeat = humans.iterator().next();
+            final Player chooser = session.awaitFirstPlayerRoll(firstHumanSeat, players);
+            return chooser.isAI() ? chooser : session.awaitStartingPlayerChoice(chooser, players);
         }
 
         @Override

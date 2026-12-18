@@ -91,7 +91,7 @@ export class BattlefieldDividers {
   }
   setTheme(theme: Theme): void {
     this.theme = theme;
-    this.fogGradRight = this.fogGradLeft = this.fogAuraGradRight = this.fogAuraGradLeft = null;
+    this.destroyFogGradients();
     for (const group of this.fogParticleGroups)
       for (const particle of group.particles) this.paintFogParticle(particle);
   }
@@ -298,10 +298,19 @@ export class BattlefieldDividers {
       },
     );
   }
+  private destroyFogGradients(): void {
+    this.fogGradRight?.destroy();
+    this.fogGradLeft?.destroy();
+    this.fogAuraGradRight?.destroy();
+    this.fogAuraGradLeft?.destroy();
+    this.fogGradRight = this.fogGradLeft = this.fogAuraGradRight = this.fogAuraGradLeft = null;
+  }
+
   destroy(): void {
     gsap.killTweensOf(this.fogAuraGfx);
     for (const group of this.fogParticleGroups)
       for (const particle of group.particles) gsap.killTweensOf(particle.dot);
+    this.destroyFogGradients();
     this.root.destroy({ children: true });
   }
 }

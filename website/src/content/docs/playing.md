@@ -20,9 +20,10 @@ is checked live:
 - An **unsupported** badge marks cards the Manabrew engine can't run yet - the
   deck still saves, but those cards won't behave correctly in a game.
 - For Commander decks, the editor shows detected **combos** (via Commander
-  Spellbook), **Game Changers**, and an estimated **bracket**: brackets 2–4
-  are assessed automatically from Game Changer count, mass land denial, and
-  early infinite combos; brackets 1 and 5 are yours to declare.
+  Spellbook), **Game Changers**, and an estimated **bracket**: brackets 2–5
+  are assessed automatically from Game Changer count, fast mana Game
+  Changers, mass land denial, two-card combos, and extra-turn cards; bracket
+  1 is yours to declare.
 
 Decks are stored locally in your browser (or the desktop app's local storage)
 

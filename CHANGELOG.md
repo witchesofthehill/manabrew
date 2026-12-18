@@ -1,5 +1,53 @@
 # Changelog
 
+## [3.106.0](https://github.com/witchesofthehill/manabrew/compare/v3.105.0...v3.106.0) (2026-12-17)
+
+### Features
+
+* ui performance and improvements ([#1336](https://github.com/witchesofthehill/manabrew/issues/1336)) ([7b9826b](https://github.com/witchesofthehill/manabrew/commit/7b9826b1ce77a697da2dd7a6b7ea9b73cc40ac76))
+
+## [3.105.0](https://github.com/witchesofthehill/manabrew/compare/v3.104.0...v3.105.0) (2026-12-16)
+
+### Features
+
+* **decks:** add experimental web play links ([#1321](https://github.com/witchesofthehill/manabrew/issues/1321)) ([d35e2df](https://github.com/witchesofthehill/manabrew/commit/d35e2dfa66c8dc13ee6ab1b9e05bf9c61677cfe4))
+
+## [3.104.0](https://github.com/witchesofthehill/manabrew/compare/v3.103.0...v3.104.0) (2026-12-15)
+
+### Features
+
+* **deck:** apply 2026-12-14 commander bracket rules ([#1337](https://github.com/witchesofthehill/manabrew/issues/1337)) ([ffe20b5](https://github.com/witchesofthehill/manabrew/commit/ffe20b5925bc427dc72aad904806329653394d06))
+
+## [3.103.0](https://github.com/witchesofthehill/manabrew/compare/v3.102.5...v3.103.0) (2026-12-13)
+
+### Features
+
+* centurion commander ([#1335](https://github.com/witchesofthehill/manabrew/issues/1335)) ([6de63c9](https://github.com/witchesofthehill/manabrew/commit/6de63c982f926686c092938e69ad39a79e298492))
+
+## [3.102.5](https://github.com/witchesofthehill/manabrew/compare/v3.102.4...v3.102.5) (2026-12-13)
+
+### Fixes
+
+* clara oswald ([#1334](https://github.com/witchesofthehill/manabrew/issues/1334)) ([9c96d49](https://github.com/witchesofthehill/manabrew/commit/9c96d49f4aa364ed1bf2902c003c3d0d4f195fc9))
+
+## [3.102.4](https://github.com/witchesofthehill/manabrew/compare/v3.102.3...v3.102.4) (2026-12-13)
+
+### Fixes
+
+* goblin cost reduction ([#1331](https://github.com/witchesofthehill/manabrew/issues/1331)) ([bc29db6](https://github.com/witchesofthehill/manabrew/commit/bc29db69bf0bd7ef2d9ebbd15241700c7ad45a13))
+
+## [3.102.3](https://github.com/witchesofthehill/manabrew/compare/v3.102.2...v3.102.3) (2026-12-13)
+
+### Fixes
+
+* blacklotus ([#1315](https://github.com/witchesofthehill/manabrew/issues/1315)) ([fdd43ae](https://github.com/witchesofthehill/manabrew/commit/fdd43ae81bf3e0f84f97c91b7bc2c861670f7fee))
+
+## [3.102.2](https://github.com/witchesofthehill/manabrew/compare/v3.102.1...v3.102.2) (2026-12-13)
+
+### Fixes
+
+* **ci:** publish SideStore after final deploy ([#1327](https://github.com/witchesofthehill/manabrew/issues/1327)) ([1811594](https://github.com/witchesofthehill/manabrew/commit/18115948ab96f046873152eb2afabc0b13ceaa22))
+
 ## [3.102.1](https://github.com/witchesofthehill/manabrew/compare/v3.102.0...v3.102.1) (2026-12-09)
 
 ### Fixes

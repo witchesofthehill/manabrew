@@ -57,6 +57,9 @@ export const STACK_SEED_TTL_MS = 1000;
 export const HAND_ACTIONS_GAP_PX = 15;
 export const FPS_SAMPLE_INTERVAL_MS = 500;
 export const PIXI_MAX_FPS = 60;
+// Pixi v8 Ticker truncates elapsed ms with `| 0` before checking `< 1000 / maxFPS`,
+// dropping 16.67ms frames to 30fps at 60Hz when set to 60.
+export const PIXI_TICKER_MAX_FPS = 63;
 
 export const BATTLEFIELD_LERP = 0.15;
 export const HAND_LERP = 0.18;
@@ -74,9 +77,6 @@ export const SNAP_HAND_SCALE = 0.002;
 // Side-by-side spacing of multiple blockers sharing one attacker, as a fraction
 // of card width.
 export const COMBAT_STAGE_FAN_FRAC = 0.7;
-
-export const DAMAGE_SHAKE_FRAMES = 14;
-export const DAMAGE_SHAKE_AMP_PX = 4;
 
 export const FLOATER_LIFETIME_FRAMES = 48;
 export const FLOATER_RISE_PER_FRAME = 0.7;

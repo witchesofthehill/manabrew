@@ -86,9 +86,9 @@ export class RulesPreviewBody {
     this.changed = changed;
     this.cancelPress = cancelPress;
     this.beginInteraction = beginInteraction;
-    this.textViewport.mask = this.mask;
+    this.mask.visible = false;
+    this.markerMask.visible = false;
     this.textViewport.addChild(this.content);
-    this.markerViewport.mask = this.markerMask;
     this.markerViewport.addChild(this.markerContent);
     this.scroller.addChild(this.markerViewport, this.textViewport);
     this.container.addChild(
@@ -326,8 +326,12 @@ export class RulesPreviewBody {
       if (right > left) this.mask.rect(left, top, right - left, height);
     }
     this.mask.fill(hexToNum(this.frame.paper));
+    const needsTextMask = this.contentHeight > this.usableHeight || exclusions.length > 0;
+    this.textViewport.mask = needsTextMask ? this.mask : null;
+    this.mask.visible = needsTextMask;
     if (this.sagaRail) {
       this.markerMask
+        .clear()
         .rect(
           this.sagaRail.marker.x + this.contentX,
           this.bodyTop,
@@ -336,6 +340,9 @@ export class RulesPreviewBody {
         )
         .fill(hexToNum(this.frame.paper));
     }
+    const needsMarkerMask = !!this.sagaRail && this.contentHeight > this.usableHeight;
+    this.markerViewport.mask = needsMarkerMask ? this.markerMask : null;
+    this.markerMask.visible = needsMarkerMask;
     this.setScroll(this.scrollOffset);
   }
 

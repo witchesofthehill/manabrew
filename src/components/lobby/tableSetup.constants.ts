@@ -55,6 +55,11 @@ export const FORMATS: {
     description: `100-card singleton, 30 life, commons`,
   },
   {
+    value: "Centurion",
+    label: `Centurion`,
+    description: `100-card singleton, 25 life, Lesson sideboard`,
+  },
+  {
     value: "Brawl",
     label: `Brawl`,
     description: `60-card singleton, 25 life`,

@@ -823,7 +823,7 @@ public final class InteractiveSnapshotExtractor {
         dto.ownerId = "player-" + ownerIndex;
         final Player owner = card.getOwner();
         if (card.isCommander() && owner != null) {
-            dto.commanderTax = 2 * owner.getCommanderCast(card);
+            dto.commanderTax = 2 * owner.getCommanderTaxCasts(card);
         }
         dto.tapped = card.isTapped();
         final List<KeywordInterface> keywords = card.getKeywords();

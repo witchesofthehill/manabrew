@@ -256,8 +256,7 @@ interface ArrowEntry {
   arrow: ArrowDef | null;
   animation: ArrowAnimation | null;
   gradKey: string;
-  underGrad: FillGradient | null;
-  coreGrad: FillGradient | null;
+  painterlyGrad: FillGradient | null;
 }
 
 const HINT_ICON_SIZE = 26;
@@ -277,7 +276,7 @@ export class ArrowLayer {
   constructor() {
     this.root = new Container();
     this.root.zIndex = ARROW_Z_INDEX;
-    this.root.sortableChildren = true;
+    this.root.interactiveChildren = false;
   }
 
   get graphics(): Container {
@@ -308,8 +307,7 @@ export class ArrowLayer {
 
   destroy(): void {
     for (const entry of this.pool) {
-      entry.underGrad?.destroy();
-      entry.coreGrad?.destroy();
+      entry.painterlyGrad?.destroy();
       entry.root.destroy({ children: true });
     }
     this.pool = [];
@@ -344,8 +342,7 @@ export class ArrowLayer {
         arrow: null,
         animation: null,
         gradKey: "",
-        underGrad: null,
-        coreGrad: null,
+        painterlyGrad: null,
       });
     }
   }
@@ -476,23 +473,15 @@ export class ArrowLayer {
       );
 
     const gradKey = `${ax1.toFixed(1)},${ay1.toFixed(1)},${ax2.toFixed(1)},${ay2.toFixed(1)},${hue}`;
-    if (entry.gradKey !== gradKey || !entry.underGrad || !entry.coreGrad) {
-      entry.underGrad?.destroy();
-      entry.coreGrad?.destroy();
-      entry.underGrad = new FillGradient({
-        type: "linear",
-        start: { x: ax1, y: ay1 },
-        end: { x: ax2, y: ay2 },
-      });
-      entry.coreGrad = new FillGradient({
+    if (entry.gradKey !== gradKey || !entry.painterlyGrad) {
+      entry.painterlyGrad?.destroy();
+      entry.painterlyGrad = new FillGradient({
         type: "linear",
         start: { x: ax1, y: ay1 },
         end: { x: ax2, y: ay2 },
       });
       for (const [stop, alpha] of PAINTERLY_GRADIENT_STOPS) {
-        const color = hueWithAlpha(hue, alpha);
-        entry.underGrad.addColorStop(stop, color);
-        entry.coreGrad.addColorStop(stop, color);
+        entry.painterlyGrad.addColorStop(stop, hueWithAlpha(hue, alpha));
       }
       entry.gradKey = gradKey;
     }
@@ -501,7 +490,7 @@ export class ArrowLayer {
       .moveTo(curve.p0.x, curve.p0.y)
       .bezierCurveTo(curve.c1.x, curve.c1.y, curve.c2.x, curve.c2.y, curve.p1.x, curve.p1.y)
       .stroke({
-        fill: entry.underGrad,
+        fill: entry.painterlyGrad,
         width: PAINTERLY_UNDER_WIDTH,
         alpha: PAINTERLY_UNDER_ALPHA,
         cap: "round",
@@ -511,7 +500,7 @@ export class ArrowLayer {
       .moveTo(curve.p0.x, curve.p0.y)
       .bezierCurveTo(curve.c1.x, curve.c1.y, curve.c2.x, curve.c2.y, curve.p1.x, curve.p1.y)
       .stroke({
-        fill: entry.coreGrad,
+        fill: entry.painterlyGrad,
         width: PAINTERLY_CORE_WIDTH,
         cap: "round",
         join: "round",
@@ -660,18 +649,22 @@ export class ArrowLayer {
         join: "round",
       });
 
+    let hasSegments = false;
     let previous = points[0]!;
     if (drawing) gfx.moveTo(previous.x, previous.y);
     for (let index = 1; index < points.length; index += 1) {
       const current = points[index]!;
       const segmentLength = Math.hypot(current.x - previous.x, current.y - previous.y);
       if (segmentLength <= remaining) {
-        if (drawing) gfx.lineTo(current.x, current.y);
+        if (drawing) {
+          gfx.lineTo(current.x, current.y);
+          hasSegments = true;
+        }
         remaining -= segmentLength;
       } else {
         if (drawing) {
           gfx.lineTo(current.x, current.y);
-          stroke();
+          hasSegments = true;
         }
         drawing = !drawing;
         remaining = drawing ? style.dash : style.gap;
@@ -679,7 +672,7 @@ export class ArrowLayer {
       }
       previous = current;
     }
-    if (drawing) stroke();
+    if (hasSegments) stroke();
   }
 
   private drawPlacementSlot(entry: ArrowEntry, arrow: ArrowDef): void {
@@ -696,6 +689,7 @@ export class ArrowLayer {
     const cycle = SLOT_DASH + SLOT_GAP;
     let dist = 0;
     let prev = pts[0]!;
+    let hasSegments = false;
     for (let i = 1; i < pts.length; i += 1) {
       const cur = pts[i]!;
       const segLen = Math.hypot(cur.x - prev.x, cur.y - prev.y);
@@ -712,18 +706,21 @@ export class ArrowLayer {
         if (inDash) {
           gfx.moveTo(prev.x + ux * pos, prev.y + uy * pos);
           gfx.lineTo(prev.x + ux * (pos + step), prev.y + uy * (pos + step));
-          gfx.stroke({
-            color,
-            width: SLOT_STROKE_WIDTH,
-            alpha: SLOT_ALPHA,
-            cap: "round",
-            join: "round",
-          });
+          hasSegments = true;
         }
         pos += step;
         dist = (dist + step) % cycle;
       }
       prev = cur;
+    }
+    if (hasSegments) {
+      gfx.stroke({
+        color,
+        width: SLOT_STROKE_WIDTH,
+        alpha: SLOT_ALPHA,
+        cap: "round",
+        join: "round",
+      });
     }
   }
 

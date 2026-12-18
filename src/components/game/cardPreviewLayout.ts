@@ -1,6 +1,7 @@
 import { GAME_CARD_SIZES, IN_GAME_CARD_PREVIEW_SCALES } from "./game.constants";
 import type { InGameCardPreviewSize } from "@/stores/usePreferencesStore";
 import { getSafeAreaInsets } from "@/lib/safeArea";
+import type { PreviewPlacement } from "@/lib/cardPreview";
 
 const { width: CARD_W, height: CARD_H } = GAME_CARD_SIZES.preview;
 const ACTIONS_PANEL_W = 220;
@@ -8,7 +9,7 @@ export const CARD_PREVIEW_ANCHOR_GAP = 12;
 export const CARD_PREVIEW_EDGE_PAD = 8;
 
 export interface PreviewLayoutInput {
-  placement: "auto" | "top-center" | "pinned";
+  placement: PreviewPlacement | "center";
   anchorRect: DOMRect | null;
   mouseX: number;
   mouseY: number;
@@ -112,6 +113,10 @@ export function computePreviewLayout(input: PreviewLayoutInput): PreviewLayout {
     cardLeft = viewRight - cardWidth - 16;
     top = viewTop + 80;
     panelSide = "left";
+  } else if (placement === "center") {
+    cardLeft = (viewLeft + viewRight - totalWidth) / 2;
+    top = (viewTop + viewBottom - cardHeight) / 2;
+    panelSide = "right";
   } else if (placement === "top-center" && anchorRect) {
     cardLeft = anchorRect.left + anchorRect.width / 2 - cardWidth / 2;
     top = Math.max(

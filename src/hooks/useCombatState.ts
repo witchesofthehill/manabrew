@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { CardDto } from "@/protocol/game";
 import type { Prompt } from "@/protocol";
 import type { PromptOutput } from "@/protocol";
@@ -29,6 +29,8 @@ interface UseCombatStateOptions {
   /** True once the engine's gameView carries the locked-in blocks. Used to
    *  hand local pending blocks over to the engine without a one-frame gap. */
   engineHasBlocks: boolean;
+  engineHasAttackers: boolean;
+  inCombat: boolean;
 }
 
 export function useCombatState({
@@ -40,6 +42,8 @@ export function useCombatState({
   targetableCardIds,
   targetablePlayerIds,
   engineHasBlocks,
+  engineHasAttackers,
+  inCombat,
 }: UseCombatStateOptions) {
   const [pendingAttackers, setPendingAttackers] = useState<string[]>([]);
   const [attackAssignments, setAttackAssignments] = useState<
@@ -59,7 +63,6 @@ export function useCombatState({
   if (prevPromptType !== promptType) {
     setPrevPromptType(promptType);
     setPendingAttackers([]);
-    setAttackAssignments([]);
     setPendingAttacker(null);
     setPendingBlocker(null);
     setAttackDefenderId(null);
@@ -67,21 +70,36 @@ export function useCombatState({
     if (promptType === "chooseBlockers") setBlockAssignments([]);
   }
 
-  // Engine handoff: once the gameView carries the locked-in blocks, drop the
-  // local pending set so it can't linger as stale staging after combat ends.
   const [prevEngineHasBlocks, setPrevEngineHasBlocks] = useState(engineHasBlocks);
   if (prevEngineHasBlocks !== engineHasBlocks) {
     setPrevEngineHasBlocks(engineHasBlocks);
     if (engineHasBlocks) setBlockAssignments([]);
   }
 
-  const possibleDefenders =
-    currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackTargets : [];
+  const [prevEngineHasAttackers, setPrevEngineHasAttackers] = useState(engineHasAttackers);
+  if (prevEngineHasAttackers !== engineHasAttackers) {
+    setPrevEngineHasAttackers(engineHasAttackers);
+    if (engineHasAttackers) setAttackAssignments([]);
+  }
+
+  const [prevInCombat, setPrevInCombat] = useState(inCombat);
+  if (prevInCombat !== inCombat) {
+    setPrevInCombat(inCombat);
+    if (!inCombat) setAttackAssignments([]);
+  }
+
+  const possibleDefenders = useMemo(
+    () =>
+      currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackTargets : [],
+    [currentPrompt],
+  );
   const multipleAttackDefenders = possibleDefenders.length > 1;
 
-  const attackerOptions =
-    currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackers : [];
-  const stagedTargetIds: Set<string> | null = (() => {
+  const attackerOptions = useMemo(
+    () => (currentPrompt?.input.type === "chooseAttackers" ? currentPrompt.input.attackers : []),
+    [currentPrompt],
+  );
+  const stagedTargetIds = useMemo<Set<string> | null>(() => {
     if (promptType !== "chooseAttackers" || pendingAttackers.length === 0) return null;
     let acc: string[] | null = null;
     for (const id of pendingAttackers) {
@@ -89,10 +107,13 @@ export function useCombatState({
       acc = acc == null ? [...valid] : acc.filter((x) => valid.includes(x));
     }
     return new Set(acc ?? []);
-  })();
-  const defenderIsTargetable = (id: string): boolean =>
-    possibleDefenders.some((d) => d.id === id) &&
-    (stagedTargetIds == null || stagedTargetIds.has(id));
+  }, [promptType, pendingAttackers, attackerOptions]);
+  const defenderIsTargetable = useCallback(
+    (id: string): boolean =>
+      possibleDefenders.some((d) => d.id === id) &&
+      (stagedTargetIds == null || stagedTargetIds.has(id)),
+    [possibleDefenders, stagedTargetIds],
+  );
 
   // Per-attacker block legality the engine reported; drives which blocker→
   // attacker pairings are allowed (and the menace/error feedback in the UI).
@@ -162,12 +183,14 @@ export function useCombatState({
     }
   }
 
-  const playerIsTargetable =
-    promptType === "chooseAttackers"
-      ? (pid: string) => defenderIsTargetable(pid)
-      : promptType === "chooseBoardTargets"
-        ? (pid: string) => targetablePlayerIds.includes(pid)
-        : () => false;
+  const playerIsTargetable = useCallback(
+    (pid: string): boolean => {
+      if (promptType === "chooseAttackers") return defenderIsTargetable(pid);
+      if (promptType === "chooseBoardTargets") return targetablePlayerIds.includes(pid);
+      return false;
+    },
+    [promptType, defenderIsTargetable, targetablePlayerIds],
+  );
 
   function assignPendingToTarget(defenderId: string) {
     if (pendingAttackers.length === 0) return;
@@ -207,9 +230,20 @@ export function useCombatState({
     ];
     const assignments = available ? merged.filter((a) => available.has(a.attackerId)) : merged;
     if (assignments.length === 0) return;
-    respond({ type: "declareAttackers", assignments });
-    setAttackAssignments([]);
+    setAttackAssignments(assignments);
     setPendingAttackers([]);
+    respond({ type: "declareAttackers", assignments });
+  }
+
+  function declareAttackers(attackerIds: string[], defenderId?: string) {
+    const output = declareAttackersOutput(currentPrompt, attackerIds, defenderId);
+    if (output.type === "declareAttackers") {
+      setAttackAssignments(output.assignments);
+    } else {
+      setAttackAssignments([]);
+    }
+    setPendingAttackers([]);
+    respond(output);
   }
 
   // Drag-to-attack: drop a creature onto a defender (player / planeswalker /
@@ -237,7 +271,7 @@ export function useCombatState({
   function selectAllAttackersForPick(attackerIds: string[]) {
     if (attackerIds.length === 0) return;
     if (possibleDefenders.length <= 1) {
-      respond(declareAttackersOutput(currentPrompt, attackerIds, possibleDefenders[0]?.id));
+      declareAttackers(attackerIds, possibleDefenders[0]?.id);
       return;
     }
     const assigned = new Set(attackAssignments.map((a) => a.attackerId));
@@ -269,14 +303,19 @@ export function useCombatState({
     }
 
     if (promptType === "chooseAttackers") {
-      if (
-        currentPrompt.input.type !== "chooseAttackers" ||
-        !currentPrompt.input.attackers.some((a) => a.attackerId === card.id)
-      ) {
-        return;
-      }
+      if (currentPrompt.input.type !== "chooseAttackers") return;
+      const option = currentPrompt.input.attackers.find((a) => a.attackerId === card.id);
+      if (!option) return;
       if (attackAssignments.some((a) => a.attackerId === card.id)) {
         setAttackAssignments((prev) => prev.filter((a) => a.attackerId !== card.id));
+        return;
+      }
+      if (option.validTargetIds.length === 1) {
+        setAttackAssignments((prev) => [
+          ...prev.filter((a) => a.attackerId !== card.id),
+          { attackerId: card.id, targetId: option.validTargetIds[0]! },
+        ]);
+        setPendingAttackers((prev) => prev.filter((id) => id !== card.id));
         return;
       }
       setPendingAttackers((prev) =>
@@ -369,6 +408,7 @@ export function useCombatState({
     pendingAttackers,
     attackAssignments,
     submitAttack,
+    declareAttackers,
     assignAttackPair,
     unassignAttack,
     pendingAttacker,

@@ -119,7 +119,6 @@ impl Room {
                 }],
             )
         };
-        let auto_start = password.is_none() && draft_config.is_none() && sealed_config.is_none();
         Room {
             room_id,
             room_name,
@@ -155,7 +154,7 @@ impl Room {
             pool_max_players: None,
             table_bracket: None,
             game_started: false,
-            auto_start,
+            auto_start: false,
         }
     }
 
@@ -293,9 +292,7 @@ impl Room {
                 self.matchmade_bot_fill = false;
                 self.table_bracket = None;
                 self.game_started = false;
-                self.auto_start = self.password.is_none()
-                    && self.draft_config.is_none()
-                    && self.sealed_config.is_none();
+                self.auto_start = false;
             } else if !slot.is_bot
                 && self.status == RoomStatus::Lobby
                 && !self.game_started

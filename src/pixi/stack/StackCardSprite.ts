@@ -38,12 +38,21 @@ export class StackCardSprite {
   private entered = false;
   private lastTargetKey = "";
   private moveTween: gsap.core.Tween | null = null;
+  private enterTimeline: gsap.core.Timeline | null = null;
+  private enterDelayPending = false;
+  private pendingEnter: {
+    x: number;
+    y: number;
+    ty: number;
+    flashed: boolean;
+  } | null = null;
   private castingTween: gsap.core.Tween | null = null;
   private hoverTween: gsap.core.Tween | null = null;
   private promptReferenceTween: gsap.core.Tween | null = null;
   private promptReferenceColor: number | null = null;
   private longPress = new LongPressGesture();
   private touchPointerId: number | null = null;
+  private readonly onRenderRequested?: () => void;
   private readonly onToggleRules: (id: string) => void;
   private readonly onFlip: (id: string) => void;
 
@@ -60,11 +69,13 @@ export class StackCardSprite {
     onLongPressCard?: (card: StackCardSpec["card"], bounds: ScreenBounds) => void,
     faceIndex?: 0 | 1,
     onGeometryChange?: () => void,
+    onFaceReady?: () => void,
   ) {
     this.theme = theme;
     this.spec = spec;
     this.previewFace = faceIndex;
     this.sourceId = spec.sourceId;
+    this.onRenderRequested = onRenderRequested;
     this.onToggleRules = onToggleRules;
     this.onFlip = onFlip;
     this.faceScale = cardWidth / CARD_W;
@@ -73,13 +84,17 @@ export class StackCardSprite {
     this.glow.eventMode = "none";
     this.ring.eventMode = "none";
     this.promptReference.eventMode = "none";
-    this.face = new CardSprite(spec.card, "hand");
-    this.face.onVisualChange = onRenderRequested;
-    this.face.setPreviewFace(faceIndex ?? null);
+    this.face = new CardSprite(spec.card, "hand", {
+      previewFace: faceIndex ?? null,
+      handRulesView: rulesView,
+      handRulesScale: this.faceScale,
+      onVisualChange: () => {
+        if (this.enterDelayPending && this.face.previewPresentationReady) onFaceReady?.();
+        onRenderRequested?.();
+      },
+    });
     this.face.scale.set(this.faceScale);
-    this.face.setHandRulesScale(this.faceScale);
     this.face.setHandRulesInteractive(!spec.isValidTarget);
-    this.face.setHandRulesView(rulesView);
     this.face.setHandRulesHighlight(spec.sourceAbilityText ?? "");
     this.face.on("pointerdown", (event: FederatedPointerEvent) => {
       if (this.face.usesHandRulesView && !this.spec.isValidTarget && event.pointerType !== "touch")
@@ -94,7 +109,7 @@ export class StackCardSprite {
     this.width = (horiz ? CARD_H : CARD_W) * this.faceScale;
     this.height = (horiz ? CARD_W : CARD_H) * this.faceScale;
 
-    this.container.eventMode = "dynamic";
+    this.container.eventMode = "static";
     this.container.cursor = spec.isValidTarget ? "pointer" : "default";
     this.container.hitArea = new Rectangle(
       -this.width / 2,
@@ -214,6 +229,7 @@ export class StackCardSprite {
   }
 
   setPromptReference(color: number | null): void {
+    if (this.promptReferenceColor === color) return;
     this.promptReferenceColor = color;
     this.promptReferenceTween?.kill();
     this.promptReferenceTween = null;
@@ -244,6 +260,75 @@ export class StackCardSprite {
     }
   }
 
+  get hasEntered(): boolean {
+    return this.entered;
+  }
+
+  get isFaceReady(): boolean {
+    return this.face.previewPresentationReady;
+  }
+
+  get isWaitingToEnter(): boolean {
+    return this.enterDelayPending;
+  }
+
+  reflashHighlight(): void {
+    this.face.triggerHandRulesHighlightFlash();
+  }
+
+  revealEntrance(): void {
+    const pending = this.pendingEnter;
+    this.pendingEnter = null;
+    this.enterDelayPending = false;
+    this.container.visible = true;
+    this.face.triggerHandRulesHighlightFlash();
+    if (!pending) return;
+    const targetAlpha = this.spec.isDimmed ? 0.6 : 1;
+    if (!animationsEnabled()) {
+      this.container.position.set(pending.x, pending.ty);
+      this.container.alpha = targetAlpha;
+      this.face.scale.set(this.faceScale);
+      this.onRenderRequested?.();
+      return;
+    }
+    this.container.position.set(pending.x, pending.flashed ? pending.y : pending.y + 8);
+    this.container.alpha = 0;
+    const duration = pending.flashed ? FLASH_MS : ENTER_MS;
+    this.enterTimeline?.kill();
+    this.enterTimeline = gsap
+      .timeline({
+        onComplete: () => {
+          this.enterTimeline = null;
+          this.onRenderRequested?.();
+        },
+      })
+      .fromTo(
+        this.face.scale,
+        {
+          x: this.faceScale * (pending.flashed ? 0.84 : 0.88),
+          y: this.faceScale * (pending.flashed ? 0.84 : 0.88),
+        },
+        {
+          x: this.faceScale,
+          y: this.faceScale,
+          duration,
+          ease: "back.out(1.6)",
+        },
+        0,
+      )
+      .to(
+        this.container,
+        {
+          alpha: targetAlpha,
+          duration,
+          ease: "power2.out",
+        },
+        0,
+      )
+      .to(this.container.position, { y: pending.ty, duration: ENTER_MS, ease: "power2.out" }, 0);
+    this.onRenderRequested?.();
+  }
+
   place(
     x: number,
     y: number,
@@ -251,6 +336,7 @@ export class StackCardSprite {
     flashed: boolean,
     durationS = MOVE_MS,
     ease: string = MOVE_EASE,
+    hold = false,
   ): void {
     this.container.zIndex = zIndex;
     const ty = y - (this.hovered ? HOVER_LIFT_PX : 0);
@@ -259,27 +345,22 @@ export class StackCardSprite {
     this.lastTargetKey = key;
     if (!this.entered) {
       this.entered = true;
-      this.container.position.set(x, flashed ? y : y + 8);
-      this.container.alpha = this.spec.isDimmed ? 0.6 : 0;
-      gsap.fromTo(
-        this.face.scale,
-        {
-          x: this.faceScale * (flashed ? 0.84 : 0.88),
-          y: this.faceScale * (flashed ? 0.84 : 0.88),
-        },
-        {
-          x: this.faceScale,
-          y: this.faceScale,
-          duration: flashed ? FLASH_MS : ENTER_MS,
-          ease: "back.out(1.6)",
-        },
-      );
-      gsap.to(this.container, {
-        alpha: this.spec.isDimmed ? 0.6 : 1,
-        duration: flashed ? FLASH_MS : ENTER_MS,
-        ease: "power2.out",
-      });
-      gsap.to(this.container.position, { y: ty, duration: ENTER_MS, ease: "power2.out" });
+      this.pendingEnter = { x, y, ty, flashed };
+      if (hold) {
+        this.enterDelayPending = true;
+        this.container.visible = false;
+        this.container.position.set(x, flashed ? y : y + 8);
+        this.container.alpha = 0;
+        return;
+      }
+      this.revealEntrance();
+      return;
+    }
+    if (this.enterDelayPending && this.pendingEnter) {
+      this.pendingEnter.x = x;
+      this.pendingEnter.y = y;
+      this.pendingEnter.ty = ty;
+      this.container.position.set(x, ty);
       return;
     }
     this.moveTween?.kill();
@@ -316,14 +397,18 @@ export class StackCardSprite {
   }
 
   isAnimating(): boolean {
+    if (this.enterDelayPending) return false;
     return (
-      this.face.usesHandRulesView ||
-      !this.face.imageSettled ||
+      !this.face.previewPresentationReady ||
+      this.enterTimeline?.isActive() === true ||
       gsap.isTweening(this.face.scale) ||
       gsap.isTweening(this.container) ||
       gsap.isTweening(this.container.position) ||
       gsap.isTweening(this.container.scale) ||
-      gsap.isTweening(this.ring)
+      gsap.isTweening(this.ring) ||
+      this.promptReferenceTween?.isActive() === true ||
+      this.castingTween?.isActive() === true ||
+      this.face.isHandRulesAnimating
     );
   }
 
@@ -341,6 +426,10 @@ export class StackCardSprite {
   destroy(): void {
     this.longPress.cancel();
     this.touchPointerId = null;
+    this.pendingEnter = null;
+    this.enterTimeline?.kill();
+    this.enterTimeline = null;
+    this.enterDelayPending = false;
     this.moveTween?.kill();
     this.castingTween?.kill();
     this.hoverTween?.kill();
@@ -400,13 +489,15 @@ export class StackCardSprite {
       this.ring
         .roundRect(-hw, -hh, this.width, this.height, r)
         .stroke({ color: c, width: 3, alpha: 0.9 });
-      this.castingTween = gsap.to(this.ring, {
-        alpha: 0.45,
-        duration: CASTING_PULSE_MS,
-        ease: "sine.inOut",
-        yoyo: true,
-        repeat: -1,
-      });
+      if (animationsEnabled()) {
+        this.castingTween = gsap.to(this.ring, {
+          alpha: 0.45,
+          duration: CASTING_PULSE_MS,
+          ease: "sine.inOut",
+          yoyo: true,
+          repeat: -1,
+        });
+      }
     } else if (this.spec.isTopOfStack) {
       const c = hexToNum(this.theme.gameTheme.activeAction.active);
       this.ring

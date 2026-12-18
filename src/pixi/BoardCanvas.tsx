@@ -18,14 +18,17 @@ import { getTheme, subscribeTheme } from "@/hooks/useTheme";
 import { useHandScale } from "@/hooks/useHandScale";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useGameStore } from "@/stores/useGameStore";
+import { detectCombatStrikeWave, type CombatStrikeWave } from "@/lib/combatStrikes";
+import type { ClientGameView } from "@/stores/gameStore.types";
 import { isCoarsePointer } from "@/lib/responsive";
 import { registerPixiApp } from "./visibility";
 import {
   HAND_ACTIONS_CLEAR_DELAY_MS,
   HAND_ACTIONS_GAP_PX,
-  PIXI_MAX_FPS,
+  PIXI_TICKER_MAX_FPS,
   Z_HAND_ACTIONS_MENU,
 } from "./constants";
+import { overlayResolution } from "./overlay/overlayRuntime";
 import { HandCardActions } from "@/components/game/zones/HandCardActions";
 import { useCardFaces } from "@/hooks/useCardFaces";
 import { useKeybindings } from "@/hooks/useKeybindings";
@@ -181,6 +184,8 @@ export function BoardCanvasSurface({
   const lockZoneTiles = usePreferencesStore((s) => s.lockZoneTiles);
   const handViewportScale = useHandScale();
   const promptType = useGameStore((s) => s.currentPrompt?.input.type);
+  const gameView = useGameStore((s) => s.gameView);
+  const prevGameViewRef = useRef<ClientGameView | null>(null);
   const cardPromptOpen =
     promptType === "chooseCards" ||
     promptType === "revealCards" ||
@@ -260,14 +265,19 @@ export function BoardCanvasSurface({
     void (async () => {
       try {
         if (import.meta.env.DEV) Object.assign(window, { __mbBoardApp: app });
+        const parent = canvas.parentElement;
+        const initWidth = Math.max(1, parent?.clientWidth ?? canvas.clientWidth);
+        const initHeight = Math.max(1, parent?.clientHeight ?? canvas.clientHeight);
         await app.init({
           canvas,
           preference: "webgl",
-          gcActive: false,
+          gcActive: true,
+          gcMaxUnusedTime: 120_000,
+          gcFrequency: 30_000,
           backgroundAlpha: 0,
           antialias: true,
           autoDensity: true,
-          resolution: Math.min(2, window.devicePixelRatio || 1),
+          resolution: overlayResolution(initWidth, initHeight),
         });
         initSettled = true;
         if (disposed || appRef.current !== app) {
@@ -279,7 +289,7 @@ export function BoardCanvasSurface({
           return;
         }
 
-        app.ticker.maxFPS = PIXI_MAX_FPS;
+        app.ticker.maxFPS = PIXI_TICKER_MAX_FPS;
         unregisterVisibility = registerPixiApp(app);
 
         const newScene = createScene(app, {
@@ -330,7 +340,6 @@ export function BoardCanvasSurface({
         newScene.setTheme(theme);
         newScene.setHandCardStyle(usePreferencesStore.getState().handCardStyle);
 
-        const parent = canvas.parentElement;
         if (parent) newScene.resize(parent.clientWidth, parent.clientHeight);
         newScene.setOnHandReserveChange((px) => {
           reserveRef.current = px;
@@ -386,7 +395,12 @@ export function BoardCanvasSurface({
     playmatSettings: r.playmatSettings,
     color: r.color,
   }));
-  const playersKey = JSON.stringify(players);
+  const playersKey = regions
+    .map((r) => {
+      const s = r.playmatSettings;
+      return `${r.playerId}:${r.isLocal ? 1 : 0}:${r.playmat ?? ""}:${r.color ?? ""}:${s?.opacity ?? ""}:${s?.texture ?? ""}:${s?.borderWidth ?? ""}:${s?.borderColor ?? ""}:${s?.fit ?? ""}:${s?.offsetX ?? ""}:${s?.offsetY ?? ""}:${s?.zoom ?? ""}:${s?.blur ?? ""}:${s?.brightness ?? ""}:${s?.color ?? ""}`;
+    })
+    .join("|");
   const opponentIds = regions.filter((r) => !r.isLocal).map((r) => r.playerId);
 
   const reconfigure = useCallback(() => {
@@ -404,7 +418,6 @@ export function BoardCanvasSurface({
       handViewportScale,
     });
     const { layout } = result;
-    s.setFocusLocked(focusLocked);
     s.configure(players, layout, result.scales);
     s.setHandScale(result.handScale);
     const next: BoardCanvasLayout = {
@@ -424,13 +437,19 @@ export function BoardCanvasSurface({
     playersKey,
     cardSizeMultiplier,
     handViewportScale,
-
     layoutPolicy,
     opponentLayout,
-    focusLocked,
     effectiveBottomReserve,
     showPlayerBars,
   ]);
+  const reconfigureRef = useRef(reconfigure);
+  useEffect(() => {
+    reconfigureRef.current = reconfigure;
+  }, [reconfigure]);
+
+  useEffect(() => {
+    scene?.setFocusLocked(focusLocked);
+  }, [scene, focusLocked]);
 
   useEffect(() => {
     layoutPolicyRef.current = layoutPolicy;
@@ -454,13 +473,13 @@ export function BoardCanvasSurface({
         const { width, height } = entry.contentRect;
         if (width > 0 && height > 0) {
           scene.resize(width, height);
-          reconfigure();
+          reconfigureRef.current();
         }
       }
     });
     observer.observe(parent);
     return () => observer.disconnect();
-  }, [scene, reconfigure]);
+  }, [scene]);
 
   // Push only the regions whose state object actually changed (the parent may
   // re-create the `regions` array on unrelated renders); reset on a new scene so
@@ -468,6 +487,37 @@ export function BoardCanvasSurface({
   const lastRegionStateRef = useRef(new Map<string, BattlefieldState>());
   const lastRegionHandRef = useRef(new Map<string, CardDto[]>());
   const lastRegionSceneRef = useRef<BoardScene | null>(null);
+  const pendingCombatWaveRef = useRef<CombatStrikeWave | null>(null);
+  const localPlayerId = regions.find((r) => r.isLocal)?.playerId ?? null;
+
+  useEffect(() => {
+    const prev = prevGameViewRef.current;
+    prevGameViewRef.current = gameView;
+    if (!scene || !gameView) return;
+    const wave = detectCombatStrikeWave(prev, gameView);
+    if (wave) {
+      scene.prepareCombatWave(wave);
+      pendingCombatWaveRef.current = wave;
+    }
+    if (prev && prev.gameId === gameView.gameId && localPlayerId) {
+      const prevMe = prev.players.find((p) => p.id === localPlayerId);
+      const nextMe = gameView.players.find((p) => p.id === localPlayerId);
+      if (prevMe && nextMe) {
+        const prevHandIds = new Set(prevMe.hand.map((c) => c.id));
+        const prevStackSourceIds = new Set(prev.stack.map((s) => s.sourceId));
+        const libraryShrank = nextMe.libraryCount < prevMe.libraryCount;
+        const suppressed: string[] = [];
+        for (const card of nextMe.hand) {
+          if (prevHandIds.has(card.id)) continue;
+          if (prevStackSourceIds.has(card.id) || !libraryShrank) {
+            suppressed.push(card.id);
+          }
+        }
+        if (suppressed.length > 0) scene.suppressNextHandDraws(suppressed);
+      }
+    }
+  }, [scene, gameView, localPlayerId]);
+
   useEffect(() => {
     if (!scene) return;
     const seeding = lastRegionSceneRef.current !== scene;
@@ -509,6 +559,13 @@ export function BoardCanvasSurface({
   useEffect(() => {
     scene?.setPlayerBars(playerBars ?? [], showPlayerBars ?? false);
   }, [scene, playerBars, showPlayerBars]);
+
+  useEffect(() => {
+    if (!scene || !pendingCombatWaveRef.current) return;
+    const wave = pendingCombatWaveRef.current;
+    pendingCombatWaveRef.current = null;
+    scene.playCombatWave(wave);
+  }, [scene, gameView, regions, playerBars]);
 
   useEffect(() => {
     scene?.setZoneTiles(zoneTiles ?? {});
@@ -644,6 +701,13 @@ export function BoardCanvasSurface({
   useEffect(() => {
     if (etbPreviewVersion > 0) scene?.previewEtb();
   }, [scene, etbPreviewVersion]);
+
+  const devAnimation = useGameDevStore((s) => s.devAnimation);
+  useEffect(() => {
+    if (devAnimation && devAnimation.version > 0) {
+      scene?.previewAnimation(devAnimation.kind);
+    }
+  }, [scene, devAnimation]);
 
   const toggleHandFlip = useCallback(() => {
     setHandFlipBack((prev) => {

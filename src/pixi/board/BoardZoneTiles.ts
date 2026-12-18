@@ -68,11 +68,12 @@ interface Tile {
   face: CardSprite | null;
   renderedTopCard: CardDto | null;
   back: Sprite | null;
-  backMask: Graphics | null;
   iconSprite: Sprite;
   countText: Text;
   taxText: Text;
   hovered: boolean;
+  particlesVisible: boolean;
+  drawKey: string;
 }
 
 const DRAG_THRESHOLD_PX = 4;
@@ -181,6 +182,7 @@ export class BoardZoneTiles {
 
   setTheme(theme: Theme): void {
     this.theme = theme;
+    for (const tile of this.tiles.values()) tile.drawKey = "";
     this.redraw();
   }
 
@@ -197,8 +199,7 @@ export class BoardZoneTiles {
     const seen = new Set(specs.map((s) => s.key));
     for (const [key, tile] of [...this.tiles]) {
       if (seen.has(key)) continue;
-      gsap.killTweensOf(tile.hoverGlow);
-      gsap.killTweensOf(tile.ambient);
+      this.killTileTweens(tile);
       if (tile.spec.previewCards?.length) this.host.onPreviewCards(null);
       this.container.removeChild(tile.container);
       tile.container.destroy({ children: true });
@@ -218,6 +219,16 @@ export class BoardZoneTiles {
     for (const tile of changed) this.animateCountChange(tile);
   }
 
+  private killTileTweens(tile: Tile): void {
+    gsap.killTweensOf(tile.hoverGlow);
+    gsap.killTweensOf(tile.ambient);
+    gsap.killTweensOf(tile.countText.scale);
+    gsap.killTweensOf(tile.outline);
+    gsap.killTweensOf(tile.stack);
+    if (tile.back) gsap.killTweensOf(tile.back);
+    if (tile.face) gsap.killTweensOf(tile.face);
+  }
+
   private animateCountChange(tile: Tile): void {
     if (!animationsEnabled()) return;
     gsap.killTweensOf(tile.countText.scale);
@@ -233,6 +244,10 @@ export class BoardZoneTiles {
     const p = this.placements.get(key);
     if (!p) return null;
     return { x: p.x + this.cardW / 2, y: p.y + this.cardH / 2 };
+  }
+
+  getTileScale(): number {
+    return this.cardW > 0 ? this.cardW / CARD_W : 1;
   }
 
   setGeometry(
@@ -315,11 +330,12 @@ export class BoardZoneTiles {
       face: null,
       renderedTopCard: null,
       back: null,
-      backMask: null,
       iconSprite,
       countText,
       taxText,
       hovered: false,
+      particlesVisible: true,
+      drawKey: "",
     };
 
     container.on("pointerenter", (event: FederatedPointerEvent) => {
@@ -574,7 +590,10 @@ export class BoardZoneTiles {
         tile.aura.alpha = 0.55 + pulse * 0.35;
         tile.aura.rotation = 0;
         tile.aura.scale.set(0.99 + pulse * 0.025);
-        for (const particle of tile.particles) particle.node.visible = false;
+        if (tile.particlesVisible) {
+          tile.particlesVisible = false;
+          for (let i = 0; i < tile.particles.length; i++) tile.particles[i]!.node.visible = false;
+        }
         continue;
       }
       tile.aura.alpha = 0.78 + Math.sin(seconds * 1.1 + tile.particles[0]!.phase * TAU) * 0.18;
@@ -585,7 +604,9 @@ export class BoardZoneTiles {
             ? -seconds * 0.08
             : 0;
       tile.aura.scale.set(1);
-      tile.particles.forEach((particle, index) => {
+      tile.particlesVisible = true;
+      for (let index = 0; index < tile.particles.length; index++) {
+        const particle = tile.particles[index]!;
         particle.node.visible = true;
         const phase = particle.phase * TAU;
         if (tile.spec.key === ZONE_TILE_KEY.library) {
@@ -616,13 +637,14 @@ export class BoardZoneTiles {
           particle.node.alpha = 0.18 + (Math.sin(angle * 2 + index) + 1) * 0.14;
           particle.node.scale.set(0.82 + (Math.sin(angle + index) + 1) * 0.16);
         }
-      });
+      }
     }
   }
   private applyFace(tile: Tile): void {
     const { spec } = tile;
     if (spec.back) {
       if (tile.face) {
+        gsap.killTweensOf(tile.face);
         tile.container.removeChild(tile.face);
         tile.face.destroy();
         tile.renderedTopCard = null;
@@ -630,27 +652,28 @@ export class BoardZoneTiles {
       }
       if (!tile.back) {
         tile.back = new Sprite(Texture.EMPTY);
-        tile.backMask = new Graphics();
-        tile.backMask.eventMode = "none";
-        tile.back.mask = tile.backMask;
         tile.container.addChildAt(tile.back, 3);
-        tile.container.addChildAt(tile.backMask, 4);
       }
       if (tile.back.texture === Texture.EMPTY) this.ensureCardBack();
       return;
     }
     if (tile.back) {
-      tile.back.mask = null;
+      gsap.killTweensOf(tile.back);
       tile.container.removeChild(tile.back);
       tile.back.destroy();
       tile.back = null;
-      if (tile.backMask) {
-        tile.container.removeChild(tile.backMask);
-        tile.backMask.destroy();
-        tile.backMask = null;
-      }
     }
-    if (spec.topCard && tile.renderedTopCard !== spec.topCard) {
+    if (!spec.topCard) {
+      if (tile.face) {
+        gsap.killTweensOf(tile.face);
+        tile.container.removeChild(tile.face);
+        tile.face.destroy();
+        tile.face = null;
+        tile.renderedTopCard = null;
+      }
+      return;
+    }
+    if (tile.renderedTopCard !== spec.topCard) {
       const faceCard = { ...spec.topCard, summoningSick: false };
       if (!tile.face) {
         tile.face = new CardSprite(faceCard, "zone");
@@ -691,6 +714,9 @@ export class BoardZoneTiles {
       const pos = this.placements.get(spec.key);
       if (!tile || !pos) continue;
       if (this.drag?.tile !== tile) tile.container.position.set(pos.x, pos.y);
+      const drawKey = `${cardW}|${cardH}|${this.hitPad}|${spec.count}|${spec.highlightColor ?? ""}|${spec.commander ?? ""}|${spec.commanderTax ?? ""}|${spec.back ? 1 : 0}|${tile.back?.texture.uid ?? 0}|${tile.face ? 1 : 0}`;
+      if (tile.drawKey === drawKey) continue;
+      tile.drawKey = drawKey;
       tile.container.hitArea = new Rectangle(-padX, -padY, cardW + padX * 2, cardH + padY * 2);
       const hl = spec.highlightColor ? hexToNum(spec.highlightColor) : null;
       const hasContent = spec.count > 0;
@@ -726,11 +752,9 @@ export class BoardZoneTiles {
       }
       if (tile.back) {
         tile.back.visible = hasContent;
-        if (tile.backMask) tile.backMask.visible = hasContent;
         tile.back.width = cardW;
         tile.back.height = cardH;
         tile.back.position.set(0, 0);
-        tile.backMask?.clear().roundRect(0, 0, cardW, cardH, radius).fill({ color: shadow });
       }
       if (tile.face) {
         tile.face.visible = hasContent && !!spec.topCard;
@@ -829,10 +853,7 @@ export class BoardZoneTiles {
     this.longPress.cancel();
     this.host.onPreviewCards(null);
     for (const tile of this.tiles.values()) {
-      gsap.killTweensOf(tile.hoverGlow);
-      gsap.killTweensOf(tile.ambient);
-      gsap.killTweensOf(tile.countText.scale);
-      gsap.killTweensOf(tile.outline);
+      this.killTileTweens(tile);
       tile.container.destroy({ children: true });
     }
     this.tiles.clear();

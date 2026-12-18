@@ -13,6 +13,7 @@ import com.google.gson.JsonParser;
 import forge.StaticData;
 import forge.card.CardDb;
 import forge.card.CardEdition;
+import forge.card.MagicColor;
 import forge.deck.CardPool;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
@@ -51,6 +52,8 @@ public final class ManaBrewEngineAdapter {
     private static final String PAUPER_COMMANDER = "PauperCommander";
     private static final int PAUPER_COMMANDER_STARTING_LIFE = 30;
     private static final int PAUPER_COMMANDER_DAMAGE_TO_LOSE = 16;
+    private static final String CENTURION = "Centurion";
+    private static final int CENTURION_STARTING_LIFE = 25;
     private final Map<String, ManaBrewInteractiveSession> sessions = new ConcurrentHashMap<>();
     private volatile boolean initialized;
     private String assetsDir;
@@ -121,6 +124,8 @@ public final class ManaBrewEngineAdapter {
         if (pauperCommander) {
             rules.setCommanderDamageToLose(PAUPER_COMMANDER_DAMAGE_TO_LOSE);
         }
+        final boolean centurion = CENTURION.equals(request.getVariant());
+        rules.setCenturion(centurion);
         // The client draws its own card faces, so nothing here or in the
         // protocol ever reads Forge's rendered rules text. Building it asks
         // every conditional static ability whether it applies, and each of
@@ -151,6 +156,8 @@ public final class ManaBrewEngineAdapter {
                     playerCount, variants, deck, null, false, null, null);
             if (pauperCommander) {
                 registeredPlayer.setStartingLife(PAUPER_COMMANDER_STARTING_LIFE);
+            } else if (centurion) {
+                registeredPlayer.setStartingLife(CENTURION_STARTING_LIFE);
             } else if (request.startingLifeSpecified) {
                 registeredPlayer.setStartingLife(request.getStartingLife());
             }
@@ -385,6 +392,37 @@ public final class ManaBrewEngineAdapter {
         return deck;
     }
 
+    // The pre-game color of a commander like Clara Oswald is its color identity
+    // They are basically RuleBreakers so they do require their little edge case
+    static byte chosenCommanderColor(final Deck deck) {
+        int commanders = 0;
+        for (final Map.Entry<PaperCard, Integer> entry : deck.get(DeckSection.Commander)) {
+            commanders |= entry.getKey().getRules().getColorIdentity().getColor();
+        }
+        int extra = 0;
+        for (final Map.Entry<PaperCard, Integer> entry : deck.getMain()) {
+            extra |= entry.getKey().getRules().getColorIdentity().getColor() & ~commanders;
+        }
+        byte best = MagicColor.WHITE;
+        int bestCount = -1;
+        for (final byte color : MagicColor.WUBRG) {
+            if (extra != 0 && (extra & color) == 0) {
+                continue;
+            }
+            int count = 0;
+            for (final Map.Entry<PaperCard, Integer> entry : deck.getMain()) {
+                if ((entry.getKey().getRules().getColorIdentity().getColor() & color) != 0) {
+                    count += entry.getValue();
+                }
+            }
+            if (count > bestCount) {
+                best = color;
+                bestCount = count;
+            }
+        }
+        return best;
+    }
+
     private static boolean matchesCardName(final String name, final String requestedName) {
         if (name == null) {
             return false;
@@ -505,6 +543,7 @@ public final class ManaBrewEngineAdapter {
             switch (variant) {
                 case "Commander":
                 case PAUPER_COMMANDER:
+                case CENTURION:
                     return GameType.Commander;
                 case "Oathbreaker":
                     return GameType.Oathbreaker;

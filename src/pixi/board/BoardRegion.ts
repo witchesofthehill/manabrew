@@ -18,6 +18,7 @@ import { CARD_W, CARD_H } from "@/components/game/game.constants";
 import { hexToNum } from "../colorUtils";
 import { getFrameRatio, lerp, safeDestroy } from "./pixiHelpers";
 import { playStomp } from "../effects/stomp";
+import type { CombatParticipantHandle } from "../effects/combatStrike";
 import { animationsEnabled } from "../effects/enabled";
 import { playSound } from "@/lib/soundRuntime";
 import { DRAG_LIFT_SCALE, dragPositionBlend, dragTransformBlend } from "../dragMotion";
@@ -39,8 +40,6 @@ import {
   CARD_RADIUS,
   COMBAT_DIM_ALPHA,
   COMBAT_DIM_TINT_LEVEL,
-  DAMAGE_SHAKE_AMP_PX,
-  DAMAGE_SHAKE_FRAMES,
   EXIT_FADE_LERP,
   EXIT_SHRINK,
   GAP,
@@ -67,7 +66,6 @@ import {
   Z_ATTACH_FAN,
   Z_COMBAT_STAGED,
   Z_GRID_SKELETON,
-  Z_OVERLAY_OFFSET,
 } from "../constants";
 import type { BlockingRect, RegionHost, SceneCombatStaging, SpriteEntry } from "./types";
 import { COLLAPSED_OPPONENT_WIDTH_PX, type RegionOrientation } from "./boardLayout";
@@ -173,6 +171,8 @@ export class BoardRegion {
   private attackTargetRingPulsing = false;
   private promptReferenceCardId: string | null = null;
   private promptReferenceColor: number | null = null;
+  private deferredCombatDamageIds = new Set<string>();
+  private deferredCombatDamageCards = new Map<string, CardDto>();
   private combatRowAttackerIds = new Set<string>();
   private combatForwardIds = new Set<string>();
   private combatRowBlocks: CombatAssignmentDto[] = [];
@@ -183,8 +183,11 @@ export class BoardRegion {
   private attackRowDebug = false;
   private attackRowDebugGfx = new Graphics();
   private combatRow: CombatRowRenderer;
+  private effectiveParentMap = new Map<string, string>();
   private effectiveChildrenMap = new Map<string, string[]>();
   private cardById = new Map<string, CardDto>();
+  private selectableIdSet = new Set<string>();
+  private lastDropDrawKey = "";
   private lastState: BattlefieldState | null = null;
   private pendingDrop: { cardId: string; slot: { col: number; row: number } } | null = null;
   private lastDropCell: { col: number; row: number } | null = null;
@@ -546,6 +549,15 @@ export class BoardRegion {
     return !!s && (s.attackerIds.has(id) || s.blockerIds.has(id));
   }
 
+  private isCombatGuestId(cardId: string): boolean {
+    return (
+      this.combatRowAttackerIds.has(cardId) ||
+      this.combatForwardIds.has(cardId) ||
+      this.combatRowBlockerIds.has(cardId) ||
+      this.combatStaging?.blockerIds.has(cardId) === true
+    );
+  }
+
   private isDeclaredBlocker(cardId: string): boolean {
     if (this.combatStaging?.blockerIds.has(cardId)) return true;
     return this.combatRowBlocks.some((b) => b.blockerId === cardId);
@@ -631,6 +643,12 @@ export class BoardRegion {
     return center ? this.localToCanvas(center.x, center.y) : null;
   }
 
+  getZoneTileRootTransform(key: string): { x: number; y: number; scale: number } | null {
+    const center = this.zoneTiles.getTileCenter(key);
+    if (!center) return null;
+    return { x: center.x, y: center.y, scale: this.zoneTiles.getTileScale() };
+  }
+
   isCollapsed(): boolean {
     return this.clipWidth !== null && this.clipWidth <= COLLAPSED_OPPONENT_WIDTH_PX + 4;
   }
@@ -645,6 +663,101 @@ export class BoardRegion {
 
   getLastState(): BattlefieldState | null {
     return this.lastState;
+  }
+
+  hasCard(cardId: string): boolean {
+    const entry = this.entries.get(cardId);
+    return !!entry && !entry.exiting;
+  }
+
+  acquireCombatParticipant(cardId: string): CombatParticipantHandle | null {
+    const entry = this.entries.get(cardId);
+    if (!entry) return null;
+    const s = entry.sprite;
+    if (s.destroyed) return null;
+    entry.combatHold = true;
+    entry.stackFlight = undefined;
+    gsap.killTweensOf(entry.pose);
+    entry.pose.y = 0;
+    entry.pose.rotation = 0;
+    entry.pose.scale = 1;
+    s.alpha = 1;
+    const restScale = this.cardScale;
+    const startX = s.x;
+    const startY = s.y;
+    const restRotation = entry.targetRotation;
+    return {
+      cardId,
+      sprite: s,
+      startX,
+      startY,
+      restScale,
+      restRotation,
+      getRestPos: () => ({
+        x: entry.targetX,
+        y: entry.targetY,
+        scale: this.cardScale,
+        rotation: entry.targetRotation,
+      }),
+      release: (died: boolean) => {
+        const live = this.entries.get(cardId);
+        if (!live) return;
+        live.combatHold = false;
+        if (died) {
+          live.exiting = true;
+        } else if (!live.exiting && !live.sprite.destroyed) {
+          if (live.sprite.parent !== this.container) this.container.addChild(live.sprite);
+          live.sprite.zIndex = live.targetZIndex;
+          live.scaleBase = this.cardScale;
+        }
+      },
+    };
+  }
+
+  flashCardDamage(cardId: string): void {
+    const entry = this.entries.get(cardId);
+    if (!entry || entry.sprite.destroyed) return;
+    entry.sprite.playDamageHit(performance.now());
+  }
+
+  deferCombatDamage(cardIds: Set<string>): void {
+    for (const id of cardIds) this.deferredCombatDamageIds.add(id);
+  }
+
+  revealCombatDamage(cardId: string): void {
+    this.deferredCombatDamageIds.delete(cardId);
+    const pending = this.deferredCombatDamageCards.get(cardId);
+    if (!pending) return;
+    this.deferredCombatDamageCards.delete(cardId);
+    const entry = this.entries.get(cardId);
+    if (entry && !entry.sprite.destroyed) {
+      entry.sprite.updateCardContent(pending);
+    }
+  }
+
+  flushDeferredCombatDamage(): void {
+    for (const [cardId, pending] of this.deferredCombatDamageCards) {
+      const entry = this.entries.get(cardId);
+      if (entry && !entry.sprite.destroyed) {
+        entry.sprite.updateCardContent(pending);
+      }
+    }
+    this.deferredCombatDamageCards.clear();
+    this.deferredCombatDamageIds.clear();
+  }
+
+  getDevCombatCardIds(): string[] {
+    const creatures: string[] = [];
+    const fallback: string[] = [];
+    for (const [id, entry] of this.entries) {
+      if (entry.exiting) continue;
+      if (entry.sprite.card.types?.some((t) => t.toLowerCase() === "creature")) {
+        creatures.push(id);
+      } else {
+        fallback.push(id);
+      }
+    }
+    return creatures.length > 0 ? creatures : fallback;
   }
 
   hasLastState(): boolean {
@@ -671,6 +784,10 @@ export class BoardRegion {
     this.combatRow.tick(now, motionEnabled);
     for (const [id, entry] of this.entries) {
       const s = entry.sprite;
+      if (entry.combatHold) {
+        s.tickEffects(now);
+        continue;
+      }
       if (entry.exiting) {
         if (!motionEnabled) {
           (exited ??= []).push(id);
@@ -695,8 +812,69 @@ export class BoardRegion {
       s.tickEffects(now);
       const dragTilt = this.host.getDragTilt(id);
       const dragging = dragTilt !== null;
+      const stackFlight = entry.stackFlight;
+      if (stackFlight) {
+        if (!motionEnabled || dragging) {
+          entry.stackFlight = undefined;
+          entry.gliding = false;
+          s.setElevation(0);
+          if (this.lastState) this.applyBattlefieldRing(s, this.lastState);
+        } else {
+          const gl = this.host.getCombatGuestLayer();
+          if (s.parent !== gl) gl.addChild(s);
+          if (stackFlight.elapsedMs === 0) {
+            const dist = Math.hypot(
+              entry.targetX - stackFlight.startX,
+              entry.targetY - stackFlight.startY,
+            );
+            stackFlight.arcLift = Math.max(24, Math.min(54, dist * 0.14));
+            stackFlight.bankDir = entry.targetX >= stackFlight.startX ? 1 : -1;
+          }
+          stackFlight.elapsedMs += deltaMs;
+          const u = Math.min(1, stackFlight.elapsedMs / stackFlight.durationMs);
+          const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const hump = 4 * e * (1 - e);
+          const arc = hump * stackFlight.arcLift;
+          const baseScale = stackFlight.startScale + (this.cardScale - stackFlight.startScale) * e;
+          const curScale = baseScale * (1 + hump * 0.08);
+          s.position.set(
+            stackFlight.startX + (entry.targetX - stackFlight.startX) * e,
+            stackFlight.startY + (entry.targetY - stackFlight.startY) * e - arc,
+          );
+          s.rotation = entry.targetRotation * e + stackFlight.bankDir * hump * 0.075;
+          entry.scaleBase = curScale;
+          s.scale.set(curScale, curScale);
+          s.setElevation(Math.min(1, (1 - u) * 0.35 + hump * 0.65));
+          s.alpha = 1;
+          s.tint = (255 << 16) | (255 << 8) | 255;
+          s.zIndex = 1200;
+          if (u >= 1) {
+            entry.stackFlight = undefined;
+            entry.gliding = false;
+            s.position.set(entry.targetX, entry.targetY);
+            s.rotation = entry.targetRotation;
+            entry.scaleBase = this.cardScale;
+            s.scale.set(this.cardScale, this.cardScale);
+            s.setElevation(0);
+            const hostId = this.effectiveParentMap.get(id);
+            const keepGuest =
+              this.isCombatGuestId(id) || (hostId !== undefined && this.isCombatGuestId(hostId));
+            const landParent = keepGuest ? gl : this.container;
+            if (s.parent !== landParent) landParent.addChild(s);
+            s.zIndex = entry.targetZIndex;
+            if (this.lastState) this.applyBattlefieldRing(s, this.lastState);
+            this.playEntranceFx(entry, s.card);
+            entered = true;
+          }
+          continue;
+        }
+      }
       const poseY = dragging ? 0 : entry.pose.y;
       const targetY = entry.targetY + poseY;
+      const prevX = s.x;
+      const prevY = s.y;
+      const prevScaleX = s.scale.x;
+      const prevScaleY = s.scale.y;
       if (dragging && motionEnabled) {
         const positionBlend = dragPositionBlend(deltaMs);
         s.x += (entry.targetX - s.x) * positionBlend;
@@ -707,24 +885,16 @@ export class BoardRegion {
         s.x = lerp(s.x, entry.targetX, BATTLEFIELD_LERP, SNAP_PX);
         s.y = lerp(s.y, targetY, BATTLEFIELD_LERP, SNAP_PX);
       }
-      const cp = this.localToCanvas(s.x, s.y);
-      this.host.recordCardExit(id, {
-        x: cp.x,
-        y: cp.y,
-        scaleX: s.scale.x * this.container.worldTransform.a,
-        scaleY: s.scale.y * this.container.worldTransform.d,
-      });
       if (entry.gliding) {
         const dx = s.x - entry.targetX;
         const dy = s.y - entry.targetY;
         if (dx * dx + dy * dy <= GLIDE_LAND_PX * GLIDE_LAND_PX) entry.gliding = false;
       }
+      const hostId = this.effectiveParentMap.get(id);
       const wantGuest =
-        this.combatRowAttackerIds.has(id) ||
-        this.combatForwardIds.has(id) ||
-        this.combatRowBlockerIds.has(id) ||
-        this.combatStaging?.blockerIds.has(id) === true ||
-        entry.gliding === true;
+        this.isCombatGuestId(id) ||
+        (hostId !== undefined && this.isCombatGuestId(hostId)) ||
+        (entry.gliding === true && hostId === undefined);
       const parent = wantGuest ? this.host.getCombatGuestLayer() : this.container;
       if (s.parent !== parent) parent.addChild(s);
       if (entry.pendingEntrance) {
@@ -736,14 +906,6 @@ export class BoardRegion {
           this.playEntranceFx(entry, s.card);
         }
       }
-      if (!motionEnabled) {
-        entry.shakeFrames = 0;
-      } else if (entry.shakeFrames > 0) {
-        const amp = DAMAGE_SHAKE_AMP_PX * (entry.shakeFrames / DAMAGE_SHAKE_FRAMES);
-        s.x += (Math.random() - 0.5) * 2 * amp;
-        s.y += (Math.random() - 0.5) * 2 * amp;
-        entry.shakeFrames = Math.max(0, entry.shakeFrames - frameRatio);
-      }
       const targetRotation = entry.targetRotation + (dragTilt ?? 0) + entry.pose.rotation;
       if (dragging && motionEnabled) {
         s.rotation += (targetRotation - s.rotation) * dragTransformBlend(deltaMs);
@@ -752,7 +914,12 @@ export class BoardRegion {
           ? lerp(s.rotation, targetRotation, ROTATION_LERP, SNAP_ROT)
           : targetRotation;
       }
-      s.zIndex = dragging ? 1000 : entry.targetZIndex;
+      const hostDragging = hostId !== undefined && this.host.getDragTilt(hostId) !== null;
+      s.zIndex = dragging
+        ? 1000
+        : hostDragging
+          ? 990 + (entry.targetZIndex % 20) * 0.4
+          : entry.targetZIndex;
 
       // Alpha is owned here (not in updateCard), so a state update mid-combat
       // doesn't snap a dimmed/phased card back to 1 and re-fade it (flicker).
@@ -762,7 +929,7 @@ export class BoardRegion {
         this.combatDim &&
         this.hoveredCardId !== s.card.id &&
         !this.isCombatant(s.card) &&
-        !this.lastState?.selectableCardIds?.includes(s.card.id);
+        !this.selectableIdSet.has(s.card.id);
       const curBright = (s.tint & 0xff) / 255;
       const nextBright = lerp(
         curBright,
@@ -779,11 +946,6 @@ export class BoardRegion {
         SNAP_ALPHA,
       );
 
-      if (entry.etbGlowAlpha > 0) {
-        entry.etbGlowAlpha = lerp(entry.etbGlowAlpha, 0, OVERLAY_FADE_LERP, SNAP_ALPHA);
-      }
-      s.setEntryGlowAlpha(entry.etbGlowAlpha);
-
       const isHovered = this.hoveredCardId === s.card.id;
       const targetScale =
         this.cardScale *
@@ -796,6 +958,15 @@ export class BoardRegion {
       }
       const fx = s.fxScale;
       s.scale.set(entry.scaleBase * fx.x, entry.scaleBase * fx.y);
+      if (s.x !== prevX || s.y !== prevY || s.scale.x !== prevScaleX || s.scale.y !== prevScaleY) {
+        const cp = this.localToCanvas(s.x, s.y);
+        this.host.recordCardExit(id, {
+          x: cp.x,
+          y: cp.y,
+          scaleX: s.scale.x * this.container.worldTransform.a,
+          scaleY: s.scale.y * this.container.worldTransform.d,
+        });
+      }
       s.setElevation(
         dragging
           ? 1
@@ -811,7 +982,7 @@ export class BoardRegion {
           entry.overlay.x = s.x;
           entry.overlay.y = s.y;
           entry.overlay.scale.set(entry.scaleBase);
-          entry.overlay.zIndex = entry.targetZIndex + Z_OVERLAY_OFFSET;
+          entry.overlay.zIndex = s.zIndex + 0.0001;
           entry.overlay.alpha = lerp(
             entry.overlay.alpha,
             overlayActive ? 1 : 0,
@@ -840,6 +1011,7 @@ export class BoardRegion {
     for (const c of this.lastState?.cards ?? []) prevCards.set(c.id, c);
     const isFirstState = this.lastState === null;
     this.lastState = state;
+    this.selectableIdSet = new Set(state.selectableCardIds ?? []);
     this.combatRowAttackerIds = new Set(state.combatRowAttackerIds ?? []);
     this.combatForwardIds = new Set(state.combatForwardIds ?? []);
     this.combatRowBlocks = state.combatRowBlocks ?? [];
@@ -910,6 +1082,7 @@ export class BoardRegion {
       list.push(childId);
       effectiveChildren.set(parentId, list);
     }
+    this.effectiveParentMap = effectiveParent;
     this.effectiveChildrenMap = effectiveChildren;
     const topLevelCards = state.cards.filter((c) => !effectiveParent.has(c.id));
 
@@ -948,18 +1121,42 @@ export class BoardRegion {
         steps.set(child.id, step);
       }
       const hostCenterY = center.y;
+      const cell = this.gridInfo ? cellFromPoint(this.gridInfo, center.x, center.y) : null;
+      const rowBand = Math.max(
+        0,
+        Math.min(
+          12,
+          cell
+            ? cell.row
+            : Math.floor((hostCenterY - this.zone.y) / Math.max(1, this.gridInfo?.cellH ?? 100)),
+        ),
+      );
+      const baseZ = 1 + rowBand * 20;
+      const attachCount = attachIdx;
+      const nonAttachCount = children.length - attachCount;
+      let nonAttachOrder = 0;
+      let attachOrder = 0;
 
-      const topZ = Z_ATTACH_FAN + children.length;
       for (let i = 0; i < children.length; i++) {
         const child = children[i]!;
         const isAttach = child.attachedTo === card.id;
-        const zIndex = !isAttach
-          ? i + 1
-          : this.hoveredCardId === child.id
-            ? topZ + 2
-            : expanded
-              ? Z_ATTACH_FAN + (children.length - 1 - i)
-              : children.length - i;
+        let zIndex: number;
+        if (!isAttach) {
+          const rank = nonAttachOrder++;
+          zIndex = expanded
+            ? Z_ATTACH_FAN + ((rank + 1) / (children.length + 2)) * 40
+            : baseZ + ((rank + 1) / (children.length + 2)) * 18;
+        } else {
+          const pos = attachOrder++;
+          if (this.hoveredCardId === child.id) {
+            zIndex = Z_ATTACH_FAN + 82;
+          } else if (expanded) {
+            zIndex = Z_ATTACH_FAN + 40 + ((attachCount - pos) / (attachCount + 1)) * 38;
+          } else {
+            const rank = nonAttachCount + (attachCount - 1 - pos);
+            zIndex = baseZ + ((rank + 1) / (children.length + 2)) * 18;
+          }
+        }
         this.placeBattlefieldCard(
           child,
           center.x,
@@ -974,7 +1171,7 @@ export class BoardRegion {
         card,
         center.x,
         hostCenterY,
-        expanded ? topZ + 1 : children.length + 1,
+        expanded ? Z_ATTACH_FAN + 80 : baseZ + 19,
         state,
         guest,
       );
@@ -995,8 +1192,7 @@ export class BoardRegion {
           const guest =
             this.combatRowAttackerIds.has(card.id) ||
             this.combatRowAttackerIds.has(effectiveParent.get(card.id) ?? "");
-          if (!guest && !entry.gliding) {
-            entry.etbGlowAlpha = 1;
+          if (!guest && !entry.gliding && !entry.stackFlight) {
             entry.pendingEntrance = true;
           }
           continue;
@@ -1009,13 +1205,8 @@ export class BoardRegion {
           this.playTapFx(entry, !!card.tapped);
         }
         const delta = (card.damage ?? 0) - (prev.damage ?? 0);
-        if (delta > 0) {
-          // The damage number always shows (it's info); only the flash + shake
-          // are suppressed by the animation toggle.
-          if (fx) {
-            entry.sprite.playDamageHit(now);
-            entry.shakeFrames = DAMAGE_SHAKE_FRAMES;
-          }
+        if (delta > 0 && !this.deferredCombatDamageIds.has(card.id)) {
+          if (fx) entry.sprite.playDamageHit(now);
           const c = this.localToCanvas(entry.targetX, entry.targetY);
           this.host.spawnFloatingText(c.x, c.y - cardHalfH, `-${delta}`, lethal);
         }
@@ -1206,7 +1397,9 @@ export class BoardRegion {
 
     const isStackable = (c: CardDto): boolean =>
       !c.isAttacking &&
+      !this.combatRowAttackerIds.has(c.id) &&
       !this.combatForwardIds.has(c.id) &&
+      !this.combatRowBlockerIds.has(c.id) &&
       !this.combatStaging?.blockerIds.has(c.id) &&
       !c.attachedTo &&
       !c.isBestowed &&
@@ -1227,9 +1420,9 @@ export class BoardRegion {
 
     for (const group of byIdentity.values()) {
       if (group.length < 2) continue;
-      const parent = group[0]!;
-      for (let i = 1; i < group.length; i++) {
-        const child = group[i]!;
+      const parent = group.find((c) => this.userSlots.has(c.id)) ?? group[0]!;
+      for (const child of group) {
+        if (child.id === parent.id) continue;
         this.uiParent.set(child.id, parent.id);
         this.nameGroupChildren.add(child.id);
       }
@@ -1556,6 +1749,7 @@ export class BoardRegion {
     for (const [id, entry] of this.entries) {
       if (currentIds.has(id) || entry.exiting) continue;
       entry.exiting = true;
+      entry.stackFlight = undefined;
       gsap.killTweensOf(entry.pose);
       entry.exitDirection = id.charCodeAt(id.length - 1) % 2 === 0 ? 1 : -1;
       const c = this.localToCanvas(entry.sprite.x, entry.sprite.y);
@@ -1605,11 +1799,25 @@ export class BoardRegion {
     entry.targetX = centerX;
     entry.targetY = centerY;
     entry.targetZIndex = zIndex;
+    if (!entry.combatHold && !entry.stackFlight && this.host.getDragTilt(card.id) === null) {
+      entry.sprite.zIndex = zIndex;
+    }
     const overriddenCard =
       card.id === DEBUG_KEYWORD_CARD_ID
         ? applyCardOverrides(card, useGameDevStore.getState().cardOverrides)
         : card;
-    if (entry.sprite.card !== overriddenCard) entry.sprite.updateCardContent(overriddenCard);
+    if (this.deferredCombatDamageIds.has(card.id)) {
+      const prevDamage = entry.sprite.card.damage ?? 0;
+      const nextDamage = overriddenCard.damage ?? 0;
+      if (nextDamage > prevDamage) {
+        this.deferredCombatDamageCards.set(card.id, overriddenCard);
+        entry.sprite.updateCardContent({ ...overriddenCard, damage: prevDamage });
+      } else if (entry.sprite.card !== overriddenCard) {
+        entry.sprite.updateCardContent(overriddenCard);
+      }
+    } else if (entry.sprite.card !== overriddenCard) {
+      entry.sprite.updateCardContent(overriddenCard);
+    }
     const stackCount = this.stackCounts.get(card.id) ?? 1;
     entry.sprite.setStackCount(stackCount);
     entry.sprite.setStackBadgeInteractive(
@@ -1660,20 +1868,38 @@ export class BoardRegion {
       seed.scaleX / this.container.worldTransform.a,
       seed.scaleY / this.container.worldTransform.d,
     );
+    const cp = this.localToCanvas(sprite.x, sprite.y);
+    this.host.recordCardExit(card.id, {
+      x: cp.x,
+      y: cp.y,
+      scaleX: sprite.scale.x * this.container.worldTransform.a,
+      scaleY: sprite.scale.y * this.container.worldTransform.d,
+    });
 
+    const isCreature = card.types?.some((t) => t.toLowerCase() === "creature") ?? false;
+    const useStackFlight = !!seed.fromStack && this.lastState !== null && animationsEnabled();
     this.entries.set(card.id, {
       sprite,
       targetX: sprite.x,
       targetY: sprite.y,
       targetZIndex: 1,
       targetRotation: sprite.rotation,
-      etbGlowAlpha: 0,
       scaleBase: sprite.scale.x,
-      shakeFrames: 0,
       pose: { y: 0, rotation: 0, scale: 1 },
       exitDirection: 1,
       pendingEntrance: false,
-      gliding: seed.glide ?? false,
+      gliding: useStackFlight || (seed.glide ?? false),
+      stackFlight: useStackFlight
+        ? {
+            startX: sprite.x,
+            startY: sprite.y,
+            startScale: sprite.scale.x,
+            arcLift: 0,
+            bankDir: 1,
+            elapsedMs: 0,
+            durationMs: isCreature ? 480 : 420,
+          }
+        : undefined,
       overlay: null,
     });
   }
@@ -1683,6 +1909,10 @@ export class BoardRegion {
     const card = sprite.card;
     sprite.setDoomed(card.wouldDieInCombat ?? false);
     sprite.setIgnored(state.ignoredCardIds?.has(card.id) ?? false);
+    if (this.entries.get(card.id)?.stackFlight) {
+      sprite.setRing(null);
+      return;
+    }
     if (this.attackTargetRingId === card.id) {
       const color = hexToNum(theme.gameTheme.targeting.hostile);
       if (this.attackTargetRingPulsing) sprite.setPlayableRing(color);
@@ -1826,9 +2056,39 @@ export class BoardRegion {
 
   previewEtb(): void {
     for (const entry of this.entries.values()) {
-      entry.etbGlowAlpha = 1;
       this.playEntranceFx(entry, entry.sprite.card);
     }
+  }
+
+  replayLastCardStackEntry(seed: { x: number; y: number; scale: number }): boolean {
+    let last: SpriteEntry | null = null;
+    for (const entry of this.entries.values()) {
+      if (!entry.exiting) last = entry;
+    }
+    if (!last) return false;
+    const local = this.canvasToLocal(seed.x, seed.y);
+    const startScale = seed.scale / Math.max(0.01, this.container.worldTransform.a);
+    const isCreature = last.sprite.card.types?.some((t) => t.toLowerCase() === "creature") ?? false;
+    gsap.killTweensOf(last.pose);
+    last.pose.y = 0;
+    last.pose.rotation = 0;
+    last.pose.scale = 1;
+    last.pendingEntrance = false;
+    last.gliding = true;
+    last.sprite.setRing(null);
+    last.sprite.position.set(local.x, local.y);
+    last.sprite.scale.set(startScale, startScale);
+    last.scaleBase = startScale;
+    last.stackFlight = {
+      startX: local.x,
+      startY: local.y,
+      startScale,
+      arcLift: 0,
+      bankDir: 1,
+      elapsedMs: 0,
+      durationMs: isCreature ? 480 : 420,
+    };
+    return true;
   }
 
   private playEntranceFx(entry: SpriteEntry, card: CardDto): void {
@@ -2051,6 +2311,7 @@ export class BoardRegion {
   }
 
   hideGridSkeleton(): void {
+    this.lastDropDrawKey = "";
     if (this.skeletonDebug) {
       this.refreshSkeletonDebug();
       return;
@@ -2209,13 +2470,17 @@ export class BoardRegion {
 
   drawDropGrid(localX: number, localY: number): void {
     const grid = this.freshGrid();
-    const color = hexToNum(this.host.getTheme().gameTheme.activeAction.active);
-    const gfx = this.gridSkeletonGfx;
-    gfx.clear();
-
     const hoveredCell = dropCellFromPoint(grid, localX, localY);
     this.lastDropCell = hoveredCell ? { col: hoveredCell.col, row: hoveredCell.row } : null;
     const hoveredKey = hoveredCell ? cellKey(hoveredCell.col, hoveredCell.row) : null;
+    const dropKey = hoveredKey
+      ? `grid:${grid.cols}x${grid.rows}:${grid.originX}:${grid.originY}:${hoveredKey}`
+      : `invalid:${Math.round(localX)},${Math.round(localY)}:${grid.cols}x${grid.rows}`;
+    if (dropKey === this.lastDropDrawKey && this.gridSkeletonGfx.visible) return;
+    this.lastDropDrawKey = dropKey;
+    const color = hexToNum(this.host.getTheme().gameTheme.activeAction.active);
+    const gfx = this.gridSkeletonGfx;
+    gfx.clear();
 
     for (const cell of grid.cells) {
       if (cell.blocked) continue;
@@ -2244,6 +2509,9 @@ export class BoardRegion {
     this.lastDropCell = null;
     const zone = this.playArea();
     const color = hexToNum(this.host.getTheme().gameTheme.targeting.friendly);
+    const dropKey = `field:${zone.x}:${zone.y}:${zone.width}:${zone.height}:${color}`;
+    if (dropKey === this.lastDropDrawKey && this.gridSkeletonGfx.visible) return;
+    this.lastDropDrawKey = dropKey;
     const pad = GAP * 2;
     const gfx = this.gridSkeletonGfx;
     gfx.clear();

@@ -466,7 +466,6 @@ export function DeckVsSelector({
   const { errors: seatErrors, launch } = prepareOfflineGame(roster, deckFormat, cardPool);
   const isReady = loadingHubDeckId === null && launch !== null;
   const isCommander = isOfflinePodFormat(selectedFormat);
-  const activeAssignment = assignments.find((assignment) => assignment.id === roster.activeSeatId);
   const searchControl = (
     <div className="relative min-w-0 flex-1">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -531,12 +530,6 @@ export function DeckVsSelector({
                 </button>
               ))}
             </div>
-            <p
-              className="hidden shrink-0 text-right text-ui-meta font-medium text-muted-foreground lg:block"
-              aria-live="polite"
-            >
-              {activeAssignment ? `Choose a deck for ${activeAssignment.label}` : "Matchup ready"}
-            </p>
           </div>
           <div className="shrink-0 px-4 pb-2 pt-3 sm:px-6 lg:px-8">{searchControl}</div>
         </>

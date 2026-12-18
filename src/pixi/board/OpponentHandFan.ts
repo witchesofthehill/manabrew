@@ -162,6 +162,9 @@ export class OpponentHandFan {
       const isHovered = this.hoveredIndex === i;
       const x = centerX + l.x;
       const y = topY - l.y + l.scaleH / 2;
+      const isBackface = isFacelessCard(card);
+      let rot = (-l.rotation * Math.PI) / 180;
+      if (isBackface) rot += Math.PI;
       let sprite = this.sprites.get(card.id);
       if (!sprite) {
         sprite = new CardSprite(card, "hand");
@@ -169,14 +172,14 @@ export class OpponentHandFan {
         sprite.eventMode = "none";
         sprite.x = x;
         sprite.y = y;
+        sprite.rotation = rot;
         sprite.scale.set(scaleX, scaleY);
         this.container.addChild(sprite);
         this.sprites.set(card.id, sprite);
       } else {
         sprite.updateCardContent(card);
       }
-      let rot = (-l.rotation * Math.PI) / 180;
-      if (sprite.horizontalFrame && !isHovered) rot -= Math.PI / 2;
+      if (!isBackface && sprite.horizontalFrame && !isHovered) rot -= Math.PI / 2;
       this.targets.set(card.id, {
         x,
         y,

@@ -7,10 +7,11 @@ import type { CardRenderPriority } from "@/lib/cardRenderQueue";
 import { GAME_CARD_SIZES } from "@/components/game/game.constants";
 import { overlayResolution } from "@/pixi/overlay/overlayRuntime";
 import { cardSizeScale, usePreferencesStore } from "@/stores/usePreferencesStore";
-import { useScryfallStore } from "@/stores/useScryfallStore";
+import { prefetchCards, useScryfallStore } from "@/stores/useScryfallStore";
+import { useGameStore } from "@/stores/useGameStore";
+import { waitForInteractionQuiet } from "@/lib/interactionQuiet";
 
-const IDLE_FALLBACK_MS = 800;
-const WARM_CONCURRENCY = 2;
+const WARM_CONCURRENCY = 1;
 const LAST_PLAYABLE_RANK = 99;
 
 let warmGeneration = 0;
@@ -20,6 +21,14 @@ const libraryTopWaiters = new Set<() => void>();
 
 const identityKey = (identity: { name: string; setCode: string; cardNumber: string }) =>
   `${identity.name}|${identity.setCode.toLowerCase()}|${identity.cardNumber}`;
+
+export function registerGameDecks(decks: Record<string, Deck>): void {
+  for (const deck of Object.values(decks)) {
+    for (const deckCard of getDeckCardPool(deck)) {
+      knownDeckCards.set(identityKey(deckCard.identity), deckCard);
+    }
+  }
+}
 
 function rulesTiers() {
   const cardSize = cardSizeScale(usePreferencesStore.getState().cardSizeMultiplier);
@@ -127,6 +136,8 @@ export async function warmDeckFaces(
   ];
   if (renders.length === 0) return;
   const started = performance.now();
+  await waitForInteractionQuiet();
+  if (generation !== warmGeneration) return;
   const scryfall = useScryfallStore.getState();
   await Promise.allSettled(
     cards
@@ -142,7 +153,7 @@ export async function warmDeckFaces(
   if (generation !== warmGeneration) return;
   let next = 0;
   const lane = async (): Promise<void> => {
-    await idle();
+    await waitForInteractionQuiet();
     const render = renders[next++];
     if (!render || generation !== warmGeneration) return;
     await render().catch(() => undefined);
@@ -155,22 +166,31 @@ export async function warmDeckFaces(
   );
 }
 
-function idle(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve());
-    else setTimeout(resolve, IDLE_FALLBACK_MS);
-  });
-}
-
 export function warmLibraryTop(cards: readonly CardIdentity[]): void {
-  const deckCards = cards.flatMap((identity) => {
+  if (knownDeckCards.size === 0) {
+    registerGameDecks(useGameStore.getState().gameDecks);
+  }
+  let deckCards = cards.flatMap((identity) => {
     const deckCard = knownDeckCards.get(identityKey(identity));
     return deckCard ? [deckCard] : [];
   });
-  const renders = manabrewRenderVariants().flatMap((options) =>
-    renderFaces(deckCards, "visible", [options]).map((render) => render()),
-  );
-  libraryTop = { at: performance.now(), rendered: Promise.allSettled(renders) };
+  if (deckCards.length < cards.length) {
+    registerGameDecks(useGameStore.getState().gameDecks);
+    deckCards = cards.flatMap((identity) => {
+      const deckCard = knownDeckCards.get(identityKey(identity));
+      return deckCard ? [deckCard] : [];
+    });
+  }
+  const tasks: Promise<unknown>[] = [];
+  if (deckCards.length > 0) {
+    tasks.push(prefetchCards(deckCards, "full", undefined, { concurrency: 6 }));
+    for (const options of manabrewRenderVariants()) {
+      for (const render of renderFaces(deckCards, "visible", [options])) {
+        tasks.push(render());
+      }
+    }
+  }
+  libraryTop = { at: performance.now(), rendered: Promise.allSettled(tasks) };
   for (const waiter of libraryTopWaiters) waiter();
   libraryTopWaiters.clear();
 }

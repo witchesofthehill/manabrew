@@ -1,5 +1,15 @@
 import { ImageSource, Texture } from "pixi.js";
 
+function ensureSvgDimensions(svg: string, width: number, height: number): string {
+  return svg.replace(/<svg\b([^>]*)>/i, (match, attrs: string) => {
+    const hasWidth = /\bwidth\s*=/i.test(attrs);
+    const hasHeight = /\bheight\s*=/i.test(attrs);
+    if (hasWidth && hasHeight) return match;
+    const extra = `${hasWidth ? "" : ` width="${width}"`}${hasHeight ? "" : ` height="${height}"`}`;
+    return `<svg${attrs}${extra}>`;
+  });
+}
+
 export function rasterizeSvgTexture(svg: string, width: number, height = width): Promise<Texture> {
   return new Promise<Texture>((resolve, reject) => {
     let objectUrl: string | null = null;
@@ -17,7 +27,8 @@ export function rasterizeSvgTexture(svg: string, width: number, height = width):
     };
 
     try {
-      objectUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      const sizedSvg = ensureSvgDimensions(svg, width, height);
+      objectUrl = URL.createObjectURL(new Blob([sizedSvg], { type: "image/svg+xml" }));
       image = new Image();
       const loadedImage = image;
       loadedImage.width = width;

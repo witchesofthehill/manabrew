@@ -14,7 +14,7 @@ msgstr ""
 "Plural-Forms: \n"
 
 #. placeholder {0}: display.stats.damage
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1316
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1329
 msgid "{0} damage"
 msgstr "{0} Schaden"
 
@@ -33,7 +33,7 @@ msgstr "Aktuelle Eigenschaften"
 
 #. placeholder {0}: display.stats.power
 #. placeholder {1}: display.stats.toughness
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1115
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1126
 msgid "Current P/T: {0}/{1}"
 msgstr "Aktuelle S/W: {0}/{1}"
 
@@ -41,12 +41,12 @@ msgstr "Aktuelle S/W: {0}/{1}"
 msgid "Current power and toughness"
 msgstr "Aktuelle Stärke und Widerstandskraft"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1706
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1792
 msgid "Defense"
 msgstr "Verteidigung"
 
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:169
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:241
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:170
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:253
 msgid "Effect text unavailable"
 msgstr "Effekttext nicht verfügbar"
 
@@ -58,11 +58,11 @@ msgstr "Verdeckte Karte"
 msgid "Face-down permanent"
 msgstr "Verdeckter Permanent"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1287
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1300
 msgid "Flip back · F"
 msgstr "Rückseite zeigen · F"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1287
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1300
 msgid "Flip front · F"
 msgstr "Vorderseite zeigen · F"
 
@@ -76,7 +76,7 @@ msgid "Level"
 msgstr "Stufe"
 
 #. placeholder {0}: notch.label
-#: src/pixi/cardPreview/PixiCardRailPreview.ts:116
+#: src/pixi/cardPreview/PixiCardRailPreview.ts:117
 msgid "Level {0}"
 msgstr "Stufe {0}"
 
@@ -84,7 +84,7 @@ msgstr "Stufe {0}"
 msgid "Locked"
 msgstr "Versperrt"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1705
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1791
 msgid "Loyalty"
 msgstr "Loyalität"
 
@@ -104,11 +104,11 @@ msgstr "Nicht ausgesetzt"
 msgid "On an Adventure"
 msgstr "Auf einem Abenteuer"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1109
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1120
 msgid "On an Adventure · available actions are listed on their spell half"
 msgstr "Auf einem Abenteuer · verfügbare Aktionen stehen auf der Zauberspruchhälfte"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1304
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1317
 msgid "Original printing · generated frame unavailable"
 msgstr ""
 
@@ -116,7 +116,7 @@ msgstr ""
 msgid "Printed alternative"
 msgstr "Aufgedruckte Alternative"
 
-#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1302
+#: src/pixi/cardPreview/RulesCardPreviewLayer.ts:1315
 msgid "Printed face · live state belongs to the other face"
 msgstr "Gedruckte Kartenseite · der aktuelle Zustand gehört zur anderen Seite"
 

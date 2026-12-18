@@ -3,6 +3,7 @@ import { isCardPreviewTarget } from "@/lib/cardPreviewEvents";
 interface PointerRoutingOptions {
   canvas: HTMLCanvasElement;
   hitTest: (clientX: number, clientY: number) => boolean;
+  onMouseMove?: (event: PointerEvent) => boolean;
   onActivity: () => void;
   onOverlayCancel: (pointerId: number) => void;
 }
@@ -40,13 +41,16 @@ function eventInit(event: PointerEvent): PointerEventInit {
 export function installOverlayPointerRouting({
   canvas,
   hitTest,
+  onMouseMove,
   onActivity,
   onOverlayCancel,
 }: PointerRoutingOptions): () => void {
   const routedTouches = new Map<number, RoutedTouch>();
   let mouseInteractive = false;
   const setInteractive = (interactive: boolean): void => {
-    canvas.style.pointerEvents = interactive ? "auto" : "none";
+    const next = interactive ? "auto" : "none";
+    if (canvas.style.pointerEvents === next) return;
+    canvas.style.pointerEvents = next;
   };
   const refreshInteractivity = (): void => {
     let interactive = mouseInteractive;
@@ -78,15 +82,20 @@ export function installOverlayPointerRouting({
       return;
     }
     if (event.pointerType === "touch") {
+      onMouseMove?.(event);
       refreshInteractivity();
       return;
     }
     if (isCardPreviewTarget(event.target) && !event.composedPath().includes(canvas)) {
+      const wasInteractive = mouseInteractive;
+      onMouseMove?.(event);
       mouseInteractive = false;
       refreshInteractivity();
+      if (wasInteractive) onActivity();
       return;
     }
-    mouseInteractive = hitTest(event.clientX, event.clientY);
+    const wasInteractive = mouseInteractive;
+    mouseInteractive = onMouseMove ? onMouseMove(event) : hitTest(event.clientX, event.clientY);
     refreshInteractivity();
     if (
       mouseInteractive &&
@@ -96,7 +105,7 @@ export function installOverlayPointerRouting({
       dispatchReplay(canvas, "pointermove", eventInit(event));
       stopOriginal(event);
     }
-    onActivity();
+    if (mouseInteractive || wasInteractive) onActivity();
   };
 
   const onDown = (event: PointerEvent): void => {

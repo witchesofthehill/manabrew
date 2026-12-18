@@ -1,11 +1,19 @@
-import { Eye, Grid3X3, Layers3, MousePointer2, PanelTop, Sparkles } from "lucide-react";
+import { Eye, Grid3X3, Layers3, MousePointer2, PanelTop, Play, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { useGameDevStore } from "@/stores/useGameDevStore";
+import { type DevAnimationKind, useGameDevStore } from "@/stores/useGameDevStore";
 import { DEV_SECTION, DEV_SECTION_HEADING } from "./devPanel.styles";
 import { DevSearchable } from "./DevPanelSearch";
 import { matchesDevPanelSearch, useDevPanelSearch } from "./devPanelSearchContext";
+
+const ANIMATION_TRIGGERS: Array<{ kind: DevAnimationKind; label: string }> = [
+  { kind: "drawSelf", label: "Redraw last hand card" },
+  { kind: "drawSelfMulti", label: "Redraw last 3 hand cards" },
+  { kind: "stackToBattlefield", label: "Stack to battlefield" },
+  { kind: "combatUnblocked", label: "Combat hit (unblocked)" },
+  { kind: "combatClash", label: "Combat clash (blocked)" },
+];
 
 export function BoardDevControls() {
   const stats = useGameDevStore((s) => s.pixiPerfStats);
@@ -24,6 +32,7 @@ export function BoardDevControls() {
   const setShowAttackRows = useGameDevStore((s) => s.setShowAttackRows);
   const setDebugStackCardEnabled = useGameDevStore((s) => s.setDebugStackCardEnabled);
   const triggerEtbGlow = useGameDevStore((s) => s.triggerEtbGlow);
+  const triggerDevAnimation = useGameDevStore((s) => s.triggerDevAnimation);
   const gameStateOverrides = useGameDevStore((s) => s.gameStateOverrides);
   const setGameStateOverride = useGameDevStore((s) => s.setGameStateOverride);
   const query = useDevPanelSearch();
@@ -65,6 +74,11 @@ export function BoardDevControls() {
     "Plane",
     "Scheme",
     "Team",
+  );
+  const showAnimations = matchesDevPanelSearch(
+    query,
+    "Animations",
+    ...ANIMATION_TRIGGERS.map((item) => item.label),
   );
   const showTools = matchesDevPanelSearch(
     query,
@@ -227,6 +241,27 @@ export function BoardDevControls() {
               checked={gameStateOverrides.forceTeam}
               onChange={(checked) => setGameStateOverride("forceTeam", checked)}
             />
+          </div>
+        </section>
+      ) : null}
+
+      {showAnimations ? (
+        <section className={DEV_SECTION}>
+          <p className={DEV_SECTION_HEADING}>Animations</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {ANIMATION_TRIGGERS.map(({ kind, label }) => (
+              <DevSearchable key={kind} terms={[label, "Animations"]}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="justify-start"
+                  onClick={() => triggerDevAnimation(kind)}
+                >
+                  <Play />
+                  {label}
+                </Button>
+              </DevSearchable>
+            ))}
           </div>
         </section>
       ) : null}

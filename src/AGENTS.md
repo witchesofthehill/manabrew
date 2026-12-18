@@ -72,13 +72,15 @@ Deep subsystem docs split out of this file:
 - Inbound channel is `ClientToServerMessage`: `Response { action }` (strictly prompt-paired) or `Directive { directive }` (`concede`, `requestRestore`, `restoreVote`, `startRecording`, `stopRecording`, `requestRepeat`, `repeatVote`). Hosts and relay must verify inner `fromPlayer` against the authenticated username.
 - `PlayerDto.isHuman` means "viewer" in Forge; resolve the local seat by `myPlayerSlot` and bot seats via `isBotSeat`.
 - `normalizeGameView` and `applyPrompt` merge inbound cards over `GAME_CARD_DEFAULTS` because Rust omits empty collections (`grantedKeywords`, `attachmentIds`, `mergedCardIds`).
-- Transitions and sounds derive from `gameView` diffs (`lib/gameViewTransitions.ts`) via `useFlashQueue` and `applySnapshot`, routed through `lib/soundRuntime.ts` (`playSound`). Only card-play flashes and battlefield landings trigger from animations; all other gameplay sounds fire in `applySnapshot`. Disable Pixi Sound pause-on-blur so notifications work unfocused.
+- Transitions and sounds derive from `gameView` diffs (`lib/gameViewTransitions.ts`) via `useFlashQueue` and `applySnapshot`, routed through `lib/soundRuntime.ts` (`playSound` / `playCombatImpactSound`). Card-play flashes, battlefield landings, and combat strike impacts trigger from animations; all other gameplay sounds fire in `applySnapshot`. Disable Pixi Sound pause-on-blur so notifications work unfocused.
 
 ## Collection scanner
 
 For the recognition pack, local camera requirements, and distribution opt-out, see [collection scanner deployment](../docs/DEPLOY.md#collection-scanner-recognition-pack).
 
 ## Deck editor
+
+Shared play links write experimental `mbx4.` codes and still read `mbx1.`–`mbx3.` in `lib/deckCode.ts`; issue #124 remains unsettled. The MIT codec has its own data shape and relative imports for reuse outside Manabrew; `lib/deckCodeAdapter.ts` checks app support before lookup. Unknown format/zone IDs round-trip in the codec and must never be silently discarded or relabeled by the app. Set IDs (`lib/deckCodeSets.json`, index + 1), format IDs and zone IDs are append-only. Keep version changes explicit and never use share-code bytes as a gameplay deck fingerprint. The spec, license scope and vectors are in `docs/DECK_PLAY_LINKS.md`.
 
 The deck list, tokens, and analysis share one scroll viewport. Keep the editor mounted when opening Browse cards on compact screens so selection and scroll position survive. The route owns the shared preview rail; put Browse cards before it so the rail stays at the right edge. View modes, Group, and Sort are direct controls beside Filter deck. The three-dot menu owns deck-wide commands. Deck checks and analysis can scroll to their targets without changing views.
 

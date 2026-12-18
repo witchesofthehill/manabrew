@@ -22,7 +22,13 @@ export function replacementSearchQuery(card: DeckCard, format: string | undefine
   const type = card.types[0];
   const name = card.identity.name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   const scryfallFormat =
-    format === "duelcommander" ? "duel" : format === "brawl" ? "standardbrawl" : format;
+    format === "duelcommander"
+      ? "duel"
+      : format === "brawl"
+        ? "standardbrawl"
+        : format === "centurion"
+          ? "vintage"
+          : format;
   const parts = [
     "game:paper",
     colors ? `id<=${colors}` : "id:c",

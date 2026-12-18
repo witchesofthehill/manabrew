@@ -56,6 +56,7 @@ export const FORMAT_DISPLAY: Record<string, string> = {
   commander: "Commander",
   pauper: "Pauper",
   paupercommander: "Pauper Commander",
+  centurion: "Centurion",
   premodern: "Premodern",
   historic: "Historic",
   brawl: "Brawl",

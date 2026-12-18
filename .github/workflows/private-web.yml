@@ -6,12 +6,11 @@ on:
       source_commit:
         description: Exact reviewed Manabrew commit
         required: true
-        default: d186dc2fc57711a5c4284abb7a52090801867d69
         type: string
       image_tag:
         description: New immutable candidate tag
         required: true
-        default: 3.102.1-private.1
+        default: 3.106.0-private.1
         type: string
 
 permissions:
@@ -50,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
-          [[ "$(git -C forge rev-parse HEAD)" == "9e2a4032f7bbdaf2d5fa50b4d323534d1da45bec" ]]
+          [[ "$(git -C forge rev-parse HEAD)" == "829569983f1f2d79e6771c5c957c3c4b2515a547" ]]
           printf 'Manabrew %s\nForge %s\n' "$SOURCE_COMMIT" "$(git -C forge rev-parse HEAD)"
 
       - name: Set up Docker Buildx

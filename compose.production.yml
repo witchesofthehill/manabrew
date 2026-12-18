@@ -85,6 +85,8 @@ services:
       MANABREW_GAME_CAPTURE_MAX_GB: "${MANABREW_GAME_CAPTURE_MAX_GB:-20}"
       # Peer-to-peer game traffic, see docs/TRANSPORT.md. Unset = fail closed.
       MANABREW_DIRECT_TRANSPORT: "${MANABREW_DIRECT_TRANSPORT:-1}"
+      # Commander queue. Paused; set to on to restore.
+      MANABREW_MATCHMAKING: "${MANABREW_MATCHMAKING:-off}"
       MANABREW_ICE_SERVERS: "${MANABREW_ICE_SERVERS:-stun:relay.manabrew.app:3478}"
     volumes:
       - ./ops/observability/data/events:/var/manabrew/events

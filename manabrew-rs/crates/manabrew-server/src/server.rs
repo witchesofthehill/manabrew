@@ -51,7 +51,11 @@ pub async fn serve(
     info!("[server] Max rooms: {}", state.max_rooms);
 
     tokio::spawn(cleanup_loop(state.clone()));
-    tokio::spawn(matchmaking_loop(state.clone()));
+    if state.matchmaking {
+        tokio::spawn(matchmaking_loop(state.clone()));
+    } else {
+        info!("[server] Matchmaking: off");
+    }
     tokio::spawn(run_health_listener(
         state.clone(),
         health_addr,

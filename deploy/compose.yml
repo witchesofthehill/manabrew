@@ -56,6 +56,7 @@ services:
     expose:
       - "9443"
       - "9444"
+      - "9528"
     environment:
       FORGE_HOST: "0.0.0.0"
       FORGE_PORT: "9443"
@@ -66,8 +67,13 @@ services:
       MANABREW_HUB_JWKS_URL: "http://hub:9500/api/auth/jwks"
       MANABREW_HUB_DECK_PLAYS_TOKEN: "${MANABREW_SERVER_KEY}"
       SECRET_MANABREW_KEY: "${HUB_SECRET_KEY:?set HUB_SECRET_KEY}"
+      MANABREW_ART_DIR: "/var/manabrew"
+      MANABREW_ART_PORT: "9528"
+      MANABREW_ART_BASE_URL: "https://${APP_DOMAIN}/card-cache"
       DECK_HUB: "0"
       RUST_LOG: "manabrew_server=info"
+    volumes:
+      - "${ART_CACHE_HOST_DIR:-/opt/my_mtg/art-cache}:/var/manabrew"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9444/health"]
       interval: 15s
@@ -77,6 +83,22 @@ services:
     stop_grace_period: 30s
     mem_limit: 192m
     cpus: 0.5
+
+  art-cache-sync:
+    image: "${ART_CACHE_IMAGE:-ghcr.io/xuchengvcc/manabrew-server:3.106.0-artcache4.1@sha256:9b0b773f289b8e6b2c550645f84b8a481e98c92bc2241b86db5e55bf5d739c6a}"
+    platform: linux/amd64
+    profiles: ["art-cache-sync"]
+    restart: "no"
+    command: ["--download-art"]
+    environment:
+      MANABREW_ART_DIR: "/var/manabrew"
+      RUST_LOG: "manabrew_server=info,manabrew_art_cache=info"
+    volumes:
+      - "${ART_CACHE_HOST_DIR:-/opt/my_mtg/art-cache}:/var/manabrew"
+    healthcheck:
+      disable: true
+    mem_limit: 1g
+    cpus: 1.0
 
   hub:
     image: ghcr.io/witchesofthehill/manabrew-hub:3.106.0@sha256:d8e5fb62a7c5e3d3417392ac2794da739923136187fbd8156fa39ebf99897510

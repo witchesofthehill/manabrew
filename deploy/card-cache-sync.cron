@@ -1,0 +1,4 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=Asia/Shanghai
+0 1 * * * root cd /opt/my_mtg/repo/deploy && ./sync-card-cache.sh >> /opt/my_mtg/state/art-cache-sync.log 2>&1

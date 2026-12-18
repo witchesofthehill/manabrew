@@ -7,6 +7,10 @@
 		Cross-Origin-Resource-Policy "same-origin"
 	}
 
+	handle_path /card-cache/* {
+		reverse_proxy relay:9528
+	}
+
 	@hub path /api/*
 	handle @hub {
 		reverse_proxy hub:9500 {

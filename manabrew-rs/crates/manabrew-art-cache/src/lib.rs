@@ -656,6 +656,22 @@ pub fn mime_for(key: &str) -> &'static str {
     }
 }
 
+fn decode_rulings(url: &str, body: &[u8]) -> Result<Vec<serde_json::Value>, String> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    if path.ends_with(".jsonl.gz") {
+        let reader = std::io::BufReader::new(flate2::read::GzDecoder::new(body));
+        return std::io::BufRead::lines(reader)
+            .enumerate()
+            .map(|(index, line)| {
+                let line = line.map_err(|error| format!("rulings line {}: {error}", index + 1))?;
+                serde_json::from_str(&line)
+                    .map_err(|error| format!("rulings line {}: {error}", index + 1))
+            })
+            .collect();
+    }
+    serde_json::from_slice(body).map_err(|error| error.to_string())
+}
+
 fn parse_retry_after(raw: &str) -> Option<Duration> {
     let raw = raw.trim();
     if let Ok(seconds) = raw.parse::<u64>() {
@@ -794,7 +810,8 @@ impl ImageCache {
     pub async fn download_rulings(&self) -> Result<usize, String> {
         #[derive(serde::Deserialize)]
         struct Index {
-            download_uri: String,
+            jsonl_download_uri: Option<String>,
+            download_uri: Option<String>,
         }
         let index: Index = self
             .api_request(RULINGS_INDEX_URL)
@@ -804,14 +821,19 @@ impl ImageCache {
             .json()
             .await
             .map_err(|e| e.to_string())?;
-        let rulings: Vec<serde_json::Value> = self
-            .api_request(&index.download_uri)
+        let url = index
+            .jsonl_download_uri
+            .or(index.download_uri)
+            .ok_or("rulings bulk index has no download URI")?;
+        let body = self
+            .api_request(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
-            .json()
+            .bytes()
             .await
             .map_err(|e| e.to_string())?;
+        let rulings = decode_rulings(&url, &body)?;
 
         let mut by_oracle: std::collections::HashMap<String, Vec<serde_json::Value>> =
             std::collections::HashMap::new();
@@ -1489,6 +1511,43 @@ mod tests {
         assert_eq!(result.failed, 2);
         assert_eq!(server.request_count(), 2);
         assert_eq!(cache.stats().files, 0);
+    }
+
+    fn gzip(body: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(body).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn rulings_bulk_accepts_the_current_jsonl_gzip_format() {
+        let body = gzip(b"{\"oracle_id\":\"a\"}\n{\"oracle_id\":\"b\"}\n");
+        let rulings = decode_rulings("https://data.scryfall.io/rulings.jsonl.gz", &body).unwrap();
+        assert_eq!(rulings.len(), 2);
+        assert_eq!(rulings[0]["oracle_id"], "a");
+        assert_eq!(rulings[1]["oracle_id"], "b");
+    }
+
+    #[test]
+    fn rulings_bulk_keeps_support_for_the_legacy_json_array() {
+        let rulings = decode_rulings(
+            "https://data.scryfall.io/rulings.json",
+            br#"[{"oracle_id":"legacy"}]"#,
+        )
+        .unwrap();
+        assert_eq!(rulings.len(), 1);
+        assert_eq!(rulings[0]["oracle_id"], "legacy");
+    }
+
+    #[test]
+    fn rulings_bulk_reports_a_corrupt_jsonl_line() {
+        let body = gzip(b"{\"oracle_id\":\"a\"}\nnot-json\n");
+        let error = decode_rulings("https://data.scryfall.io/rulings.jsonl.gz", &body)
+            .err()
+            .unwrap();
+        assert!(error.contains("line 2"), "{error}");
     }
 
     #[test]

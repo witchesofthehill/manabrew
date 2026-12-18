@@ -3,10 +3,14 @@ use std::sync::Arc;
 
 use manabrew_server::{analytics, config, metrics, seal, server, state};
 
-fn art_cache(dir: &str) -> Arc<manabrew_art_cache::ImageCache> {
-    let cache = Arc::new(manabrew_art_cache::ImageCache::new(
+fn image_cache(dir: &str) -> Arc<manabrew_art_cache::ImageCache> {
+    Arc::new(manabrew_art_cache::ImageCache::new(
         std::path::PathBuf::from(dir).join(manabrew_art_cache::CACHE_DIR),
-    ));
+    ))
+}
+
+fn art_cache(dir: &str) -> Arc<manabrew_art_cache::ImageCache> {
+    let cache = image_cache(dir);
     let counted = cache.clone();
     std::thread::spawn(move || counted.reconcile());
     cache
@@ -18,7 +22,9 @@ async fn download_art(config: &config::ServerConfig) -> Result<(), String> {
         .art_dir
         .as_deref()
         .ok_or("set MANABREW_ART_DIR to the directory that should hold the art")?;
-    let cache = art_cache(dir);
+    let cache = image_cache(dir);
+    // Finish the partial-file sweep before any preloader write begins.
+    cache.reconcile();
     // Every variant, because a server serves whichever style each of its
     // players has chosen and cannot know in advance which.
     let variants = ["normal", "border_crop", "art_crop"].map(str::to_string);
@@ -36,22 +42,33 @@ async fn download_art(config: &config::ServerConfig) -> Result<(), String> {
             }
         })
         .await?;
+    let image_failures = result.failed;
     tracing::info!(
         "[art] done: {} fetched, {} already there, {} failed",
         result.fetched,
         result.already_cached,
-        result.failed
+        image_failures
     );
+    let mut metadata_failed = false;
     // Written from the same bulk file the art urls came out of, and the reason
     // a seat with no internet can name the picture it wants.
     if let Err(error) = cache.store_sets().await {
+        metadata_failed = true;
         tracing::warn!("[art] no set list: {error}");
     }
     match cache.download_rulings().await {
         Ok(cards) => tracing::info!(cards, "[art] rulings"),
-        Err(error) => tracing::warn!("[art] no rulings: {error}"),
+        Err(error) => {
+            metadata_failed = true;
+            tracing::warn!("[art] no rulings: {error}");
+        }
     }
     tracing::info!(cards = cache.cards_cached(), "[art] card data");
+    if image_failures > 0 || metadata_failed {
+        return Err(format!(
+            "[art] incomplete: {image_failures} images failed, metadata_failed={metadata_failed}"
+        ));
+    }
     Ok(())
 }
 

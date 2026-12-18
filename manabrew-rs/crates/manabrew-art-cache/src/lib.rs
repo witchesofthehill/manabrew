@@ -13,13 +13,68 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
+use futures_util::{stream, StreamExt};
+use reqwest::{header, StatusCode};
 use serde::Serialize;
 
 pub const CACHE_DIR: &str = "image-cache";
 const PINNED_FILE: &str = "pinned.json";
 const UPSTREAM_ORIGIN: &str = "https://cards.scryfall.io";
+const PRESEED_CONCURRENCY: usize = 4;
+
+#[derive(Clone, Copy)]
+struct PreseedPolicy {
+    max_attempts: usize,
+    request_timeout: Duration,
+    base_delay: Duration,
+    max_delay: Duration,
+    max_server_delay: Duration,
+}
+
+impl Default for PreseedPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: 5,
+            request_timeout: Duration::from_secs(45),
+            base_delay: Duration::from_secs(1),
+            max_delay: Duration::from_secs(30),
+            max_server_delay: Duration::from_secs(120),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct FetchError {
+    message: String,
+    retryable: bool,
+    retry_after: Option<Duration>,
+}
+
+impl FetchError {
+    fn permanent(message: String) -> Self {
+        Self {
+            message,
+            retryable: false,
+            retry_after: None,
+        }
+    }
+
+    fn retryable(message: String) -> Self {
+        Self {
+            message,
+            retryable: true,
+            retry_after: None,
+        }
+    }
+}
+
+enum BulkFetch {
+    Cached(String),
+    Fetched(String, Vec<u8>),
+    Failed,
+}
 
 /// Unpinned entries only, so browsing cannot evict a deliberate download.
 const UNPINNED_CAP_BYTES: u64 = 1_500_000_000;
@@ -187,25 +242,129 @@ impl ImageCache {
     }
 
     async fn fetch(&self, key: &str) -> Result<Vec<u8>, String> {
-        // Before the request, so a bad key cannot become a fetch of something
-        // else.
-        self.path_for(key)
-            .ok_or_else(|| "bad cache key".to_string())?;
-        let url = format!("{UPSTREAM_ORIGIN}/{key}");
         let response = self
-            .client
-            .get(&url)
-            .send()
+            .fetch_response(UPSTREAM_ORIGIN, key, None)
             .await
-            .map_err(|e| format!("{url}: {e}"))?;
-        if !response.status().is_success() {
-            return Err(format!("{url}: HTTP {}", response.status()));
-        }
+            .map_err(|error| error.message)?;
+        let url = response.url().to_string();
         response
             .bytes()
             .await
-            .map(|b| b.to_vec())
-            .map_err(|e| format!("{url}: {e}"))
+            .map(|bytes| bytes.to_vec())
+            .map_err(|error| format!("{url}: {error}"))
+    }
+
+    async fn fetch_response(
+        &self,
+        origin: &str,
+        key: &str,
+        timeout: Option<Duration>,
+    ) -> Result<reqwest::Response, FetchError> {
+        self.path_for(key)
+            .ok_or_else(|| FetchError::permanent("bad cache key".to_string()))?;
+        let url = format!("{}/{key}", origin.trim_end_matches('/'));
+        let mut request = self.client.get(&url);
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|error| FetchError::retryable(format!("{url}: {error}")))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let retry_after = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_retry_after);
+            return Err(FetchError {
+                message: format!("{url}: HTTP {status}"),
+                retryable: status == StatusCode::REQUEST_TIMEOUT
+                    || status == StatusCode::TOO_MANY_REQUESTS
+                    || status.is_server_error(),
+                retry_after,
+            });
+        }
+        Ok(response)
+    }
+
+    async fn fetch_preseed_once(
+        &self,
+        origin: &str,
+        key: &str,
+        policy: PreseedPolicy,
+    ) -> Result<Vec<u8>, FetchError> {
+        let response = self
+            .fetch_response(origin, key, Some(policy.request_timeout))
+            .await?;
+        let url = response.url().to_string();
+        let is_image = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim().to_ascii_lowercase().starts_with("image/"));
+        if !is_image {
+            return Err(FetchError::permanent(format!(
+                "{url}: expected an image response"
+            )));
+        }
+        let expected = response.content_length();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| FetchError::retryable(format!("{url}: {error}")))?;
+        if body.is_empty() {
+            return Err(FetchError::permanent(format!("{url}: empty image")));
+        }
+        if expected.is_some_and(|expected| expected != body.len() as u64) {
+            return Err(FetchError::retryable(format!("{url}: truncated image")));
+        }
+        Ok(body.to_vec())
+    }
+
+    async fn fetch_preseed(
+        &self,
+        origin: &str,
+        key: &str,
+        policy: PreseedPolicy,
+    ) -> Result<Vec<u8>, FetchError> {
+        for attempt in 1..=policy.max_attempts {
+            if CANCEL_BULK.load(Ordering::Relaxed) {
+                return Err(FetchError::permanent("bulk download cancelled".to_string()));
+            }
+            let error = match self.fetch_preseed_once(origin, key, policy).await {
+                Ok(body) => return Ok(body),
+                Err(error) => error,
+            };
+            if !error.retryable || attempt == policy.max_attempts {
+                tracing::warn!(
+                    key,
+                    attempt,
+                    error = %error.message,
+                    "[art] image failed"
+                );
+                return Err(error);
+            }
+            let Some(delay) = preseed_retry_delay(&error, attempt, policy) else {
+                tracing::warn!(
+                    key,
+                    attempt,
+                    error = %error.message,
+                    "[art] server retry delay exceeds the limit"
+                );
+                return Err(error);
+            };
+            tracing::warn!(
+                key,
+                attempt,
+                delay_ms = delay.as_millis(),
+                error = %error.message,
+                "[art] retrying image"
+            );
+            tokio::time::sleep(delay).await;
+        }
+        unreachable!("a preseed policy always permits at least one attempt")
     }
 
     pub async fn preseed(&self, keys: &[String]) -> PreseedResult {
@@ -497,6 +656,35 @@ pub fn mime_for(key: &str) -> &'static str {
     }
 }
 
+fn parse_retry_after(raw: &str) -> Option<Duration> {
+    let raw = raw.trim();
+    if let Ok(seconds) = raw.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let date = httpdate::parse_http_date(raw).ok()?;
+    Some(date.duration_since(SystemTime::now()).unwrap_or_default())
+}
+
+fn preseed_retry_delay(
+    error: &FetchError,
+    attempt: usize,
+    policy: PreseedPolicy,
+) -> Option<Duration> {
+    let factor = 2u32.saturating_pow(attempt.saturating_sub(1).min(31) as u32);
+    let ceiling = policy
+        .base_delay
+        .saturating_mul(factor)
+        .min(policy.max_delay);
+    let jitter = Duration::from_secs_f64(fastrand::f64() * ceiling.as_secs_f64());
+    if let Some(required) = error.retry_after {
+        if required > policy.max_server_delay {
+            return None;
+        }
+        return Some(required.max(jitter));
+    }
+    Some(jitter)
+}
+
 const BULK_INDEX_URL: &str = "https://api.scryfall.com/bulk-data/oracle-cards";
 const SETS_URL: &str = "https://api.scryfall.com/sets";
 const RULINGS_INDEX_URL: &str = "https://api.scryfall.com/bulk-data/rulings";
@@ -711,43 +899,74 @@ impl ImageCache {
     ) -> Result<PreseedResult, String> {
         self.check_room_for(estimate_bytes)?;
         CANCEL_BULK.store(false, Ordering::Relaxed);
-
         let urls = self.bulk_urls(variants).await?;
         let keys: Vec<String> = urls.iter().filter_map(|url| key_from_url(url)).collect();
-        let total = keys.len() as u32;
+        self.download_keys(keys, UPSTREAM_ORIGIN, PreseedPolicy::default(), progress)
+            .await
+    }
 
+    async fn download_keys(
+        &self,
+        mut keys: Vec<String>,
+        origin: &str,
+        policy: PreseedPolicy,
+        progress: impl Fn(BulkProgress),
+    ) -> Result<PreseedResult, String> {
+        let mut unique = HashSet::new();
+        keys.retain(|key| unique.insert(key.clone()));
+        let total = keys.len() as u32;
         let mut result = PreseedResult {
             already_cached: 0,
             fetched: 0,
             failed: 0,
         };
+        let mut completed = 0u32;
         let mut bytes = 0u64;
-        for (index, key) in keys.iter().enumerate() {
-            if CANCEL_BULK.load(Ordering::Relaxed) {
-                break;
+        let pending = stream::iter(
+            keys.into_iter()
+                .take_while(|_| !CANCEL_BULK.load(Ordering::Relaxed)),
+        )
+        .map(|key| async move {
+            if self.contains(&key) {
+                return BulkFetch::Cached(key);
             }
-            if self.contains(key) {
-                self.pin(key);
-                result.already_cached += 1;
-            } else {
-                match self.fetch(key).await {
-                    Ok(body) => {
-                        bytes += body.len() as u64;
-                        match self.store(key, &body, true) {
-                            Ok(()) => result.fetched += 1,
-                            Err(_) => result.failed += 1,
+            match self.fetch_preseed(origin, &key, policy).await {
+                Ok(body) => BulkFetch::Fetched(key, body),
+                Err(_) => BulkFetch::Failed,
+            }
+        })
+        .buffer_unordered(PRESEED_CONCURRENCY);
+        futures_util::pin_mut!(pending);
+        // Workers only fetch. This coordinator alone writes, pins and evicts.
+        while let Some(item) = pending.next().await {
+            match item {
+                BulkFetch::Cached(key) => {
+                    self.pin(&key);
+                    result.already_cached += 1;
+                }
+                BulkFetch::Fetched(key, body) => {
+                    bytes += body.len() as u64;
+                    match self.store(&key, &body, true) {
+                        Ok(()) => result.fetched += 1,
+                        Err(error) => {
+                            result.failed += 1;
+                            tracing::warn!(key, error = %error, "[art] could not store image");
                         }
                     }
-                    Err(_) => result.failed += 1,
                 }
+                BulkFetch::Failed => result.failed += 1,
             }
-            if index % 25 == 0 || index + 1 == keys.len() {
+            completed += 1;
+            if completed.is_multiple_of(25) || completed == total {
                 progress(BulkProgress {
-                    done: index as u32 + 1,
+                    done: completed,
                     total,
                     bytes,
                 });
             }
+        }
+        if CANCEL_BULK.load(Ordering::Relaxed) {
+            return Err("bulk download cancelled".to_string());
         }
         Ok(result)
     }
@@ -1024,5 +1243,275 @@ mod tests {
         );
         assert_eq!(key_from_request_path("/index.html"), None);
         assert_eq!(key_from_request_path("/scryfall-img/"), None);
+    }
+
+    struct MockResponse {
+        status: u16,
+        content_type: String,
+        body: Vec<u8>,
+        retry_after: Option<String>,
+        delay: Duration,
+    }
+
+    impl MockResponse {
+        fn image() -> Self {
+            Self {
+                status: 200,
+                content_type: "image/jpeg".to_string(),
+                body: b"jpeg".to_vec(),
+                retry_after: None,
+                delay: Duration::ZERO,
+            }
+        }
+
+        fn status(status: u16) -> Self {
+            Self {
+                status,
+                content_type: "text/plain".to_string(),
+                body: Vec::new(),
+                retry_after: None,
+                delay: Duration::ZERO,
+            }
+        }
+
+        fn retry_after(mut self, value: &str) -> Self {
+            self.retry_after = Some(value.to_string());
+            self
+        }
+
+        fn delay(mut self, delay: Duration) -> Self {
+            self.delay = delay;
+            self
+        }
+    }
+
+    struct MockServer {
+        origin: String,
+        requests: Arc<Mutex<Vec<String>>>,
+        max_active: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl MockServer {
+        fn start(
+            expected_requests: usize,
+            handler: impl Fn(usize, &str) -> MockResponse + Send + Sync + 'static,
+        ) -> Self {
+            use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+            let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").expect("bind"));
+            let port = server.server_addr().to_ip().unwrap().port();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let active = Arc::new(AtomicUsize::new(0));
+            let max_active = Arc::new(AtomicUsize::new(0));
+            let handler = Arc::new(handler);
+            let accept_server = server.clone();
+            let accept_requests = requests.clone();
+            let accept_active = active.clone();
+            let accept_max = max_active.clone();
+            std::thread::spawn(move || {
+                let mut workers = Vec::new();
+                for attempt in 0..expected_requests {
+                    let Ok(request) = accept_server.recv() else {
+                        return;
+                    };
+                    let path = request.url().to_string();
+                    accept_requests.lock().unwrap().push(path.clone());
+                    let current = accept_active.fetch_add(1, AtomicOrdering::SeqCst) + 1;
+                    accept_max.fetch_max(current, AtomicOrdering::SeqCst);
+                    let response = handler(attempt, &path);
+                    let worker_active = accept_active.clone();
+                    workers.push(std::thread::spawn(move || {
+                        std::thread::sleep(response.delay);
+                        let mut outgoing = tiny_http::Response::from_data(response.body)
+                            .with_status_code(response.status);
+                        outgoing.add_header(
+                            tiny_http::Header::from_bytes(
+                                "Content-Type",
+                                response.content_type.as_bytes(),
+                            )
+                            .unwrap(),
+                        );
+                        if let Some(value) = response.retry_after {
+                            outgoing.add_header(
+                                tiny_http::Header::from_bytes("Retry-After", value.as_bytes())
+                                    .unwrap(),
+                            );
+                        }
+                        let _ = request.respond(outgoing);
+                        worker_active.fetch_sub(1, AtomicOrdering::SeqCst);
+                    }));
+                }
+                for worker in workers {
+                    let _ = worker.join();
+                }
+            });
+            Self {
+                origin: format!("http://127.0.0.1:{port}"),
+                requests,
+                max_active,
+            }
+        }
+
+        fn request_count(&self) -> usize {
+            self.requests.lock().unwrap().len()
+        }
+    }
+
+    fn instant_policy() -> PreseedPolicy {
+        PreseedPolicy {
+            max_attempts: 5,
+            request_timeout: Duration::from_secs(2),
+            base_delay: Duration::ZERO,
+            max_delay: Duration::ZERO,
+            max_server_delay: Duration::from_secs(120),
+        }
+    }
+
+    #[tokio::test]
+    async fn bulk_download_bounds_concurrency_deduplicates_and_resumes() {
+        use std::sync::atomic::Ordering as AtomicOrdering;
+
+        let server = MockServer::start(12, |_, _| {
+            MockResponse::image().delay(Duration::from_millis(100))
+        });
+        let keys = (0..12)
+            .map(|index| format!("normal/front/{index}.jpg"))
+            .chain(std::iter::once("normal/front/0.jpg".to_string()))
+            .collect::<Vec<_>>();
+        let (cache, _dir) = cache();
+
+        let result = cache
+            .download_keys(keys.clone(), &server.origin, instant_policy(), |_| {})
+            .await
+            .unwrap();
+
+        assert_eq!(result.fetched, 12);
+        assert_eq!(result.failed, 0);
+        assert_eq!(server.request_count(), 12);
+        let request_paths = server.requests.lock().unwrap();
+        let unique_paths = request_paths.iter().collect::<HashSet<_>>();
+        assert_eq!(unique_paths.len(), 12);
+        let max_active = server.max_active.load(AtomicOrdering::SeqCst);
+        assert!(max_active > 1, "requests should overlap");
+        assert!(max_active <= PRESEED_CONCURRENCY);
+        let stats = cache.stats();
+        assert_eq!((stats.files, stats.pinned_files), (12, 12));
+
+        let resumed = cache
+            .download_keys(keys, "http://127.0.0.1:9", instant_policy(), |_| {})
+            .await
+            .unwrap();
+        assert_eq!(resumed.already_cached, 12);
+        assert_eq!(resumed.fetched, 0);
+        assert_eq!(resumed.failed, 0);
+    }
+
+    #[tokio::test]
+    async fn bulk_download_retries_transient_errors_and_retry_after() {
+        let server = MockServer::start(3, |attempt, _| match attempt {
+            0 => MockResponse::status(500),
+            1 => MockResponse::status(429).retry_after("0"),
+            _ => MockResponse::image(),
+        });
+        let (cache, _dir) = cache();
+
+        let result = cache
+            .download_keys(
+                vec!["normal/retry.jpg".to_string()],
+                &server.origin,
+                instant_policy(),
+                |_| {},
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.fetched, 1);
+        assert_eq!(result.failed, 0);
+        assert_eq!(server.request_count(), 3);
+    }
+
+    #[tokio::test]
+    async fn bulk_download_retries_a_timed_out_request() {
+        let server = MockServer::start(2, |attempt, _| {
+            if attempt == 0 {
+                MockResponse::image().delay(Duration::from_millis(250))
+            } else {
+                MockResponse::image()
+            }
+        });
+        let (cache, _dir) = cache();
+        let policy = PreseedPolicy {
+            max_attempts: 2,
+            request_timeout: Duration::from_millis(50),
+            ..instant_policy()
+        };
+
+        let result = cache
+            .download_keys(
+                vec!["normal/timeout.jpg".to_string()],
+                &server.origin,
+                policy,
+                |_| {},
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.fetched, 1);
+        assert_eq!(result.failed, 0);
+        assert_eq!(server.request_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn bulk_download_does_not_retry_permanent_or_non_image_responses() {
+        let server = MockServer::start(10, |_, path| {
+            if path.ends_with("missing.jpg") {
+                MockResponse::status(404)
+            } else {
+                MockResponse::status(200)
+            }
+        });
+        let (cache, _dir) = cache();
+
+        let result = cache
+            .download_keys(
+                vec![
+                    "normal/missing.jpg".to_string(),
+                    "normal/not-an-image.jpg".to_string(),
+                ],
+                &server.origin,
+                instant_policy(),
+                |_| {},
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.fetched, 0);
+        assert_eq!(result.failed, 2);
+        assert_eq!(server.request_count(), 2);
+        assert_eq!(cache.stats().files, 0);
+    }
+
+    #[test]
+    fn retry_after_supports_seconds_http_dates_and_long_delays() {
+        assert_eq!(parse_retry_after("7"), Some(Duration::from_secs(7)));
+        let date = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(2));
+        let parsed = parse_retry_after(&date).unwrap();
+        assert!(parsed >= Duration::from_secs(1));
+        assert!(parsed <= Duration::from_secs(2));
+
+        let error = FetchError {
+            message: String::new(),
+            retryable: true,
+            retry_after: Some(Duration::from_secs(5)),
+        };
+        let delay = preseed_retry_delay(&error, 1, PreseedPolicy::default()).unwrap();
+        assert!(delay >= Duration::from_secs(5));
+        assert!(delay <= Duration::from_secs(30));
+
+        let too_long = FetchError {
+            retry_after: Some(Duration::from_secs(121)),
+            ..error
+        };
+        assert!(preseed_retry_delay(&too_long, 1, PreseedPolicy::default()).is_none());
     }
 }

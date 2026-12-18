@@ -4482,15 +4482,18 @@ dependencies = [
 name = "manabrew-art-cache"
 version = "0.3.0"
 dependencies = [
+ "fastrand",
  "flate2",
  "fs4",
  "futures-util",
+ "httpdate",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tempfile",
  "tiny_http",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

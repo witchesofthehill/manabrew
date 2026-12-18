@@ -57,6 +57,9 @@ pub struct ServerConfig {
     pub hub_jwks_url: Option<String>,
     /// Opt-in. Off, the relay never sends a roster.
     pub direct_transport: bool,
+    /// On by default. `MANABREW_MATCHMAKING=off` hides the queue from
+    /// clients and refuses new searches.
+    pub matchmaking: bool,
     /// ICE servers handed to the browser plane. See [`parse_ice_servers`].
     pub ice_servers: Vec<TransportIceServer>,
     /// Where this relay keeps card art. Set it and the relay serves
@@ -130,6 +133,9 @@ impl ServerConfig {
                 .filter(|url| !url.is_empty()),
             direct_transport: std::env::var("MANABREW_DIRECT_TRANSPORT")
                 .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
+            matchmaking: !std::env::var("MANABREW_MATCHMAKING").is_ok_and(|v| {
+                v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off")
+            }),
             ice_servers: std::env::var("MANABREW_ICE_SERVERS")
                 .ok()
                 .map(|raw| parse_ice_servers(&raw))

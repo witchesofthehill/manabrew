@@ -2,7 +2,7 @@ name: my-mtg
 
 services:
   caddy:
-    image: ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3
+    image: ghcr.io/witchesofthehill/manabrew-web:3.106.0@sha256:5a45a683a49a09d9625d295a4e58fbb23b99f32894df15e1d9674888668c3dc9
     platform: linux/amd64
     entrypoint: ["caddy"]
     command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
@@ -26,7 +26,7 @@ services:
     cpus: 0.25
 
   web:
-    image: ghcr.io/xuchengvcc/manabrew-web:3.102.1-private.1@sha256:301e2c2e3a05f666c8b1ca163d1dac532e5068f5f5ff5d2efcda75ce3db7dea3
+    image: ghcr.io/xuchengvcc/manabrew-web:3.106.0-private.1@sha256:7a93b3dcbb8aa63cb70bcbfbe6b78b33a8b50a2abbaf8d764a01a18486d41603
     platform: linux/amd64
     restart: unless-stopped
     expose:
@@ -50,7 +50,7 @@ services:
     cpus: 0.25
 
   relay:
-    image: ghcr.io/witchesofthehill/manabrew-server:3.102.1@sha256:c7a3cb4876b2bd965b799595fb3aeca4cdc3d150a523cdde2faf3a347612d05c
+    image: ghcr.io/witchesofthehill/manabrew-server:3.106.0@sha256:306a55955fdd1667fbaffa58b596106ecb6d81f57ce98c64e7c4d906b1b67af6
     platform: linux/amd64
     restart: unless-stopped
     expose:
@@ -79,7 +79,7 @@ services:
     cpus: 0.5
 
   hub:
-    image: ghcr.io/witchesofthehill/manabrew-hub:3.102.1@sha256:6799e35cb3d732114246e934af7c87603db6c0de372ef2248f942ddd6626eb2c
+    image: ghcr.io/witchesofthehill/manabrew-hub:3.106.0@sha256:d8e5fb62a7c5e3d3417392ac2794da739923136187fbd8156fa39ebf99897510
     platform: linux/amd64
     restart: unless-stopped
     expose:
@@ -111,7 +111,7 @@ services:
     cpus: 0.5
 
   forge-node:
-    image: ghcr.io/witchesofthehill/manabrew-node:3.102.1@sha256:8c7d06ef48e7c9e7b9bfce7906049113a0931a95e3e7c732ed114b3905bc1e21
+    image: ghcr.io/witchesofthehill/manabrew-node:3.106.0@sha256:1ab69cb28757f2c74eb05ddc9d132cf60c17996742fa7e2f6036ec02128d63ce
     platform: linux/amd64
     restart: unless-stopped
     environment:
@@ -122,6 +122,7 @@ services:
       SELF_HOSTED_NODE_FORMAT: "any"
       SELF_HOSTED_NODE_MAX_PLAYERS: "2"
       SELF_HOSTED_NODE_MAX_GAMES: "1"
+      SELF_HOSTED_NODE_FORGE_AI: "${FORGE_ROOM_FORGE_AI:-true}"
       RUST_LOG: "self_hosted_node=info"
     depends_on:
       relay:

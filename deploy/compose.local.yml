@@ -2,7 +2,7 @@ name: my-mtg-local
 
 services:
   web:
-    image: ghcr.io/witchesofthehill/manabrew-web:3.102.1@sha256:89aeb7253b733189c69fb75eb8273668640acb4f852641d9b66b68b8eb8ebab3
+    image: ghcr.io/witchesofthehill/manabrew-web:3.106.0@sha256:5a45a683a49a09d9625d295a4e58fbb23b99f32894df15e1d9674888668c3dc9
     platform: linux/amd64
     restart: "no"
     environment:
@@ -24,7 +24,7 @@ services:
     mem_limit: 512m
 
   relay:
-    image: ghcr.io/witchesofthehill/manabrew-server:3.102.1@sha256:c7a3cb4876b2bd965b799595fb3aeca4cdc3d150a523cdde2faf3a347612d05c
+    image: ghcr.io/witchesofthehill/manabrew-server:3.106.0@sha256:306a55955fdd1667fbaffa58b596106ecb6d81f57ce98c64e7c4d906b1b67af6
     platform: linux/amd64
     restart: "no"
     environment:
@@ -47,7 +47,7 @@ services:
     mem_limit: 256m
 
   forge-node:
-    image: ghcr.io/witchesofthehill/manabrew-node:3.102.1@sha256:8c7d06ef48e7c9e7b9bfce7906049113a0931a95e3e7c732ed114b3905bc1e21
+    image: ghcr.io/witchesofthehill/manabrew-node:3.106.0@sha256:1ab69cb28757f2c74eb05ddc9d132cf60c17996742fa7e2f6036ec02128d63ce
     platform: linux/amd64
     restart: "no"
     environment:

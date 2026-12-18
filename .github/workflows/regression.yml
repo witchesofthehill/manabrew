@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   manabrew-engine-unit:
-    runs-on: [self-hosted, Linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -38,9 +38,15 @@ jobs:
           clean: true
           submodules: recursive
 
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+
+      - name: Install Yarn
+        run: npm install --global yarn
 
       - name: Run manabrew-engine unit tests
         run: yarn test:manabrew-engine

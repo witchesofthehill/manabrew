@@ -69,6 +69,7 @@ import { useGamePreviewFlip } from "@/hooks/useGamePreviewFlip";
 import type { PreviewFlipOptions, PreviewPointerInput } from "@/lib/cardPreview";
 import { MODAL_OPEN_EVENT, topModal } from "@/lib/modalStack";
 import { useMulliganSelection } from "@/hooks/useMulliganSelection";
+import { XmageGameOverlay } from "@/components/game/XmageGameOverlay";
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
 import { usePromptEffects } from "@/hooks/usePromptEffects";
 import { useCombatState } from "@/hooks/useCombatState";
@@ -3178,6 +3179,7 @@ export default function Game({ exitTo }: GameProps = {}) {
           disconnectedNames={interruption.disconnectedNames}
         />
       )}
+      <XmageGameOverlay />
     </div>
   );
 }

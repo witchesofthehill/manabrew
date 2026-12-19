@@ -4,9 +4,16 @@ import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { IRONSMITH_WASM_AVAILABLE } from "./ironsmithWasmAvailable";
 import { IronsmithTrustedGameApi } from "./ironsmithRuntime";
 import { ManualTabletopGameApi } from "./manualTabletopApi";
+import { XmageSessionApi, defaultSessionDeps } from "./xmage/xmageSession";
 import type { GameRuntime, GameRuntimeCapabilities, GameRuntimeKind } from "./runtime.types";
 const manualTabletopApi = new ManualTabletopGameApi();
 const ironsmithApi = new IronsmithTrustedGameApi();
+export const xmageApi = new XmageSessionApi(
+  defaultSessionDeps({
+    on: (event, handler) => getPlatform().events.on(event, handler),
+    emit: (event, payload) => getPlatform().events.emit(event, payload),
+  }),
+);
 let selectedRuntimeKind: GameRuntimeKind = "manabrew";
 function getPlatformGameCapabilities(): GameRuntimeCapabilities {
   const platform = getPlatform();
@@ -49,6 +56,20 @@ const ironsmithRuntime: GameRuntime = {
   },
   api: ironsmithApi,
 };
+const xmageRuntime: GameRuntime = {
+  kind: "xmage",
+  label: `XMage server`,
+  capabilities: {
+    multiplayer: false,
+    deckAvailabilityCheck: false,
+    manualTabletop: false,
+    concedeBehavior: "send-action",
+  },
+  api: xmageApi,
+};
+export function isXmageRuntimeEnabled(): boolean {
+  return isFeatureEnabled("xmageRuntime") && usePreferencesStore.getState().xmageRuntimeEnabled;
+}
 // Ironsmith is experimental and opt-in: it needs the compile flag, a bundled
 // wasm, AND the user's Settings toggle. Resolved dynamically (not baked into the
 // map) so flipping the Settings toggle takes effect without a reload.
@@ -62,11 +83,13 @@ export function isIronsmithRuntimeEnabled(): boolean {
 const runtimes: Record<GameRuntimeKind, GameRuntime | null> = {
   manabrew: manabrewRuntime,
   ironsmith: ironsmithRuntime,
+  xmage: xmageRuntime,
   "manual-tabletop": manualTabletopRuntime,
   forge: null,
 };
 function resolveRuntime(kind: GameRuntimeKind): GameRuntime | null {
   if (kind === "ironsmith" && !isIronsmithRuntimeEnabled()) return null;
+  if (kind === "xmage" && !isXmageRuntimeEnabled()) return null;
   return runtimes[kind];
 }
 export function getAvailableGameRuntimes(): GameRuntime[] {

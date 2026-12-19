@@ -4,8 +4,10 @@
 	header {
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Embedder-Policy "require-corp"
-		Cross-Origin-Resource-Policy "same-origin"
 	}
+
+	@notCardCache not path /card-cache/*
+	header @notCardCache Cross-Origin-Resource-Policy "same-origin"
 
 	handle_path /card-cache/* {
 		reverse_proxy relay:9528

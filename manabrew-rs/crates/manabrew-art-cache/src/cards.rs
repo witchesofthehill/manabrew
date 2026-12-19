@@ -112,14 +112,41 @@ impl CardStore {
 
     /// Written under the card's own name, under each face's, because a
     /// double-faced card is asked for both ways, and under its printing.
+    /// An exact card name takes precedence over another card's face alias.
     /// Renamed into place, so a half-written record is never served.
     pub fn store(&self, record: &str, card: &serde_json::Value) -> std::io::Result<()> {
         let Some(name) = card.get("name").and_then(|n| n.as_str()) else {
             return Ok(());
         };
         std::fs::create_dir_all(&self.dir)?;
-        for key in keys_for(name, card) {
-            write_file(&self.dir.join(format!("{key}.json")), record.as_bytes())?;
+        let own_key = file_key(name);
+        write_file(&self.dir.join(format!("{own_key}.json")), record.as_bytes())?;
+        let faces = card
+            .get("card_faces")
+            .and_then(|f| f.as_array())
+            .map(|faces| {
+                faces
+                    .iter()
+                    .filter_map(|face| face.get("name").and_then(|n| n.as_str()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for face in faces {
+            let key = file_key(face);
+            if key == own_key {
+                continue;
+            }
+            let path = self.dir.join(format!("{key}.json"));
+            let exact_card = read_file(&path)
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .and_then(|record| {
+                    let name = record.get("name")?.as_str()?;
+                    Some(lookup_key(name))
+                })
+                .is_some_and(|existing| existing == lookup_key(face));
+            if !exact_card {
+                write_file(&path, record.as_bytes())?;
+            }
         }
         let printing = card
             .get("set")
@@ -179,27 +206,6 @@ fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 fn printing_key(set: &str, collector_number: &str) -> String {
     file_key(&format!("{set}-{collector_number}"))
-}
-
-fn keys_for(name: &str, card: &serde_json::Value) -> Vec<String> {
-    let faces = card
-        .get("card_faces")
-        .and_then(|f| f.as_array())
-        .map(|faces| {
-            faces
-                .iter()
-                .filter_map(|face| face.get("name").and_then(|n| n.as_str()))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let mut keys = vec![file_key(name)];
-    for face in faces {
-        let key = file_key(face);
-        if !keys.contains(&key) {
-            keys.push(key);
-        }
-    }
-    keys
 }
 
 /// Everything this cache can be asked for. Nothing from a request is used to
@@ -326,6 +332,25 @@ mod tests {
             "reflection of kiki-jiki",
         ] {
             assert!(store.read(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_exact_card_name_is_not_replaced_by_a_face_alias() {
+        let bolt = r#"{"name":"Lightning Bolt","set":"M11","collector_number":"146"}"#;
+        let split = r#"{"name":"Emeritus of Conflict // Lightning Bolt","set":"SOS","collector_number":"113","card_faces":[{"name":"Emeritus of Conflict"},{"name":"Lightning Bolt"}]}"#;
+        for records in [[bolt, split], [split, bolt]] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let store = store(dir.path(), &records);
+            assert_eq!(
+                String::from_utf8_lossy(&store.read("Lightning Bolt").expect("bolt")),
+                bolt,
+                "the exact card must win in either write order"
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&store.read("Emeritus of Conflict").expect("front face")),
+                split
+            );
         }
     }
 

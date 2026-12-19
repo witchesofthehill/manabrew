@@ -85,7 +85,7 @@ services:
     cpus: 0.5
 
   art-cache-sync:
-    image: "${ART_CACHE_IMAGE:-ghcr.io/xuchengvcc/manabrew-server:3.106.0-artcache4.2@sha256:7308ac072f34c761c076568c85c39181a1ececf0bd41aa152f35eaef62b806f0}"
+    image: "${ART_CACHE_IMAGE:-ghcr.io/xuchengvcc/manabrew-server:3.106.0-artcache4.3@sha256:fdbd04b2e6d2bbc67b063b8f566651e48ce0b522ad19817f2102c348355a0d53}"
     platform: linux/amd64
     profiles: ["art-cache-sync"]
     restart: "no"

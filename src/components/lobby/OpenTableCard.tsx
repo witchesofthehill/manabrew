@@ -7,7 +7,7 @@ import { getFormat } from "@/lib/formats";
 import { stripUsernameTag } from "@/lib/username";
 import { cn } from "@/lib/utils";
 import { PROTOCOL_VERSION } from "@/protocol";
-import type { RoomInfo } from "@/types/server";
+import type { RoomInfo, RoomPlayerInfo } from "@/types/server";
 interface OpenTableCardProps {
   room: RoomInfo;
   currentRoomId: string | null;
@@ -17,7 +17,17 @@ interface OpenTableCardProps {
 export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTableCardProps) {
   const isMyRoom = room.room_id === currentRoomId;
   const isCompatible = room.protocol_version === PROTOCOL_VERSION;
-  const isFull = room.players.length >= room.max_players;
+  const seated: RoomPlayerInfo[] = [
+    ...room.players,
+    ...(room.external_seats ?? []).map((seat) => ({
+      username: seat.name,
+      seat_index: seat.seat_index,
+      ready: true,
+      connected: true,
+      external: true,
+    })),
+  ];
+  const isFull = seated.length >= room.max_players;
   const canJoin = isCompatible && currentRoomId == null && room.status === "Lobby" && !isFull;
   const canWatch = isCompatible && currentRoomId == null && room.can_spectate === true;
   const format = getFormat(room.format.toLowerCase());
@@ -80,7 +90,7 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
       </p>
 
       <OpenTableSeats
-        players={room.players}
+        players={seated}
         maxPlayers={room.max_players}
         className="max-w-72"
         centerContent={
@@ -111,7 +121,7 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="flex items-center gap-1.5 text-ui-meta text-muted-foreground">
           <Users aria-hidden="true" className="h-3.5 w-3.5" />
-          {room.players.length}/{room.max_players} seated
+          {seated.length}/{room.max_players} seated
         </span>
         {isMyRoom ? (
           <Badge variant="secondary" className="text-ui-meta">

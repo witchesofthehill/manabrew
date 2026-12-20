@@ -55,7 +55,9 @@ export function OpenTableSeats({
   className,
   backgroundUrl,
 }: OpenTableSeatsProps) {
-  const controllerName = players.find((player) => !player.is_bot)?.username ?? players[0]?.username;
+  const controllerName =
+    players.find((player) => !player.is_bot && !player.external)?.username ??
+    players.find((player) => !player.external)?.username;
   const botAvatars = botAvatarUrls(players);
   return (
     <div

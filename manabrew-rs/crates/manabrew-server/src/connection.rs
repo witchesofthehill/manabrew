@@ -2023,6 +2023,17 @@ fn handle_client_message(
             }
         }
 
+        ClientMessage::SetExternalSeats { seats } => {
+            info!("[lobby] '{}' set {} external seats", username, seats.len());
+            match lobby::set_external_seats_sync(state, player_id, seats) {
+                Ok(room_id) => publish_room_update(state, &room_id),
+                Err(e) => {
+                    warn!("[lobby] '{}' set external seats failed: {}", username, e);
+                    send_error(sender, &e);
+                }
+            }
+        }
+
         ClientMessage::SetAutoStart { enabled } => {
             match lobby::set_auto_start_sync(state, player_id, enabled) {
                 Ok(room_id) => {
@@ -2989,6 +3000,7 @@ fn client_msg_type(msg: &ClientMessage) -> &'static str {
         ClientMessage::SetDeckSelection { .. } => "SetDeckSelection",
         ClientMessage::SetFormat { .. } => "SetFormat",
         ClientMessage::SetMaxPlayers { .. } => "SetMaxPlayers",
+        ClientMessage::SetExternalSeats { .. } => "SetExternalSeats",
         ClientMessage::SetAutoStart { .. } => "SetAutoStart",
         ClientMessage::SetAllowSpectators { .. } => "SetAllowSpectators",
         ClientMessage::StartGame { .. } => "StartGame",

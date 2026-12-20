@@ -947,6 +947,8 @@ fn resume_room_request(
         engine: engine_kind(config),
         official_key: config.official_key.clone(),
         hosted_by: room_info.hosted_by.clone(),
+        external_seats: (!room_info.external_seats.is_empty())
+            .then(|| room_info.external_seats.clone()),
         password: config.room_password.clone(),
         reconnect_timeout_s: Some(room_info.reconnect_timeout_s),
         table_style: room_info.table_style.clone(),

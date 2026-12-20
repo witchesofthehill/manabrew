@@ -6,6 +6,7 @@ use crate::error::ServerError;
 use crate::protocol::{
     DraftConfig, EngineKind, GameFormat, PlayerDeckInfo, RematchInfo, RematchIntent, RoomInfo,
     RoomPlayerInfo, RoomStatus, SealedConfig, TransportEndpoint, TransportMember,
+    HOSTED_BY_MAX_CHARS,
 };
 use crate::replay::GameReplayCache;
 use manabrew_protocol::deck_dto::Deck;
@@ -40,6 +41,7 @@ pub struct Room {
     pub host_username: String,
     pub hosted: bool,
     pub official: bool,
+    pub hosted_by: Option<String>,
     pub password: Option<String>,
     pub allow_spectators: bool,
     pub max_players: u8,
@@ -127,6 +129,7 @@ impl Room {
             host_username,
             hosted: !host_plays,
             official,
+            hosted_by: None,
             allow_spectators: password.is_none(),
             password,
             max_players,
@@ -539,6 +542,21 @@ impl Room {
             .collect()
     }
 
+    /// A host's own description of itself. The relay cannot check it, so an
+    /// official room, which the relay can vouch for, never carries one.
+    pub fn set_hosted_by(&mut self, label: Option<String>) {
+        self.hosted_by = label
+            .filter(|_| self.hosted && !self.official)
+            .map(|label| {
+                label
+                    .trim()
+                    .chars()
+                    .take(HOSTED_BY_MAX_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|label| !label.is_empty());
+    }
+
     pub fn to_room_info(&self) -> RoomInfo {
         RoomInfo {
             room_id: self.room_id.clone(),
@@ -547,6 +565,7 @@ impl Room {
             host: self.host_username(),
             hosted: self.hosted,
             official: self.official,
+            hosted_by: self.hosted_by.clone(),
             password_protected: self.password.is_some(),
             allow_spectators: self.allow_spectators,
             can_spectate: self.can_spectate(),

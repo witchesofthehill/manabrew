@@ -27,7 +27,11 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
     : room.sealed_config
       ? room.sealed_config.set_code
       : null;
-  const showHost = !room.official && !room.hosted;
+  const hostLabel = room.hosted_by
+    ? `Hosted by ${room.hosted_by}`
+    : !room.official && !room.hosted
+      ? `Hosted by ${stripUsernameTag(room.host)}`
+      : null;
   return (
     <article
       className={cn(
@@ -68,8 +72,11 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
         )}
       </div>
       {/* Rendered even with no host so the seat ring lines up across the row. */}
-      <p className="-mt-1.5 break-words text-ui-meta text-muted-foreground">
-        {showHost ? `Hosted by ${stripUsernameTag(room.host)}` : " "}
+      <p
+        className="-mt-1.5 break-words text-ui-meta text-muted-foreground"
+        title={room.hosted_by ? `Named by the host, not checked by this relay` : undefined}
+      >
+        {hostLabel ?? " "}
       </p>
 
       <OpenTableSeats

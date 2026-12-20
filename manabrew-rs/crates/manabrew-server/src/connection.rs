@@ -1701,6 +1701,7 @@ fn handle_client_message(
             password,
             reconnect_timeout_s,
             table_style,
+            hosted_by,
         } => {
             info!(
                 "[lobby] '{}' creating room '{}' (max={}, format={:?}, hosted={}, engine={:?}, draft={}, sealed={})",
@@ -1728,6 +1729,7 @@ fn handle_client_message(
                 password,
                 reconnect_timeout_s,
                 table_style,
+                hosted_by,
             ) {
                 Ok((info, resume_token)) => {
                     info!(

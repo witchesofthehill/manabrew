@@ -274,6 +274,8 @@ pub enum ClientMessage {
         reconnect_timeout_s: Option<u32>,
         #[serde(default)]
         table_style: Option<String>,
+        #[serde(default)]
+        hosted_by: Option<String>,
     },
 
     JoinRoom {
@@ -683,6 +685,7 @@ pub struct ChatMessage {
 }
 
 pub const CHAT_MESSAGE_MAX_CHARS: usize = 500;
+pub const HOSTED_BY_MAX_CHARS: usize = 64;
 pub const CHAT_HISTORY_MAX_MESSAGES: usize = 100;
 pub const CHAT_HISTORY_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 pub const CHAT_MIN_INTERVAL_MS: u64 = 400;
@@ -705,6 +708,9 @@ pub struct ResumeRoomRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub official_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hosted_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub password: Option<String>,
@@ -742,6 +748,8 @@ pub struct RoomInfo {
     pub hosted: bool,
     #[serde(default)]
     pub official: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted_by: Option<String>,
     #[serde(default)]
     pub password_protected: bool,
     #[serde(default)]

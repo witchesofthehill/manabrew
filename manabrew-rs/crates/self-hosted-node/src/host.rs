@@ -747,6 +747,7 @@ async fn establish_room(
                 password: config.room_password.clone(),
                 reconnect_timeout_s: config.reconnect_timeout_s,
                 table_style: config.table_style.clone(),
+                hosted_by: None,
             })
             .await?;
         info!(room_name = %config.room_name, "creating room");
@@ -945,6 +946,7 @@ fn resume_room_request(
         allow_spectators: Some(room_info.allow_spectators),
         engine: engine_kind(config),
         official_key: config.official_key.clone(),
+        hosted_by: room_info.hosted_by.clone(),
         password: config.room_password.clone(),
         reconnect_timeout_s: Some(room_info.reconnect_timeout_s),
         table_style: room_info.table_style.clone(),

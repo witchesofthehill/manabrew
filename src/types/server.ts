@@ -43,6 +43,7 @@ export interface RoomInfo {
   protocol_version: number;
   hosted: boolean;
   official: boolean;
+  hosted_by?: string;
   password_protected: boolean;
   allow_spectators?: boolean;
   can_spectate?: boolean;

@@ -33,6 +33,7 @@ pub fn create_room_sync(
     password: Option<String>,
     reconnect_timeout_s: Option<u32>,
     table_style: Option<String>,
+    hosted_by: Option<String>,
 ) -> Result<(RoomInfo, String), ServerError> {
     if let Some(cfg) = &draft_config {
         if cfg
@@ -99,7 +100,7 @@ pub fn create_room_sync(
     };
 
     let room_id = uuid::Uuid::new_v4().to_string();
-    let room = Room::new(
+    let mut room = Room::new(
         room_id.clone(),
         room_name,
         protocol_version,
@@ -118,6 +119,7 @@ pub fn create_room_sync(
             .clamp(MIN_RECONNECT_TIMEOUT_S, MAX_RECONNECT_TIMEOUT_S),
         table_style,
     );
+    room.set_hosted_by(hosted_by);
     let info = room.to_room_info();
     let resume_token = room.resume_token.clone();
 
@@ -303,6 +305,7 @@ pub fn resume_room_sync(
         spec.table_style,
     );
     room.allow_spectators = spec.allow_spectators.unwrap_or(false);
+    room.set_hosted_by(spec.hosted_by);
     room.resume_token = spec.resume_token;
     room.status = RoomStatus::InGame;
     room.game_started = true;

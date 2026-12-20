@@ -396,6 +396,12 @@ pub enum ClientMessage {
         report: PlaneQualityReport,
     },
 
+    /// Replaces the seats held by players the relay has no session for. Only
+    /// the host of a hosted, unofficial room in Lobby may send it.
+    SetExternalSeats {
+        seats: Vec<ExternalSeat>,
+    },
+
     SendChat {
         scope: ChatScope,
         text: String,
@@ -730,6 +736,9 @@ pub struct ResumeRoomRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub seat_indices: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub external_seats: Option<Vec<ExternalSeat>>,
     pub player_decks: Vec<PlayerDeckInfo>,
     pub starting_life: i32,
     #[serde(default)]
@@ -750,6 +759,8 @@ pub struct RoomInfo {
     pub official: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosted_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external_seats: Vec<ExternalSeat>,
     #[serde(default)]
     pub password_protected: bool,
     #[serde(default)]
@@ -785,6 +796,17 @@ pub struct RoomInfo {
 }
 
 pub const DEFAULT_RECONNECT_TIMEOUT_S: u32 = 60;
+
+/// A seat held by someone playing through the host's own server, not through
+/// this relay. The name is the host's word and is never a relay username.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "lobby/index.ts")]
+pub struct ExternalSeat {
+    pub seat_index: u8,
+    pub name: String,
+}
+
+pub const EXTERNAL_SEAT_NAME_MAX_CHARS: usize = 32;
 
 fn default_reconnect_timeout_s() -> u32 {
     DEFAULT_RECONNECT_TIMEOUT_S
@@ -907,7 +929,11 @@ pub const FEATURE_QUEUE_STEPS: &str = "queue_steps";
 
 pub const FEATURE_SPECTATORS: &str = "spectators";
 
+/// Names [`ClientMessage::SetExternalSeats`] in `AuthResult::features`.
+pub const FEATURE_EXTERNAL_SEATS: &str = "external_seats";
+
 pub const FEATURES: &[&str] = &[
+    FEATURE_EXTERNAL_SEATS,
     FEATURE_SPECTATORS,
     FEATURE_LOCAL_GAME,
     FEATURE_MATCHMAKING,

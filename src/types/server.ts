@@ -44,6 +44,7 @@ export interface RoomInfo {
   hosted: boolean;
   official: boolean;
   hosted_by?: string;
+  external_seats?: ExternalSeat[];
   password_protected: boolean;
   allow_spectators?: boolean;
   can_spectate?: boolean;
@@ -69,7 +70,12 @@ export interface RoomPlayerInfo {
   ready: boolean;
   connected: boolean;
   is_bot?: boolean;
+  external?: boolean;
   selected_deck_name?: string;
+}
+export interface ExternalSeat {
+  seat_index: number;
+  name: string;
 }
 export type RematchIntent = "Deciding" | "ChoosingDeck" | "Ready";
 export interface RematchInfo {

@@ -362,6 +362,47 @@ describe("PromptTranslator mana payment", () => {
     });
     expect(request).toHaveBeenCalledWith("sendPlayerBoolean", { gameId: GAME_ID, value: false });
   });
+
+  it("includes all basicManaAbilities and other mana abilities, keeping canConfirmFromPool false", async () => {
+    const { translator, request } = setup();
+    const baseView = lastViewOf("priority", "GAME_SELECT");
+    const { prompt } = feed(translator, {
+      method: "GAME_PLAY_MANA",
+      data: {
+        message: "Pay {U}{W}",
+        gameView: {
+          ...baseView,
+          canPlayObjects: {
+            objects: {
+              "dual-1": {
+                basicManaAbilities: [
+                  { id: "m1", value: "{T}: Add {W}." },
+                  { id: "m2", value: "{T}: Add {U}." },
+                ],
+                other: [{ id: "o1", value: "{T}, Sacrifice: Add {C}{C}." }],
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(prompt?.input.type).toBe("payManaCost");
+    if (prompt?.input.type !== "payManaCost") return;
+    expect(prompt.input.cardId).toBe("");
+    expect(prompt.input.cardName).toBe("");
+    expect(prompt.input.canConfirmFromPool).toBe(false);
+    expect(prompt.input.actions).toHaveLength(3);
+    expect(prompt.input.actions.map((a) => a.id)).toEqual([
+      "dual-1",
+      "dual-1:mana:m2",
+      "dual-1:other:o1",
+    ]);
+    await translator.respond(Number(prompt.promptId), {
+      type: "payManaCost",
+      output: { type: "act", actionId: "dual-1:mana:m2" },
+    });
+    expect(request).toHaveBeenCalledWith("sendPlayerUUID", { gameId: GAME_ID, value: "dual-1" });
+  });
 });
 
 describe("PromptTranslator combat declarations", () => {
@@ -378,6 +419,47 @@ describe("PromptTranslator combat declarations", () => {
       { id: rival.playerId, label: rival.name, kind: "player" },
     ]);
     expect(prompt.input.attackers[0].validTargetIds).toEqual([rival.playerId]);
+  });
+
+  it("Select attackers includes attackable planeswalkers and battles in attackTargets", () => {
+    const { translator } = setup();
+    const event = selectEvent("attackers", "Select attackers");
+    const view = event.data.gameView!;
+    const rival = view.players.find((p) => !p.controlled)!;
+    const me = view.players.find((p) => p.controlled)!;
+    const customView = {
+      ...view,
+      players: view.players.map((p) =>
+        p.playerId === rival.playerId
+          ? {
+              ...p,
+              battlefield: {
+                ...p.battlefield,
+                pw1: { id: "pw1", name: "Jace, the Mind Sculptor", cardTypes: ["PLANESWALKER"] },
+              },
+            }
+          : p.playerId === me.playerId
+            ? {
+                ...p,
+                battlefield: {
+                  ...p.battlefield,
+                  bat1: { id: "bat1", name: "Invasion of Ikoria", cardTypes: ["BATTLE"] },
+                },
+              }
+            : p,
+      ),
+    };
+    const { prompt } = feed(translator, {
+      method: "GAME_SELECT",
+      data: { ...event.data, gameView: customView },
+    });
+    expect(prompt?.input.type).toBe("chooseAttackers");
+    if (prompt?.input.type !== "chooseAttackers") return;
+    expect(prompt.input.attackTargets).toEqual([
+      { id: "bat1", label: "Invasion of Ikoria", kind: "battle" },
+      { id: rival.playerId, label: rival.name, kind: "player" },
+      { id: "pw1", label: "Jace, the Mind Sculptor", kind: "planeswalker" },
+    ]);
   });
 
   it("declared attackers are clicked one per re-sent select and confirmed with a false boolean", async () => {
@@ -862,5 +944,66 @@ describe("PromptTranslator London mulligan and extended callbacks", () => {
     });
     expect(translator.current()?.promptId).toBe(priority.promptId);
     expect(emitted.at(-1)?.promptId).toBe(priority.promptId);
+  });
+
+  it("clears stale script steps when interrupted by an unexpected callback", async () => {
+    const { translator, request } = setup();
+    const event = selectEvent("attackers", "Select attackers");
+    const view = event.data.gameView!;
+    const rival = view.players.find((p) => !p.controlled)!;
+    const options = { possibleAttackers: ["a1", "a2"] };
+    const first = feed(translator, {
+      method: "GAME_SELECT",
+      data: { ...event.data, options },
+    }).prompt!;
+
+    await translator.respond(Number(first.promptId), {
+      type: "chooseAttackers",
+      output: {
+        type: "declareAttackers",
+        assignments: [
+          { attackerId: "a1", targetId: rival.playerId },
+          { attackerId: "a2", targetId: rival.playerId },
+        ],
+      },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+
+    const interrupted = feed(translator, {
+      method: "GAME_ASK",
+      data: { message: "Unexpected question?" },
+    });
+    expect(interrupted.prompt?.input.type).toBe("chooseBoolean");
+
+    const later = feed(translator, {
+      method: "GAME_SELECT",
+      data: { ...event.data, options },
+    });
+    expect(later.prompt?.input.type).toBe("chooseAttackers");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("GAME_SELECT_TARGETS falls back to data.targets when cardsView1 is absent", async () => {
+    const { translator, request } = setup();
+    const baseView = lastViewOf("priority", "GAME_SELECT");
+    const handId = Object.keys(baseView.myHand)[0];
+    const { prompt } = feed(translator, {
+      method: "GAME_SELECT_TARGETS",
+      data: {
+        message: "Select targets",
+        targets: [handId],
+        min: 1,
+        max: 1,
+        gameView: baseView,
+      },
+    });
+    expect(prompt?.input.type).toBe("chooseCards");
+    if (prompt?.input.type !== "chooseCards") return;
+    expect(prompt.input.cards.map((c) => c.id)).toEqual([handId]);
+    await translator.respond(Number(prompt.promptId), {
+      type: "chooseCards",
+      output: { type: "chooseCardsDecision", chosenCardIds: [handId] },
+    });
+    expect(request).toHaveBeenCalledWith("sendPlayerUUID", { gameId: GAME_ID, value: handId });
   });
 });

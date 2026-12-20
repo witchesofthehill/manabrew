@@ -145,7 +145,7 @@ describe("XmageGameApi", () => {
     };
     expect(state).toBeDefined();
     expect(prompt).toBeDefined();
-    expect(api.getPrompt()).resolves.toMatchObject({ promptId: prompt.promptId });
+    await expect(api.getPrompt()).resolves.toMatchObject({ promptId: prompt.promptId });
 
     const output: PromptOutput = {
       type: "chooseAction",
@@ -222,6 +222,30 @@ describe("XmageGameApi", () => {
     expect(fatal?.payload).toEqual({
       message: expect.stringMatching(/connection to the XMage server/i),
     });
+  });
+
+  it("a GAME_ERROR event surfaces a visible fatal error", async () => {
+    const { conn, bus, api } = setup();
+    await api.startGame(params());
+    conn.emit({ method: "GAME_ERROR", data: { message: "NullPointerException in rule engine" } });
+    const fatal = bus.emitted.find((e) => e.event === "game:fatal");
+    expect(fatal?.payload).toEqual({
+      message: "NullPointerException in rule engine",
+    });
+  });
+
+  it("START_GAME for a new match game clears lastState before new updates arrive", async () => {
+    const { conn, bus, api } = setup();
+    await api.startGame(params());
+    const view = lastViewOf("priority", "GAME_SELECT");
+    conn.emit({ method: "GAME_UPDATE", data: { gameView: view } });
+    bus.emitted.length = 0;
+
+    conn.emit({ method: "START_GAME", objectId: "game-10", data: { gameId: "game-10" } });
+    conn.emit({ method: "GAME_OVER", data: { gameId: "game-10", winnerName: "" } });
+
+    const states = bus.emitted.filter((e) => e.event === "game:state");
+    expect(states).toEqual([]);
   });
 
   it("a server that offers no AI opponent fails before creating any table, naming the cause", async () => {

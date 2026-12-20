@@ -1,4 +1,5 @@
 import type {
+  AttackTargetDto,
   AvailableAction,
   CardDto,
   PaymentAction,
@@ -88,7 +89,6 @@ const STATE_ONLY = new Set([
   "GAME_UPDATE",
   "GAME_UPDATE_AND_INFORM",
   "GAME_OVER",
-  "GAME_ERROR",
   "END_GAME_INFO",
   "SIDEBOARD",
   "START_GAME",
@@ -237,14 +237,30 @@ function buildPriority({ gameId, view }: BuildContext): BuiltPrompt {
   };
 }
 
-function rivals(view: XmageGameView | null) {
-  return (view?.players ?? []).filter((player) => !player.controlled && !player.hasLeft);
+function attackableTargets(view: XmageGameView | null): AttackTargetDto[] {
+  const result: AttackTargetDto[] = [];
+  for (const player of view?.players ?? []) {
+    if (player.hasLeft) continue;
+    if (!player.controlled) {
+      result.push({ id: player.playerId, label: player.name, kind: "player" });
+    }
+    for (const [cardId, card] of Object.entries(player.battlefield ?? {})) {
+      if (card.phasedIn === false) continue;
+      const types = (card.cardTypes ?? []).map((type) => type.toUpperCase());
+      if (!player.controlled && types.includes("PLANESWALKER")) {
+        result.push({ id: card.id || cardId, label: card.name, kind: "planeswalker" });
+      } else if (types.includes("BATTLE")) {
+        result.push({ id: card.id || cardId, label: card.name, kind: "battle" });
+      }
+    }
+  }
+  return result;
 }
 
 function buildAttackers({ gameId, view, data }: BuildContext): BuiltPrompt {
   const options = (data.options ?? {}) as { possibleAttackers?: string[] };
-  const targets = rivals(view);
-  const targetIds = targets.map((player) => player.playerId);
+  const attackTargets = attackableTargets(view);
+  const targetIds = attackTargets.map((target) => target.id);
   return {
     input: {
       type: "chooseAttackers",
@@ -253,11 +269,7 @@ function buildAttackers({ gameId, view, data }: BuildContext): BuiltPrompt {
         validTargetIds: targetIds,
         mustAttack: false,
       })),
-      attackTargets: targets.map((player) => ({
-        id: player.playerId,
-        label: player.name,
-        kind: "player",
-      })),
+      attackTargets,
     },
     answer: (output) => {
       if (output.type !== "chooseAttackers") return [];
@@ -330,15 +342,27 @@ function buildPayment({ gameId, view, data }: BuildContext): BuiltPrompt {
   const source = /object_id='([^']+)'[^>]*>([^<]*)</.exec(raw);
   const actions: PaymentAction[] = [];
   for (const [cardId, kinds] of Object.entries(view?.canPlayObjects?.objects ?? {})) {
-    const ability = kinds.basicManaAbilities?.[0];
-    if (!ability) continue;
-    actions.push({
-      id: cardId,
-      type: "activateManaAbility",
-      cardId,
-      abilityIndex: 0,
-      description: ability.value ?? "",
-      isManaAbility: true,
+    const basic = kinds.basicManaAbilities ?? [];
+    basic.forEach((ability, index) => {
+      actions.push({
+        id: index === 0 ? cardId : `${cardId}:mana:${ability.id ?? index}`,
+        type: "activateManaAbility",
+        cardId,
+        abilityIndex: index,
+        description: ability.value ?? "",
+        isManaAbility: true,
+      });
+    });
+    (kinds.other ?? []).forEach((ability, index) => {
+      const abilityIndex = basic.length + index;
+      actions.push({
+        id: abilityIndex === 0 ? cardId : `${cardId}:other:${ability.id ?? index}`,
+        type: "activateManaAbility",
+        cardId,
+        abilityIndex,
+        description: ability.value ?? "",
+        isManaAbility: true,
+      });
     });
   }
   return {
@@ -1030,12 +1054,48 @@ function cardsFromView(view: unknown, ownerId: string): CardDto[] {
   );
 }
 
+function cardsFromTargets(
+  targets: unknown,
+  view: XmageGameView | null,
+  ownerId: string,
+): CardDto[] {
+  if (!targets) return [];
+  if (Array.isArray(targets)) {
+    const ids = targets.filter((entry): entry is string => typeof entry === "string");
+    if (ids.length === 0) return [];
+    const byId = new Map<string, CardDto>();
+    for (const [id, card] of Object.entries(view?.myHand ?? {})) {
+      byId.set(id, projectCardDto({ ...card, id: card.id ?? id }, ownerId, "hand"));
+    }
+    for (const [id, card] of Object.entries(view?.stack ?? {})) {
+      byId.set(id, projectCardDto({ ...card, id: card.id ?? id }, ownerId, "stack"));
+    }
+    for (const player of view?.players ?? []) {
+      for (const [id, card] of Object.entries(player.battlefield ?? {})) {
+        byId.set(
+          id,
+          projectCardDto({ ...card, id: card.id ?? id }, player.playerId, "battlefield"),
+        );
+      }
+      for (const [id, card] of Object.entries(player.graveyard ?? {})) {
+        byId.set(id, projectCardDto({ ...card, id: card.id ?? id }, player.playerId, "graveyard"));
+      }
+      for (const [id, card] of Object.entries(player.exile ?? {})) {
+        byId.set(id, projectCardDto({ ...card, id: card.id ?? id }, player.playerId, "exile"));
+      }
+    }
+    return ids.map((id) => byId.get(id) ?? projectCardDto({ id, name: id }, ownerId));
+  }
+  return cardsFromView(targets, ownerId);
+}
+
 function buildChooseCards(
   method: ScriptStep["on"],
   { gameId, view, data }: BuildContext,
 ): BuiltPrompt {
   const ownerId = myPlayer(view)?.playerId ?? "";
-  const cards = cardsFromView(data.cardsView1, ownerId);
+  const fromView1 = cardsFromView(data.cardsView1, ownerId);
+  const cards = fromView1.length > 0 ? fromView1 : cardsFromTargets(data.targets, view, ownerId);
   if (cards.length > 0) {
     const min = Math.max(0, toFiniteNumber(data.min) ?? 0);
     const max = Math.max(min, toFiniteNumber(data.max) ?? Math.max(min, 1));
@@ -1313,7 +1373,10 @@ export class PromptTranslator {
       const step = this.script[0];
       const matchesEvent = step.on === method && (!step.match || step.match(data));
       if (matchesEvent) {
-        if (method === "GAME_SELECT" && !isDeclaration(data)) return false;
+        if (method === "GAME_SELECT" && !isDeclaration(data)) {
+          this.script = [];
+          return false;
+        }
         this.script.shift();
         this.pending = null;
         void this.sender.request(step.call.action, step.call.args);
@@ -1323,6 +1386,7 @@ export class PromptTranslator {
         this.script.shift();
         continue;
       }
+      this.script = [];
       return false;
     }
     return false;

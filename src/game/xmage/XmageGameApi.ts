@@ -394,6 +394,7 @@ export class XmageGameApi implements IGameApi {
       }
       if (nextGameId && this.gameId !== nextGameId) {
         this.gameId = nextGameId;
+        this.lastState = null;
         this.onSideboard?.(null);
         this.onMatchInfo?.(null);
         this.translator = new PromptTranslator(this.connection, nextGameId, (prompt) =>
@@ -414,6 +415,12 @@ export class XmageGameApi implements IGameApi {
     if (!this.translator) return;
     if (event.method === "GAME_OVER") {
       this.finish(String(data.winnerName ?? ""));
+      return;
+    }
+    if (event.method === "GAME_ERROR") {
+      const message =
+        typeof data.message === "string" && data.message ? data.message : "XMage server game error";
+      this.bus().emit("game:fatal", { message });
       return;
     }
     if (event.method === "CHATMESSAGE") {

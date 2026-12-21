@@ -107,6 +107,7 @@ services:
       HUB_PUBLIC_URL: "http://localhost:9500"
       WEB_APP_URL: "http://localhost:1420"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      HUB_COMMANDER_BRACKET_API_KEY: "${HUB_COMMANDER_BRACKET_API_KEY:-}"
       AUTH_EMAIL_FROM: "${AUTH_EMAIL_FROM:-Manabrew <onboarding@resend.dev>}"
       DECK_HUB: "1"
       # Point these at a MinIO container or a real bucket to exercise avatar and

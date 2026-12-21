@@ -4,6 +4,8 @@ import { findMyCombos, type SpellbookCombo } from "@/api/commanderSpellbook";
 import { fetchComboVotes } from "@/api/edhrec";
 import { fetchExtraTurnCards, fetchGameChangers, normalizeCardName } from "@/lib/gameChangers";
 import { assessBracket, type BracketAssessment } from "@/lib/brackets";
+import { fetchCommanderBracket, type CommanderBracketReport } from "@/api/commanderBracket";
+import { useHubStore } from "@/stores/useHubStore";
 
 interface DeckAnalysisState {
   included: SpellbookCombo[];
@@ -11,6 +13,7 @@ interface DeckAnalysisState {
   comboCardNames: Set<string>;
   gameChangerNames: Set<string>;
   bracket: BracketAssessment | null;
+  partnerBracket: CommanderBracketReport | null;
   loading: boolean;
   error: string | null;
   lastSignature: string | null;
@@ -20,12 +23,13 @@ interface DeckAnalysisState {
 
 const EMPTY: Pick<
   DeckAnalysisState,
-  "included" | "almostIncluded" | "comboCardNames" | "bracket" | "error"
+  "included" | "almostIncluded" | "comboCardNames" | "bracket" | "partnerBracket" | "error"
 > = {
   included: [],
   almostIncluded: [],
   comboCardNames: new Set(),
   bracket: null,
+  partnerBracket: null,
   error: null,
 };
 
@@ -51,6 +55,15 @@ export const useDeckAnalysisStore = create<DeckAnalysisState>((set, get) => ({
 
     const commanders = (deck.commanders ?? []).map((c) => c.identity.name);
     const main = deck.cards.map((c) => c.identity.name);
+
+    void useHubStore
+      .getState()
+      .loadCapabilities()
+      .then((capabilities) => (capabilities?.commanderBracket ? fetchCommanderBracket(deck) : null))
+      .then((partnerBracket) => {
+        if (partnerBracket && get().lastSignature === signature) set({ partnerBracket });
+      })
+      .catch((err) => console.warn("[deck-analysis] Commander Bracket failed", err));
 
     try {
       const [gameChangers, extraTurns, combos] = await Promise.all([

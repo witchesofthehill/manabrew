@@ -58,7 +58,7 @@ Deep subsystem docs split out of this file:
 
 - All compile-time flags live in `src/featureFlags.ts`, checked via `isFeatureEnabled("<flag>")` and optionally enabled at runtime via `window.__MANABREW_RUNTIME__.featureFlags` (`ops/web-entrypoint.sh`). Flags gate routes, navigation, dialogs, background requests, and auth headers. Keep `DECK_HUB` aligned across web, Relay, and Hub.
 - Internal API name is `DeckHub`; user-facing copy is **Community**. Rankings use exact published-version fingerprints from managed-relay and reported offline games (`Highest Win Rate` excludes AI-hosted games). Presets never rank merely for being presets.
-- Deck analysis (combos, Game Changers, bracket estimate) lives in `stores/useDeckAnalysisStore.ts` (`api/commanderSpellbook.ts`, `api/edhrec.ts`, `lib/brackets.ts`), exempt from the Scryfall-store-only rule. Keep EDHREC proxies aligned across Vite, Caddyfiles, and desktop HTTP capability.
+- Deck analysis (combos, Game Changers, bracket estimate) lives in `stores/useDeckAnalysisStore.ts` (`api/commanderSpellbook.ts`, `api/edhrec.ts`, `lib/brackets.ts`), exempt from the Scryfall-store-only rule. Keep EDHREC proxies aligned across Vite, Caddyfiles, and desktop HTTP capability. The Commander Bracket report (`api/commanderBracket.ts`) goes through the hub, which holds the partner key; fetch it only when `HubCapabilities.commanderBracket` is true.
 
 ## Dev reference routes
 

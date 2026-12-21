@@ -16,6 +16,14 @@ pub struct HubConfig {
     pub auth: AuthConfig,
     pub scryfall_bulk_path: String,
     pub assets: Option<AssetConfig>,
+    pub commander_bracket: Option<CommanderBracketConfig>,
+}
+
+#[derive(Clone)]
+pub struct CommanderBracketConfig {
+    pub api_url: String,
+    pub api_key: String,
+    pub requests_per_hour: u32,
 }
 
 #[derive(Clone)]
@@ -112,6 +120,7 @@ impl HubConfig {
             auth: AuthConfig::from_env(),
             scryfall_bulk_path,
             assets: AssetConfig::from_env(),
+            commander_bracket: CommanderBracketConfig::from_env(),
         }
     }
 }
@@ -129,6 +138,17 @@ impl AssetConfig {
             reservation_ttl_seconds: parsed_var("HUB_ASSET_RESERVATION_TTL_SECONDS")
                 .unwrap_or(24 * 60 * 60),
             uploads_per_hour: parsed_var("HUB_ASSET_UPLOADS_PER_HOUR").unwrap_or(60),
+        })
+    }
+}
+
+impl CommanderBracketConfig {
+    fn from_env() -> Option<Self> {
+        Some(CommanderBracketConfig {
+            api_key: trimmed_var("HUB_COMMANDER_BRACKET_API_KEY")?,
+            api_url: trimmed_var("HUB_COMMANDER_BRACKET_API_URL")
+                .unwrap_or_else(|| "https://api.commanderbracket.app".into()),
+            requests_per_hour: parsed_var("HUB_COMMANDER_BRACKET_PER_HOUR").unwrap_or(60),
         })
     }
 }

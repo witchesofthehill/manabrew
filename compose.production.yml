@@ -140,6 +140,9 @@ services:
       # The Resend key is scoped to the verified mail.manabrew.app domain; the
       # compiled default sender uses the bare domain and gets a 403.
       AUTH_EMAIL_FROM: "${AUTH_EMAIL_FROM:-Manabrew <login@mail.manabrew.app>}"
+      # Commander Bracket partner key, in ops/production.secrets. Unset hides the
+      # partner report. The key must never reach a browser.
+      HUB_COMMANDER_BRACKET_API_KEY: "${HUB_COMMANDER_BRACKET_API_KEY:-}"
     volumes:
       - ./ops/hub-data:/var/manabrew/hub
       - ./ops/observability/data/events:/var/manabrew/events

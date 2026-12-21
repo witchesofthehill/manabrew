@@ -122,7 +122,9 @@ export async function hubRequest(
       if (capability) {
         throw new HubRequestError(
           response.status,
-          "Image uploads aren't enabled in this deployment.",
+          capability === "commanderBracket"
+            ? "Commander Bracket isn't enabled in this deployment."
+            : "Image uploads aren't enabled in this deployment.",
           capability,
         );
       }

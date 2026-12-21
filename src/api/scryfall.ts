@@ -9,7 +9,8 @@ import {
 } from "@/types/scryfall";
 import { platformFetch } from "@/lib/platformFetch";
 import { getPlatformType } from "@/platform";
-import { loadScryfallImage } from "@/lib/scryfallImageSource";
+import { cacheKeyForImage, loadScryfallImage } from "@/lib/scryfallImageSource";
+import { lanArtUrl } from "@/lib/lanCache";
 import { cachedCardGlintAsset } from "@/lib/cardGlintAssetCache";
 import {
   localCardNames,
@@ -412,10 +413,14 @@ export async function fetchCardsBySet(setCode: string): Promise<ScryfallCard[]> 
 const SCRYFALL_IMAGE_MAX_RETRIES = 3;
 const SCRYFALL_IMAGE_TIMEOUT_MS = 15_000;
 
-async function fetchImageBlobOnce(url: string, cache: RequestCache): Promise<Blob> {
+async function fetchImageBlobOnce(
+  url: string,
+  cache: RequestCache,
+  mirror: string | null,
+): Promise<Blob> {
   const installed = await cachedCardGlintAsset(url).catch(() => undefined);
   if (installed) return installed.blob();
-  const response = await fetch(url, {
+  const response = await fetch(mirror ?? url, {
     cache,
     credentials: "omit",
     mode: "cors",
@@ -426,10 +431,12 @@ async function fetchImageBlobOnce(url: string, cache: RequestCache): Promise<Blo
 }
 
 export async function fetchImageBlobData(url: string): Promise<Blob> {
+  const key = cacheKeyForImage(url);
+  const mirror = key ? lanArtUrl(key) : null;
   let lastError: unknown;
   for (let attempt = 0; attempt <= SCRYFALL_IMAGE_MAX_RETRIES; attempt += 1) {
     try {
-      return await fetchImageBlobOnce(url, "no-cache");
+      return await fetchImageBlobOnce(url, "no-cache", attempt === 0 ? mirror : null);
     } catch (err) {
       lastError = err;
       console.error(`[scryfall-image] load failed`, {

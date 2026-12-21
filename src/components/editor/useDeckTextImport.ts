@@ -9,6 +9,7 @@ import {
   inferImportedFormat,
   parseDeckListTextReview,
   type ParsedDeckEntry,
+  type ResolvedDeckImportSections,
 } from "@/lib/deckImport";
 import { resolveDeckName } from "@/lib/deckName";
 import { getFormat, isCommanderEligible } from "@/lib/formats";
@@ -20,11 +21,7 @@ import type { DeckCard, DeckFormat } from "@/protocol/deck";
 import type { EditorDeck } from "@/types/manabrew";
 import type { ScryfallCard } from "@/types/scryfall";
 import { executeDeckEdit } from "./deckEditor.history";
-export interface ResolvedDeckTextImport {
-  cards: DeckCard[];
-  sideboard: DeckCard[];
-  maybeboard: DeckCard[];
-  commanders: DeckCard[];
+export interface ResolvedDeckTextImport extends ResolvedDeckImportSections {
   notFound: string[];
   substitutedPrintings: string[];
 }
@@ -132,6 +129,9 @@ export async function resolveDeckTextImport(
   strict = false,
   reusedCardsByEntry: DeckCard[][] = [],
 ): Promise<ResolvedDeckTextImport> {
+  if (entries.reduce((sum, entry) => (entry.companion ? sum + entry.count : sum), 0) > 1) {
+    throw new Error("A deck can have only one companion. Check the Companion section.");
+  }
   const unresolvedEntries = reusedCardsByEntry.length
     ? entries.filter((entry, index) => (reusedCardsByEntry[index]?.length ?? 0) < entry.count)
     : entries;
@@ -144,16 +144,25 @@ export async function resolveDeckTextImport(
   const sideboard: DeckCard[] = [];
   const maybeboard: DeckCard[] = [];
   const commanders: DeckCard[] = [];
+  const companions: DeckCard[] = [];
+  const zones = {
+    main: cards,
+    side: sideboard,
+    maybe: maybeboard,
+    commander: commanders,
+    companion: companions,
+  };
   for (const [index, entry] of entries.entries()) {
-    const { count, side, maybe, commander } = entry;
+    const { count } = entry;
     const reused = reusedCardsByEntry[index] ?? [];
     const needsResolution = reused.length < count;
     const sc = needsResolution ? printings.get(entry) : undefined;
     if (needsResolution && !sc) continue;
     const base = sc ? scryfallToDeckCard(sc) : reused[0];
-    const inferredCommander = entry.commanderCandidate && isCommanderEligible(base);
     const target =
-      commander || inferredCommander ? commanders : side ? sideboard : maybe ? maybeboard : cards;
+      entry.commanderCandidate && !isCommanderEligible(base)
+        ? cards
+        : zones[deckImportEntryZone(entry)];
     target.push(...reused);
     for (let i = reused.length; i < count; i++) {
       target.push({
@@ -166,11 +175,20 @@ export async function resolveDeckTextImport(
     cards.length === 0 &&
     sideboard.length === 0 &&
     maybeboard.length === 0 &&
-    commanders.length === 0
+    commanders.length === 0 &&
+    companions.length === 0
   ) {
     throw new Error("None of the cards could be found on Scryfall");
   }
-  return { cards, sideboard, maybeboard, commanders, notFound, substitutedPrintings };
+  return {
+    cards,
+    sideboard,
+    maybeboard,
+    commanders,
+    companion: companions[0],
+    notFound,
+    substitutedPrintings,
+  };
 }
 export function useDeckTextImport() {
   return useCallback(
@@ -184,8 +202,15 @@ export function useDeckTextImport() {
       const startedAt = performance.now();
       try {
         const customName = name.trim();
-        const { cards, sideboard, maybeboard, commanders, notFound, substitutedPrintings } =
-          await resolveDeckTextImport(entries, onProgress);
+        const {
+          cards,
+          sideboard,
+          maybeboard,
+          commanders,
+          companion,
+          notFound,
+          substitutedPrintings,
+        } = await resolveDeckTextImport(entries, onProgress);
         const deckName = resolveDeckName(customName || DEFAULT_IMPORT_NAME, commanders);
         const importedFormat =
           formatId ??
@@ -203,6 +228,7 @@ export function useDeckTextImport() {
           sideboard,
           maybeboard,
           commanders: importedCommanders,
+          companion,
           attractions: [],
           contraptions: [],
           schemes: [],
@@ -296,7 +322,8 @@ export function useDeckTextImportIntoCurrent() {
           result.cards.length +
           result.sideboard.length +
           result.maybeboard.length +
-          result.commanders.length;
+          result.commanders.length +
+          (result.companion ? 1 : 0);
         notifyCardListImport(`Added ${count} cards`, result, "to this deck");
         trackClientEvent("deck_import", {
           source,
@@ -325,6 +352,10 @@ function reuseCurrentDeckCards(deck: EditorDeck, entries: ParsedDeckEntry[]) {
   const pool = new Map<string, { card: DeckCard; zone: string }[]>();
   for (const [zone, cards] of [
     ["commander", deck.commanders ?? []],
+    [
+      "companion",
+      deck.companion && entries.some((entry) => entry.companion) ? [deck.companion] : [],
+    ],
     ["main", deck.cards],
     ["side", deck.sideboard],
     ["maybe", deck.maybeboard ?? []],

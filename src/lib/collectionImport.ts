@@ -140,7 +140,15 @@ export function parseCollectionFile(text: string): ParsedCollectionFile {
 }
 
 export function parsePastedCollectionFile(text: string): ParsedCollectionFile | null {
-  const delimiter = namedHeaderDelimiter(text);
+  const delimiter =
+    namedHeaderDelimiter(text) ??
+    ["\t", ";", ","].find((candidate) => {
+      const [row, next] = parseDelimited(text, candidate, 2);
+      if (!row || row.length < 2 || /^\d+x?\s/i.test(row[0])) return false;
+      return (
+        candidate !== "," || row.some((field) => /^\d+$/.test(field)) || next?.length === row.length
+      );
+    });
   if (!delimiter) return null;
   const file = parseCollectionRows(text, delimiter);
   return file.rows.length > 0 ? file : null;
@@ -161,14 +169,15 @@ function parseCollectionRows(text: string, delimiter: string): ParsedCollectionF
 
   if (!hasHeader) {
     const width = Math.max(...parsed.map((row) => row.length), 0);
+    const quantityLast = width === 2 && !/^\d+$/.test(headers[0]) && /^\d+$/.test(headers[1]);
     return {
       delimiter,
       headers: Array.from({ length: width }, (_, index) => `Column ${index + 1}`),
       rows: parsed,
       source: "generic",
       mapping: {
-        nameColumn: width > 1 ? 1 : 0,
-        quantityColumn: width > 1 ? 0 : null,
+        nameColumn: width > 1 && !quantityLast ? 1 : 0,
+        quantityColumn: width > 1 ? (quantityLast ? 1 : 0) : null,
         setColumn: null,
         collectorNumberColumn: null,
         foilColumn: null,

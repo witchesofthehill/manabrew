@@ -250,7 +250,7 @@ export function CollectionImportDialog({
     onProgress: (fraction: number) => void,
   ) {
     if (!canImport || (mode === "replace" && !replacementReady)) return false;
-    const result = await resolveCardList(entries, onProgress);
+    const result = await resolveCardList(entries, onProgress, mode === "replace");
     const { quantities, unavailable, count } = collectionQuantitiesFromCardList(result.printings);
     if (!count) throw new Error("No matching paper printings found.");
     for (const name of unavailable) result.notFound.push(name);

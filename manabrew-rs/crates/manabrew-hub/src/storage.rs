@@ -4260,6 +4260,129 @@ mod tests {
         );
     }
 
+    fn assigned_paper_deck() -> (Storage, PaperAssignment) {
+        let storage = accounts();
+        let deck = Deck {
+            name: "Paper deck".into(),
+            ..Deck::default()
+        };
+        let CreateDeckOutcome::Created(detail) = storage
+            .create_account_deck("acct-1", deck, None, NOW)
+            .unwrap()
+        else {
+            panic!("expected an account deck");
+        };
+        let assignment = PaperAssignment {
+            deck_id: detail.summary.id,
+            card_key: "lightning bolt::lea::161".into(),
+            zone: PaperZone::Main,
+            quantity: 1,
+        };
+        storage
+            .set_paper_deck("acct-1", &assignment.deck_id, true, Some(0))
+            .unwrap();
+        storage
+            .change_paper_assignments(
+                "acct-1",
+                PaperChange {
+                    version: 1,
+                    cards: Some(vec![CardCollectionEntry {
+                        card_key: assignment.card_key.clone(),
+                        quantity: 1,
+                    }]),
+                    assignments: vec![assignment.clone()],
+                },
+            )
+            .unwrap();
+        (storage, assignment)
+    }
+
+    #[test]
+    fn paper_assignment_transfer_is_atomic_and_versioned() {
+        let (storage, source) = assigned_paper_deck();
+        let snapshot =
+            || serde_json::to_value(storage.collection_snapshot("acct-1").unwrap()).unwrap();
+        let before = snapshot();
+        let destination = "lightning bolt::m11::146";
+        let transfer = |version, quantity| PaperChange {
+            version,
+            cards: Some(vec![CardCollectionEntry {
+                card_key: destination.into(),
+                quantity: 1,
+            }]),
+            assignments: vec![
+                PaperAssignment {
+                    quantity: 0,
+                    ..source.clone()
+                },
+                PaperAssignment {
+                    card_key: destination.into(),
+                    quantity,
+                    ..source.clone()
+                },
+            ],
+        };
+
+        assert!(matches!(
+            storage.change_paper_assignments("acct-1", transfer(2, 2)),
+            Err(CollectionError::Invalid(_))
+        ));
+        assert_eq!(snapshot(), before);
+        assert!(matches!(
+            storage.change_paper_assignments("acct-1", transfer(1, 1)),
+            Err(CollectionError::Conflict)
+        ));
+        assert_eq!(snapshot(), before);
+
+        storage
+            .change_paper_assignments("acct-1", transfer(2, 1))
+            .unwrap();
+        let after = storage.collection_snapshot("acct-1").unwrap();
+        assert_eq!(after.version, Some(3));
+        assert_eq!(after.cards.len(), 1);
+        assert_eq!(after.cards[0].card_key, destination);
+        assert_eq!(after.cards[0].quantity, 1);
+        let rows = after.assignments.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].deck_id, source.deck_id);
+        assert_eq!(rows[0].card_key, destination);
+        assert_eq!(rows[0].zone, source.zone);
+        assert_eq!(rows[0].quantity, 1);
+    }
+
+    #[test]
+    fn paper_assignment_deck_deletion_releases_copies_only_at_current_version() {
+        let (storage, assignment) = assigned_paper_deck();
+        let deck_id = &assignment.deck_id;
+        let before = storage.collection_snapshot("acct-1").unwrap();
+        for version in [None, Some(1)] {
+            assert!(matches!(
+                storage.delete_account_deck("acct-1", deck_id, LATER, version),
+                Err(CollectionError::Conflict)
+            ));
+            assert_eq!(
+                serde_json::to_value(storage.collection_snapshot("acct-1").unwrap()).unwrap(),
+                serde_json::to_value(&before).unwrap()
+            );
+        }
+
+        assert!(matches!(
+            storage.delete_account_deck("acct-1", deck_id, LATER, Some(2)),
+            Ok(DeleteOutcome::Deleted)
+        ));
+        assert!(storage
+            .get_account_deck("acct-1", deck_id)
+            .unwrap()
+            .is_none());
+        let after = storage.collection_snapshot("acct-1").unwrap();
+        assert_eq!(after.version, Some(3));
+        assert!(after.paper_deck_ids.unwrap().is_empty());
+        assert!(after.assignments.unwrap().is_empty());
+        assert_eq!(after.cards.len(), 1);
+        assert_eq!(after.cards[0].card_key, assignment.card_key);
+        assert_eq!(after.cards[0].quantity, 1);
+    }
+
     #[test]
     fn offline_play_record_keeps_the_engine_crash() {
         let storage = accounts();

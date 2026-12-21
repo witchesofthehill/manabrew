@@ -62,25 +62,35 @@ export function useAssignedPrintings(
   assignments: PaperAssignment[],
 ) {
   const ready = useCollectionStore(paperReady);
-  const applied = useRef<string | undefined>(undefined);
+  const applied = useRef<{
+    deckId: string;
+    session: string;
+    occurrences: Map<string, Set<string>>;
+  }>(undefined);
   useEffect(() => {
     if (!deckId) {
       applied.current = undefined;
       return;
     }
-    if (!ready || !zones.size) return;
+    if (!ready) return;
     const rows = assignments.filter((row) => row.deckId === deckId);
     if (!rows.length) {
       applied.current = undefined;
       return;
     }
-    // Printing edits and Undo keep the same occurrences. Neither should start another edit.
-    const key = JSON.stringify([deckId, rows, [...zones]]);
-    if (key === applied.current) return;
+    if (!zones.size) return;
     const { currentDeck, editorSessionId } = useDeckStore.getState();
-    const changes = paperPrintingChanges(currentDeck, rows);
+    const previous = applied.current;
+    const { changes, applied: occurrences } = paperPrintingChanges(
+      currentDeck,
+      rows,
+      previous?.deckId === deckId && previous.session === editorSessionId
+        ? previous.occurrences
+        : undefined,
+    );
+    const next = { deckId, session: editorSessionId, occurrences };
     if (!changes.length) {
-      applied.current = key;
+      applied.current = next;
       return;
     }
     let active = true;
@@ -124,7 +134,7 @@ export function useAssignedPrintings(
         executeDeckEdit("Match assigned paper printings", () => store.setCardCosmetics(resolved));
         toast.success("Matched the assigned printings. Save the deck to keep these changes.");
       }
-      applied.current = key;
+      applied.current = next;
       if (resolved.length !== changes.length)
         toast.error(
           "Some assigned printings could not be loaded. Their deck entries are unchanged.",

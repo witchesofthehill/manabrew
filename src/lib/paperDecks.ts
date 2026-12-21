@@ -59,19 +59,46 @@ export function paperRequirements(deck: PaperList): PaperRequirement[] {
   return [...groups.values()];
 }
 
-export function paperPrintingChanges(deck: PaperList, assignments: PaperAssignment[]) {
-  const groups = new Map(
+export function paperPrintingChanges(
+  deck: PaperList,
+  assignments: PaperAssignment[],
+  applied?: Map<string, Set<string>>,
+) {
+  const groups = new Map<
+    string,
+    { key: string; printing: CollectionCardIdentity; quantity: number }[]
+  >();
+  for (const { zone, cardKey, quantity } of assignments) {
+    const printing = parseCollectionCardKey(cardKey);
+    if (!printing.setCode || !printing.collectorNumber) continue;
+    const key = `${zone}:${printing.name}`;
+    const group = groups.get(key);
+    const target = { key: `${zone}:${quantity}:${cardKey}`, printing, quantity };
+    if (group) group.push(target);
+    else groups.set(key, [target]);
+  }
+  const occurrences = new Map(
     paperRequirements(deck).map(({ zone, name, cards }) => [
       `${zone}:${name.toLowerCase()}`,
       cards,
     ]),
   );
-  const pending = assignments.flatMap(({ zone, cardKey, quantity }) => {
-    const printing = parseCollectionCardKey(cardKey);
-    const cards = groups.get(`${zone}:${printing.name}`);
-    if (!cards || !printing.setCode || !printing.collectorNumber) return [];
-    return [{ cards, quantity, printing }];
-  });
+  const next = new Map<string, Set<string>>();
+  const pending = [];
+  for (const [group, targets] of groups) {
+    const signature = JSON.stringify(targets.map((target) => target.key).sort());
+    const seen = applied?.get(signature);
+    const cards = occurrences.get(group);
+    // Undo restores occurrence IDs. Only new copies or changed assignments need another match.
+    if (!cards || cards.every(({ identity }) => seen?.has(identity.id))) {
+      if (seen) next.set(signature, seen);
+      continue;
+    }
+    const ids = new Set(seen);
+    for (const card of cards) ids.add(card.identity.id);
+    next.set(signature, ids);
+    for (const { printing, quantity } of targets) pending.push({ cards, quantity, printing, seen });
+  }
   const changes: { card: DeckCard; printing: CollectionCardIdentity; samePrint: boolean }[] = [];
   // Reserve exact copies before changing finishes or using a different printing.
   for (const match of ["exact", "samePrint", "other"]) {
@@ -91,6 +118,7 @@ export function paperPrintingChanges(deck: PaperList, assignments: PaperAssignme
         if (index < 0) break;
         const [card] = cards.splice(index, 1);
         target.quantity--;
+        if (target.seen?.has(card.identity.id)) continue;
         const samePrint = match !== "other";
         const { foil, cosmetics } = card.identity;
         if (
@@ -104,7 +132,7 @@ export function paperPrintingChanges(deck: PaperList, assignments: PaperAssignme
       }
     }
   }
-  return changes;
+  return { changes, applied: next };
 }
 
 export function paperCardCoverage(

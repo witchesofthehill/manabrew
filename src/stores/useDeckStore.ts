@@ -26,7 +26,11 @@ import { resolveCardWearAmount } from "@/lib/cardFinish";
 import { scryfallCardKey } from "@/api/scryfall";
 import { scryfallToDeckCard } from "@/lib/scryfall.utils";
 import { resolveDeckName } from "@/lib/deckName";
-import { mergeDeckImportIntoDeck, replaceDeckSectionsWithImport } from "@/lib/deckImport";
+import {
+  mergeDeckImportIntoDeck,
+  replaceDeckSectionsWithImport,
+  type ResolvedDeckImportSections,
+} from "@/lib/deckImport";
 /** Migrate legacy "constructed" format id to "standard". */
 function migrateFormatId(id: string): DeckFormat {
   if (id === "constructed") return "standard";
@@ -393,18 +397,8 @@ interface DeckState {
   loadHubDeck: (deck: EditorDeck) => void;
   importReadOnlyDeck: () => string | null;
   addSavedDeck: (deck: EditorDeck) => string;
-  mergeIntoCurrentDeck: (sections: {
-    cards: DeckCard[];
-    sideboard: DeckCard[];
-    maybeboard: DeckCard[];
-    commanders: DeckCard[];
-  }) => void;
-  replaceCurrentDeckSections: (sections: {
-    cards: DeckCard[];
-    sideboard: DeckCard[];
-    maybeboard: DeckCard[];
-    commanders: DeckCard[];
-  }) => void;
+  mergeIntoCurrentDeck: (sections: ResolvedDeckImportSections) => void;
+  replaceCurrentDeckSections: (sections: ResolvedDeckImportSections) => void;
   saveCurrentDeck: () => void;
   saveDraft: () => void;
   loadSavedDeck: (id: string) => void;

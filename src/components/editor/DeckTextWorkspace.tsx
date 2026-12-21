@@ -16,7 +16,6 @@ import { GAME_FORMATS } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import {
   deckImportEntryZone,
-  isDetectedCommander,
   parseDeckListText,
   parseDeckListTextReview,
   suggestedDeckName,
@@ -67,6 +66,13 @@ function deckListChanges(before: ParsedDeckEntry[], after: ParsedDeckEntry[]): D
   for (const entry of after) tally(entry, entry.count);
   return [...rows.values()].filter((row) => row.delta !== 0);
 }
+const ZONE_LABELS = {
+  commander: "Command zone",
+  companion: "Companion",
+  side: "Sideboard",
+  maybe: "Maybeboard",
+  main: "Main deck",
+};
 const GUIDE_STEPS = [
   `Open your deck on Moxfield.`,
   `Click the ••• menu, then Export.`,
@@ -109,20 +115,12 @@ export function DeckTextWorkspace({
   const parsed = useMemo(() => parseDeckListTextReview(text, open), [open, text]);
   const { entries, unrecognizedLines } = parsed;
   const name = customName ?? suggestedDeckName(entries);
-  const mainCount = entries.reduce(
-    (s, e) => (e.side || e.maybe || isDetectedCommander(e) ? s : s + e.count),
-    0,
-  );
-  const sideCount = entries.reduce(
-    (s, e) => (e.side && !isDetectedCommander(e) ? s + e.count : s),
-    0,
-  );
-  const maybeCount = entries.reduce(
-    (s, e) => (e.maybe && !isDetectedCommander(e) ? s + e.count : s),
-    0,
-  );
-  const commanderCount = entries.reduce((s, e) => (isDetectedCommander(e) ? s + e.count : s), 0);
-  const totalCount = mainCount + sideCount + maybeCount + commanderCount;
+  const counts = { main: 0, side: 0, maybe: 0, commander: 0, companion: 0 };
+  let totalCount = 0;
+  for (const entry of entries) {
+    counts[deckImportEntryZone(entry)] += entry.count;
+    totalCount += entry.count;
+  }
   const dirty = text.trim().length > 0;
   const valid =
     mode === "edit"
@@ -292,13 +290,7 @@ export function DeckTextWorkspace({
                         <td className="px-3 py-2 font-medium">{entry.name}</td>
                         {!collection && (
                           <td className="px-3 py-2 text-muted-foreground">
-                            {isDetectedCommander(entry)
-                              ? `Command zone`
-                              : entry.side
-                                ? `Sideboard`
-                                : entry.maybe
-                                  ? `Maybeboard`
-                                  : `Main deck`}
+                            {ZONE_LABELS[deckImportEntryZone(entry)]}
                           </td>
                         )}
                         <td className="px-3 py-2 text-muted-foreground">
@@ -417,17 +409,18 @@ export function DeckTextWorkspace({
                   `${totalCount} cards`
                 ) : (
                   <>
-                    {commanderCount > 0 ? `${commanderCount} command zone · ` : ""}
-                    {mainCount} main
-                    {mode === "edit" || sideCount > 0 ? ` · ${sideCount} sideboard` : ""}
-                    {mode === "edit" || maybeCount > 0 ? ` · ${maybeCount} maybeboard` : ""}
+                    {counts.commander > 0 ? `${counts.commander} command zone · ` : ""}
+                    {counts.companion > 0 ? `${counts.companion} companion · ` : ""}
+                    {counts.main} main
+                    {mode === "edit" || counts.side > 0 ? ` · ${counts.side} sideboard` : ""}
+                    {mode === "edit" || counts.maybe > 0 ? ` · ${counts.maybe} maybeboard` : ""}
                   </>
                 )}
               </p>
             ) : dirty && unrecognizedLines.length === 0 ? (
               <p className="text-ui-meta text-muted-foreground">No recognizable card entries yet</p>
             ) : null}
-            {mode === "add" && commanderCount > 0 && (
+            {mode === "add" && counts.commander > 0 && (
               <p className="text-ui-body text-muted-foreground">
                 Commander entries fill an empty command zone. If it already has a commander, they
                 are added to the main deck instead.

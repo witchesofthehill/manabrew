@@ -18,6 +18,7 @@ import {
   searchCards,
   scryfallCardKey,
 } from "@/api/scryfall";
+import { CardNotFoundError } from "@/api/scryfallBatch";
 import { canUseCardAssetWorker, decodeCardBlobOffThread } from "@/lib/cardAssetWorker";
 import { waitForInteractionQuiet } from "@/lib/interactionQuiet";
 import { getPlatformType } from "@/platform";
@@ -235,8 +236,13 @@ async function fetchScryfallCard(
   } else {
     const cn = lookup.collectorNumber ?? lookup.cardNumber;
     if (lookup.setCode && cn) {
-      card = await getCardBySetAndNumber(lookup.setCode, cn);
-      fallback = "same-printing";
+      try {
+        card = await getCardBySetAndNumber(lookup.setCode, cn);
+        fallback = "same-printing";
+      } catch (error) {
+        if (!lookup.name || !(error instanceof CardNotFoundError)) throw error;
+        card = await getCardByName(lookup.name);
+      }
     } else {
       if (!lookup.name) {
         throw new Error("Scryfall lookup requires a name or id");

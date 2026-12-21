@@ -79,6 +79,9 @@ json_string() {
 	if [ -n "${HUB_API_URL:-}" ]; then
 		printf '  hubApiUrl: %s,\n' "$(json_string "$HUB_API_URL")"
 	fi
+	if [ -n "${CARD_ART_BASE_URL:-}" ]; then
+		printf '  cardArtBaseUrl: %s,\n' "$(json_string "$CARD_ART_BASE_URL")"
+	fi
 	enabled=false
 	case "$(printf '%s' "${FARO_ENABLED:-}" | tr '[:upper:]' '[:lower:]')" in
 	1 | true | yes | on) enabled=true ;;

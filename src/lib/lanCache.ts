@@ -3,19 +3,24 @@
  * `/scryfall-img/` and its card records at `/scryfall-card/`. Cleared when the
  * session ends.
  *
- * Two sources, because the two say different things. `AuthResult.art_base_url`
- * is the relay speaking for itself, and behind a proxy it is the only correct
- * answer; the mDNS `art` property is a host and a port this machine discovered,
- * which is all a desktop room ever has. The relay's own answer wins.
- *
- * A discovered host is plain http and so desktop-only, an https page cannot
- * fetch it. An advertised base carries its own scheme and may be either.
+ * Three sources: the relay's `AuthResult.art_base_url`, an optional deployed
+ * `cardArtBaseUrl`, and an mDNS host. The relay wins, then deployment config,
+ * then discovery. A discovered host is plain http and desktop-only; an
+ * advertised or configured base carries its own scheme.
  */
 let advertised: string | null = null;
 let discovered: string | null = null;
+let configured: string | null =
+  typeof window !== "undefined"
+    ? window.__MANABREW_RUNTIME__?.cardArtBaseUrl?.trim() || null
+    : null;
 
 export function setRelayCacheBase(url: string | null): void {
   advertised = url ? url.replace(/\/+$/, "") : null;
+}
+
+export function setConfiguredCacheBase(url: string | null): void {
+  configured = url ? url.replace(/\/+$/, "") : null;
 }
 
 export function setLanCacheHost(address: string | null, port?: number | null): void {
@@ -23,7 +28,7 @@ export function setLanCacheHost(address: string | null, port?: number | null): v
 }
 
 function base(): string | null {
-  return advertised ?? discovered;
+  return advertised ?? configured ?? discovered;
 }
 
 export function lanArtUrl(key: string): string | null {

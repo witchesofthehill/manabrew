@@ -35,6 +35,9 @@ interface Window {
      *  Overrides the build-time VITE_HUB_API_URL / api.manabrew.app default so
      *  a staging web image talks to its own hub, not production's. */
     hubApiUrl?: string;
+    /** Public static mirror for browser card art (from CARD_ART_BASE_URL).
+     *  Falls back to Scryfall's CDN when the mirror cannot answer. */
+    cardArtBaseUrl?: string;
     /** Per-deployment runtime opt-in for compile-time feature flags shipped
      *  dark (from ACCOUNTS etc.) — see `src/featureFlags.ts`. Can only enable,
      *  never disable. */

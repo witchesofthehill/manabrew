@@ -131,6 +131,10 @@ async fn main() {
         identity: auth::IdentityKeys::load_or_generate(&config.jwt_key_path)
             .expect("load jwt signing key"),
         assets: config.assets.as_ref().map(AssetService::new),
+        commander_bracket: config
+            .commander_bracket
+            .as_ref()
+            .map(routes::CommanderBracketService::new),
     });
     tokio::spawn(scryfall_bulk::refresh_loop(scryfall_bulk, http));
     if state.assets.is_some() {

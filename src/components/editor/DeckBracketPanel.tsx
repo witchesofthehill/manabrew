@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { BRACKET_INFO, bracketAdvice, type Bracket } from "@/lib/brackets";
 import { EDITOR_PANEL_CLASS, EDITOR_SUBTLE_BLOCK_CLASS } from "./deckEditor.styles";
 import { DeckInsightSection } from "./DeckInsightSection";
+import { CommanderBracketReport } from "./CommanderBracketReport";
 const BRACKET_STYLE: Record<
   Bracket,
   {
@@ -21,6 +22,7 @@ const BRACKET_STYLE: Record<
 };
 export function DeckBracketPanel() {
   const bracket = useDeckAnalysisStore((s) => s.bracket);
+  const partnerBracket = useDeckAnalysisStore((s) => s.partnerBracket);
   const loading = useDeckAnalysisStore((s) => s.loading);
   const error = useDeckAnalysisStore((s) => s.error);
   const analyze = useDeckAnalysisStore((s) => s.analyze);
@@ -136,6 +138,8 @@ export function DeckBracketPanel() {
               </ul>
             </div>
           )}
+
+          {partnerBracket && <CommanderBracketReport report={partnerBracket} />}
 
           <p className="text-ui-body text-muted-foreground/50 italic">
             Estimate covers brackets 2–5. Bracket 1 (casual) is self-declared. Community votes

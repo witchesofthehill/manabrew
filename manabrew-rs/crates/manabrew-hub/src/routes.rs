@@ -13,9 +13,9 @@ use chrono::{SecondsFormat, Utc};
 use manabrew_hub::dto::{
     AccountAsset, AccountAssetList, AccountDeckList, AdminTopDeckSnapshotRequest,
     AssetCapabilities, AssetQuota, AssetUpload, Capability, CardCollection, CardCollectionEntry,
-    CreateAccountDeckRequest, CreateAssetUploadRequest, DeckHubEntryList, DeckPlayReportRequest,
-    EnginePlayStats, HubCapabilities, MissingCapabilityError, OfflinePlayGame,
-    PublishDeckHubEntryRequest, SaveDeckVersionRequest, SetAccountAvatarRequest,
+    CommanderBracketRequest, CreateAccountDeckRequest, CreateAssetUploadRequest, DeckHubEntryList,
+    DeckPlayReportRequest, EnginePlayStats, HubCapabilities, MissingCapabilityError,
+    OfflinePlayGame, PublishDeckHubEntryRequest, SaveDeckVersionRequest, SetAccountAvatarRequest,
     UpdateDeckHubEntryRequest, VerifyCardPrintingsRequest, VerifyCardPrintingsResponse,
     MAX_AVATAR_BYTES, MAX_PLAYMAT_BYTES,
 };
@@ -26,7 +26,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::assets::AssetService;
 use crate::auth;
-use crate::config::AuthConfig;
+use crate::config::{AuthConfig, CommanderBracketConfig};
 use crate::rate_limit::RateLimiter;
 use crate::scryfall_bulk::ScryfallBulkIndex;
 use crate::seal::{chat_seal_aad, presence_seal_aad, SealOpener};
@@ -47,6 +47,23 @@ const DEFAULT_PAGE_SIZE: u32 = 20;
 const MAX_PAGE_SIZE: u32 = 50;
 const FORWARDED_FOR_HEADER: &str = "x-forwarded-for";
 const MANAGEMENT_TOKEN_BYTES: usize = 32;
+const MAX_BRACKET_DECKLIST_BYTES: usize = 64 * 1024;
+const MAX_BRACKET_COMMANDER_BYTES: usize = 300;
+const COMMANDER_BRACKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+pub struct CommanderBracketService {
+    pub config: CommanderBracketConfig,
+    pub limiter: RateLimiter,
+}
+
+impl CommanderBracketService {
+    pub fn new(config: &CommanderBracketConfig) -> Self {
+        CommanderBracketService {
+            limiter: RateLimiter::new(config.requests_per_hour),
+            config: config.clone(),
+        }
+    }
+}
 
 pub struct AppState {
     pub storage: Mutex<Storage>,
@@ -64,6 +81,7 @@ pub struct AppState {
     pub scryfall_bulk: Arc<ScryfallBulkIndex>,
     pub identity: auth::IdentityKeys,
     pub assets: Option<AssetService>,
+    pub commander_bracket: Option<CommanderBracketService>,
 }
 
 // The Tauri shells load from fixed webview origins; the web app origin comes
@@ -154,6 +172,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/stats/engine", post(record_engine_stats_handler))
         .route("/api/stats/game", post(record_offline_game_handler))
         .route("/api/chat/reports", post(report_chat_handler))
+        .route("/api/brackets/deck", post(commander_bracket_handler))
         .route(
             "/internal/deckhub/relay-games",
             post(relay_deck_game_handler),
@@ -320,7 +339,61 @@ async fn capabilities_handler(State(state): State<Arc<AppState>>) -> Json<HubCap
             max_avatar_bytes: MAX_AVATAR_BYTES,
             max_playmat_bytes: MAX_PLAYMAT_BYTES,
         }),
+        commander_bracket: state.commander_bracket.is_some(),
     })
+}
+
+async fn commander_bracket_handler(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(request): Json<CommanderBracketRequest>,
+) -> Response {
+    let Some(service) = state.commander_bracket.as_ref() else {
+        return missing_capability(Capability::CommanderBracket);
+    };
+    if request.decklist.trim().is_empty()
+        || request.decklist.len() > MAX_BRACKET_DECKLIST_BYTES
+        || request
+            .commander
+            .as_ref()
+            .is_some_and(|commander| commander.len() > MAX_BRACKET_COMMANDER_BYTES)
+    {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
+    if !service.limiter.allow(&client_ip(&headers, addr)) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let upstream = state
+        .http
+        .post(format!("{}/brackets/deck", service.config.api_url))
+        .header("X-API-Key", &service.config.api_key)
+        .timeout(COMMANDER_BRACKET_TIMEOUT)
+        .json(&request)
+        .send()
+        .await;
+    let response = match upstream {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::warn!(%error, "commander bracket request failed");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let status = response.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if !status.is_success() {
+        tracing::warn!(%status, "commander bracket rejected request");
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    match response.json::<serde_json::Value>().await {
+        Ok(body) => Json(body).into_response(),
+        Err(error) => {
+            tracing::warn!(%error, "commander bracket returned invalid JSON");
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+    }
 }
 
 async fn create_asset_upload_handler(
@@ -1408,6 +1481,7 @@ mod tests {
             ])),
             identity: auth::token_tests::ephemeral(),
             assets: None,
+            commander_bracket: None,
         })
     }
 

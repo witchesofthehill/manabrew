@@ -81,6 +81,8 @@ pub struct HubCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub assets: Option<AssetCapabilities>,
+    #[serde(default)]
+    pub commander_bracket: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -98,6 +100,17 @@ pub struct AssetCapabilities {
 #[ts(export, export_to = "hubTypes.ts")]
 pub enum Capability {
     Assets,
+    CommanderBracket,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "hubTypes.ts")]
+pub struct CommanderBracketRequest {
+    pub decklist: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub commander: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

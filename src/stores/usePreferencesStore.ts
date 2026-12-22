@@ -8,6 +8,7 @@ import type { KnownRelay } from "@/config/knownRelays";
 import type { PlaymatSettings } from "@/protocol/game";
 import type { AiController, GameFormat } from "@/types/server";
 import type { HandOrderMode } from "@/lib/handOrder";
+import type { XmageConnectConfig } from "@/game/xmage/xmageConnectModel";
 import { APP_LOCALES, type AppLanguagePreference } from "@/i18n/locales";
 import { DEFAULT_BOARD_BACKGROUND_ID, type BoardBackgroundId } from "@/pixi/board/boardBackgrounds";
 import type { ThemeColors } from "@/themes/appTheme";
@@ -137,6 +138,10 @@ export interface PreferencesState {
   // where the real wasm is bundled.
   ironsmithRuntimeEnabled: boolean;
   setIronsmithRuntimeEnabled: (value: boolean) => void;
+  xmageRuntimeEnabled: boolean;
+  setXmageRuntimeEnabled: (value: boolean) => void;
+  xmageConnection: XmageConnectConfig;
+  setXmageConnection: (value: XmageConnectConfig) => void;
 
   // P2P game traffic. Every player must opt in or the room stays on the relay.
   directTransport: boolean;
@@ -223,6 +228,8 @@ const PERSISTED_PREFERENCE_KEYS = [
   "preloadCardImages",
   "chooseOrderOnMultipleTriggers",
   "ironsmithRuntimeEnabled",
+  "xmageRuntimeEnabled",
+  "xmageConnection",
   "directTransport",
   "aiController",
   "hideAccountSaveNudge",
@@ -396,6 +403,15 @@ export const usePreferencesStore = create<PreferencesState>()(
 
           ironsmithRuntimeEnabled: false,
           setIronsmithRuntimeEnabled: (ironsmithRuntimeEnabled) => set({ ironsmithRuntimeEnabled }),
+          xmageRuntimeEnabled: false,
+          setXmageRuntimeEnabled: (xmageRuntimeEnabled) => set({ xmageRuntimeEnabled }),
+          xmageConnection: {
+            proxyUrl: "",
+            host: "beta.xmage.today",
+            port: 17171,
+            username: "",
+          },
+          setXmageConnection: (xmageConnection) => set({ xmageConnection }),
 
           directTransport: false,
           setDirectTransport: (directTransport) => set({ directTransport }),

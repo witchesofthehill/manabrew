@@ -235,8 +235,14 @@ async function fetchScryfallCard(
   } else {
     const cn = lookup.collectorNumber ?? lookup.cardNumber;
     if (lookup.setCode && cn) {
-      card = await getCardBySetAndNumber(lookup.setCode, cn);
-      fallback = "same-printing";
+      try {
+        card = await getCardBySetAndNumber(lookup.setCode, cn);
+        fallback = "same-printing";
+      } catch (error) {
+        if (!lookup.name) throw error;
+        card = await getCardByName(lookup.name);
+        fallback = "any-printing";
+      }
     } else {
       if (!lookup.name) {
         throw new Error("Scryfall lookup requires a name or id");

@@ -2,6 +2,7 @@ export const ROUTES = {
   LOBBY: "/lobby",
   PLAY: "/play",
   PLAY_OFFLINE: "/play/offline",
+  PLAY_XMAGE: "/play/xmage",
   PLAY_OFFLINE_CONSTRUCTED: "/play/offline/constructed",
   PLAY_OFFLINE_LIMITED: "/play/offline/limited",
   PLAY_DECK: "/play/deck",

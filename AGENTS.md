@@ -45,6 +45,7 @@ Sub-`AGENTS.md` files do not auto-load. Read every file whose scope your task to
 Topic docs under `docs/`:
 
 - [`docs/agents/LOCAL_DEV.md`](docs/agents/LOCAL_DEV.md): Docker `./dev` stack, SQLite, bind mounts, Windows Vite, Caddyfile reload
+- [`docs/agents/XMAGE_RUNTIME.md`](docs/agents/XMAGE_RUNTIME.md): `xmage` game runtime, Mage.Proxy protocol mapping, prompt translation, hosting the proxy
 - [`docs/agents/FORGE_HARNESS_SUBSYSTEMS.md`](docs/agents/FORGE_HARNESS_SUBSYSTEMS.md): payability probes, convoke/waterbend/delve, restore votes, action repeat, remembered hands
 - [`docs/agents/UI_CARD_DATA.md`](docs/agents/UI_CARD_DATA.md): Scryfall store, generated card rendering, Card Glint cache
 - [`docs/agents/UI_LIMITED.md`](docs/agents/UI_LIMITED.md): Limited draft/sealed/Winston/gauntlet workspaces

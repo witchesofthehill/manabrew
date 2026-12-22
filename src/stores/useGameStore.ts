@@ -176,7 +176,13 @@ async function initializeGame({
     (platformType === "tauri" && !tauriForgeRoomAvailable) ||
     (platformType === "web" && !isForgeWasmSupported() && isHostedEngineAvailable());
   setErrorReportingEngine(null);
-  if (engine === "Forge" && opponentDecks?.length && (tauriForgeRoomAvailable || useHostedForge)) {
+  const xmageRuntime = getSelectedGameRuntimeKind() === "xmage";
+  if (
+    !xmageRuntime &&
+    engine === "Forge" &&
+    opponentDecks?.length &&
+    (tauriForgeRoomAvailable || useHostedForge)
+  ) {
     const launchForge = tauriForgeRoomAvailable ? startTauriForgeAiGame : startHostedAiGame;
     set({
       isGameActive: true,
@@ -307,7 +313,11 @@ async function initializeGame({
     isRenderingCards: false,
     debugInfo: "Starting engine...",
   });
-  const engineLabel = engine === "Forge" ? "forge-wasm" : localEngineLabel();
+  const engineLabel = xmageRuntime
+    ? "xmage"
+    : engine === "Forge"
+      ? "forge-wasm"
+      : localEngineLabel();
   beginGame(engineLabel);
   announceLocalGame("Singleplayer");
   void beginOfflineGame({
@@ -317,7 +327,8 @@ async function initializeGame({
     decks: gameDecks,
   });
   setErrorReportingEngine(engineLabel);
-  const firstForgeStart = engine === "Forge" && platformType === "web" && !hasForgeWasmVerdict();
+  const firstForgeStart =
+    !xmageRuntime && engine === "Forge" && platformType === "web" && !hasForgeWasmVerdict();
   const firstPrompt = firstForgeStart ? firstGameSignal(true) : null;
   if (firstForgeStart) beginForgeWasmTrial();
   try {

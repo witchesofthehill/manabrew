@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import XmagePlay from "@/views/XmagePlay";
 import { matchPath, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { cancelPendingGameLaunch, useGameStore } from "@/stores/useGameStore";
 import { useServerStore } from "@/stores/useServerStore";
@@ -301,6 +302,9 @@ export default function Play() {
   }
   if (pathname === ROUTES.PLAY) {
     return <PlayHome />;
+  }
+  if (pathname === ROUTES.PLAY_XMAGE) {
+    return <XmagePlay />;
   }
   if (pathname === ROUTES.PLAY_OFFLINE_LIMITED) {
     return (

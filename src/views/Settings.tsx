@@ -7,6 +7,7 @@ import {
   type ZonePanelItem,
 } from "@/stores/usePreferencesStore";
 import { isFeatureEnabled } from "@/featureFlags";
+import { ROUTES } from "@/lib/constants";
 import { IRONSMITH_WASM_AVAILABLE } from "@/game/ironsmithWasmAvailable";
 import { relayUsername } from "@/lib/relayUsername";
 import { BattlefieldStylePreview } from "@/components/game/BattlefieldStylePreview";
@@ -54,7 +55,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { useTheme as useColorMode } from "next-themes";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { HelpCircle, Minus, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { KNOWN_RELAYS, type KnownRelay } from "@/config/knownRelays";
 import { cn } from "@/lib/utils";
@@ -818,6 +819,35 @@ export default function Settings() {
                 </Button>
               </div>
             </PreferenceCard>
+
+            {isFeatureEnabled("xmageRuntime") && (
+              <PreferenceCard
+                title={`XMage server (experimental)`}
+                description={`Adds a Play on an XMage server page: your deck, this UI, and the XMage rules engine on a server you choose, reached through a proxy. Off by default.`}
+              >
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant={prefs.xmageRuntimeEnabled ? "selected" : "outline"}
+                    size="sm"
+                    onClick={() => prefs.setXmageRuntimeEnabled(true)}
+                  >
+                    On
+                  </Button>
+                  <Button
+                    variant={!prefs.xmageRuntimeEnabled ? "selected" : "outline"}
+                    size="sm"
+                    onClick={() => prefs.setXmageRuntimeEnabled(false)}
+                  >
+                    Off
+                  </Button>
+                  {prefs.xmageRuntimeEnabled && (
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to={ROUTES.PLAY_XMAGE}>Open</Link>
+                    </Button>
+                  )}
+                </div>
+              </PreferenceCard>
+            )}
 
             {isFeatureEnabled("ironsmithRuntime") && IRONSMITH_WASM_AVAILABLE && (
               <PreferenceCard

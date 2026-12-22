@@ -587,8 +587,8 @@
       "refs": []
     },
     "EngineKind": {
-      "ts": "type EngineKind = \"Manabrew\" | \"Forge\" | \"Ironsmith\";",
-      "rust": "pub enum EngineKind {\n    #[default]\n    Manabrew,\n    Forge,\n    Ironsmith,\n}",
+      "ts": "type EngineKind = \"Manabrew\" | \"Forge\" | \"Ironsmith\" | \"Xmage\";",
+      "rust": "pub enum EngineKind {\n    #[default]\n    Manabrew,\n    Forge,\n    Ironsmith,\n    Xmage,\n}",
       "refs": []
     },
     "GameFormat": {

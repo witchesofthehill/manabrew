@@ -1,21 +1,29 @@
 import type { Deck } from "@/protocol/deck";
 import { hubJson } from "@/api/hub";
 
-export const COMMANDER_BRACKET_HOME = "https://commanderbracket.app/?ref=manabrew";
-
-export type CommanderBracketFactor = string | { label?: string; detail?: string };
+export interface CommanderBracketFactor {
+  key: string;
+  label: string;
+  value: string | number;
+  detail?: string;
+}
 
 export interface CommanderBracketReport {
-  bracket?: number;
-  reason?: string;
-  narrative?: string;
-  estimated_win_turn?: number | string;
-  bracket_fit?: string;
-  classification_confidence?: number | string;
+  deck_bracket?: number;
+  bracket_name?: string;
+  bracket_description?: string;
+  bracket_reason?: string;
+  bracket_narrative?: string;
+  estimated_win_turn?: number;
+  classification_confidence?: {
+    level?: string;
+    score?: number;
+    reason?: string;
+    borderline_bracket?: number;
+  };
   why_this_bracket_factors?: CommanderBracketFactor[];
-  tutor_tier_summary?: string;
-  floor_summary?: string | { headline?: string };
   deep_link?: string;
+  attribution?: { label?: string; url?: string; cta?: string };
 }
 
 export function commanderBracketDecklist(deck: Deck): string {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.107.0](https://github.com/witchesofthehill/manabrew/compare/v3.106.1...v3.107.0) (2026-12-22)
+
+### Features
+
+* paper decks collection tracking and ui fixes ([#1338](https://github.com/witchesofthehill/manabrew/issues/1338)) ([8ff58b8](https://github.com/witchesofthehill/manabrew/commit/8ff58b8f75904edecd6706f3dff8814a89bff97b))
+
 ## [3.106.1](https://github.com/witchesofthehill/manabrew/compare/v3.106.0...v3.106.1) (2026-12-18)
 
 ## [3.106.0](https://github.com/witchesofthehill/manabrew/compare/v3.105.0...v3.106.0) (2026-12-17)

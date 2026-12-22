@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew"
-version = "3.106.1"
+version = "3.107.0"
 dependencies = [
  "flate2",
  "forge-carddb",
@@ -4524,7 +4524,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-hub"
-version = "0.24.1"
+version = "0.25.0"
 dependencies = [
  "aws-lc-rs",
  "aws-sdk-s3",

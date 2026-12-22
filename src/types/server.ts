@@ -28,13 +28,7 @@ export type AiController = "manabot" | "forge";
  *  builder's section validators (`lib/formats.ts`) — NOT a wire field.
  *  On the wire, each section is its own array on `Deck`. */
 export type DeckSection =
-  | "main"
-  | "sideboard"
-  | "commander"
-  | "attractions"
-  | "contraptions"
-  | "schemes"
-  | "planes";
+  "main" | "sideboard" | "commander" | "attractions" | "contraptions" | "schemes" | "planes";
 export const DEFAULT_RECONNECT_TIMEOUT_S = 60;
 export interface RoomInfo {
   room_id: string;
@@ -215,6 +209,7 @@ export type StateEnvelope =
   | {
       kind: "fatal";
       message: string;
+      expected?: boolean;
     }
   | RoomRelayEnvelope;
 export interface RoomMessagePayload<TPayload = unknown> {

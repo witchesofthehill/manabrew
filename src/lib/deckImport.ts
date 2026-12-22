@@ -45,6 +45,7 @@ export interface ParsedDeckEntry {
   side: boolean;
   maybe: boolean;
   commander: boolean;
+  companion?: boolean;
   commanderCandidate?: boolean;
   setCode?: string;
   collectorNumber?: string;
@@ -65,7 +66,8 @@ export function suggestedDeckName(entries: ParsedDeckEntry[]): string {
 const SIDEBOARD_LINE_REGEX = /^(side\s*board|side)\s*:?$/i;
 const MAYBEBOARD_LINE_REGEX = /^(maybe\s*board|maybe|considering)\s*:?$/i;
 const COMMANDER_LINE_REGEX = /^(commanders?|command(?:\s+zone)?)\s*:?$/i;
-const MAIN_SECTION_LINE_REGEX = /^(main\s*(?:board|deck)?|deck|companion)\s*:?$/i;
+const COMPANION_LINE_REGEX = /^companion\s*:?$/i;
+const MAIN_SECTION_LINE_REGEX = /^(main\s*(?:board|deck)?|deck)\s*:?$/i;
 const DECK_LINE_REGEX = /^(\d+)(x?)\s+(.+)$/i;
 const SET_SUFFIX_REGEX = /\s+\(([A-Za-z0-9]{2,6})\)(?:\s+(\S+))?(?:\s+(\*F\*|F))?$/i;
 // Archidekt text exports decorate lines with `[Category]` and `^Label,#hex^`
@@ -108,7 +110,7 @@ export interface DeckListCardName {
   to: number;
 }
 
-type DeckListSection = "main" | "side" | "maybe" | "commander";
+type DeckListSection = "main" | "side" | "maybe" | "commander" | "companion";
 
 export function parseDeckListTextReview(text: string, includeSyntax = false) {
   let section: DeckListSection = "main";
@@ -130,10 +132,10 @@ export function parseDeckListTextReview(text: string, includeSyntax = false) {
     const rawLine = textFromStart.trimEnd();
     if (!rawLine) {
       if (blockOf.length > 0 && blockOf[blockOf.length - 1] === block) block += 1;
-      // Exports separate the commander block from the deck with a blank line
-      // rather than a "Deck:" heading — without this reset every card below
-      // the commander would be flagged as one.
-      if (section === "commander" && !explicitCommandZone) section = "main";
+      // Some exports separate the commander or companion from the main deck with a blank line.
+      if ((section === "commander" && !explicitCommandZone) || section === "companion") {
+        section = "main";
+      }
       continue;
     }
     const comment = COMMENT_PREFIX_REGEX.exec(rawLine);
@@ -144,6 +146,7 @@ export function parseDeckListTextReview(text: string, includeSyntax = false) {
     if (SIDEBOARD_LINE_REGEX.test(line)) header = "side";
     else if (MAYBEBOARD_LINE_REGEX.test(line)) header = "maybe";
     else if (COMMANDER_LINE_REGEX.test(line)) header = "commander";
+    else if (COMPANION_LINE_REGEX.test(line)) header = "companion";
     else if (MAIN_SECTION_LINE_REGEX.test(line)) header = "main";
     if (header) {
       section = header;
@@ -244,6 +247,7 @@ function parseDeckEntry(
     count,
     name,
     side: section === "side" || inCategory("sideboard"),
+    companion: section === "companion",
     maybe: section === "maybe" || inCategory("maybeboard") || inCategory("considering"),
     commander:
       section === "commander" ||
@@ -309,12 +313,16 @@ export interface ResolvedDeckImportSections {
   sideboard: DeckCard[];
   maybeboard: DeckCard[];
   commanders: DeckCard[];
+  companion?: DeckCard;
 }
 
 export function mergeDeckImportIntoDeck(
   deck: EditorDeck,
   sections: ResolvedDeckImportSections,
 ): EditorDeck {
+  if (sections.companion && deck.companion) {
+    throw new Error("This deck already has a companion. Remove it before adding another.");
+  }
   const hasCommanders = (deck.commanders?.length ?? 0) > 0;
   const importsCommanders = sections.commanders.length > 0;
   const format =
@@ -332,6 +340,7 @@ export function mergeDeckImportIntoDeck(
     sideboard: [...deck.sideboard, ...sections.sideboard],
     maybeboard: [...(deck.maybeboard ?? []), ...sections.maybeboard],
     commanders,
+    companion: sections.companion ?? deck.companion,
   };
 }
 
@@ -352,12 +361,12 @@ export function replaceDeckSectionsWithImport(
     sideboard: sections.sideboard,
     maybeboard: sections.maybeboard,
     commanders,
+    companion: sections.companion ?? deck.companion,
   };
 }
 
-export function deckImportEntryZone(
-  entry: ParsedDeckEntry,
-): "commander" | "side" | "maybe" | "main" {
+export function deckImportEntryZone(entry: ParsedDeckEntry): DeckListSection {
+  if (entry.companion) return "companion";
   if (isDetectedCommander(entry)) return "commander";
   if (entry.side) return "side";
   if (entry.maybe) return "maybe";

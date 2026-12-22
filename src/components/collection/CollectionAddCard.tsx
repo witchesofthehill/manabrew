@@ -94,7 +94,7 @@ export function CollectionAddCard({
             </label>
             {card.foil && card.nonfoil && (
               <AppSelect
-                prefix="Finish"
+                label="Finish"
                 value={foil ? "foil" : "nonfoil"}
                 onValueChange={(value) => onFoilChange(value === "foil")}
               >
@@ -103,7 +103,7 @@ export function CollectionAddCard({
               </AppSelect>
             )}
             <AppSelect
-              prefix="Condition"
+              label="Condition"
               value={condition ?? ""}
               onValueChange={(value) => setCondition(parseCollectionCondition(value))}
             >

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ClipboardPaste, FileUp, Loader2, TriangleAlert } from "lucide-react";
+import { CheckCircle2, FileUp, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { verifyCardPrintings } from "@/api/hub";
+import { DeckTextWorkspace } from "@/components/editor/DeckTextWorkspace";
+import { notifyCardListImport, resolveCardList } from "@/components/editor/useDeckTextImport";
 import { Button } from "@/components/ui/button";
 import { AppSelect, AppSelectOption } from "@/components/ui/AppSelect";
 import {
@@ -14,11 +16,15 @@ import {
 } from "@/components/ui/dialog";
 import { COLLECTION_CONDITIONS, collectionCardKey } from "@/lib/collection";
 import {
+  collectionQuantitiesFromCardList,
   collectionQuantitiesFromPreview,
   parseCollectionFile,
+  parsePastedCollectionFile,
   previewCollectionImport,
   type CollectionImportMapping,
+  type ParsedCollectionFile,
 } from "@/lib/collectionImport";
+import type { ParsedDeckEntry } from "@/lib/deckImport";
 import {
   CollectionReplacementError,
   PendingCollectionSyncError,
@@ -45,6 +51,7 @@ interface CollectionImportDialogProps {
   canImport: boolean;
   canReplace: boolean;
   collectionVersion: number;
+  assignmentNotice?: string;
   recovery?: { label: string; run: () => void };
   recoveryBusy: boolean;
   open: boolean;
@@ -71,6 +78,7 @@ export function CollectionImportDialog({
   canImport,
   canReplace,
   collectionVersion,
+  assignmentNotice,
   recovery,
   recoveryBusy,
   open,
@@ -89,6 +97,9 @@ export function CollectionImportDialog({
   const [restoredOpen, setRestoredOpen] = useState(!!draft);
   const [text, setText] = useState(draft?.text ?? "");
   const [fileName, setFileName] = useState(draft?.fileName ?? "");
+  const [parsed, setParsed] = useState(() =>
+    draft?.fileName ? parseCollectionFile(draft.text) : null,
+  );
   const [mapping, setMapping] = useState(draft?.mapping ?? EMPTY_MAPPING);
   const [mode, setMode] = useState<"merge" | "replace">(draft?.mode ?? "merge");
   const [replaceVersion, setReplaceVersion] = useState<number | null>(null);
@@ -106,7 +117,6 @@ export function CollectionImportDialog({
     completed: 0,
     total: 0,
   });
-  const parsed = useMemo(() => (text.trim() ? parseCollectionFile(text) : null), [text]);
   const preview = useMemo(
     () => (parsed ? previewCollectionImport(parsed, mapping) : []),
     [mapping, parsed],
@@ -219,21 +229,53 @@ export function CollectionImportDialog({
     () => collectionQuantitiesFromPreview(validatedPreview),
     [validatedPreview],
   );
-  function loadText(nextText: string, nextFileName = "Pasted data") {
-    const nextParsed = parseCollectionFile(nextText);
+  function loadSpreadsheet(nextText: string, nextFileName: string, parsed?: ParsedCollectionFile) {
+    if (!nextText.trim()) return;
+    const file = parsed ?? parseCollectionFile(nextText);
     setText(nextText);
     setFileName(nextFileName);
-    setMapping(nextParsed.mapping);
+    setParsed(file);
+    setMapping(file.mapping);
     setPreviewFilter("all");
     setSaveError(undefined);
   }
-  async function pasteFromClipboard() {
-    try {
-      const clipboard = await navigator.clipboard.readText();
-      if (clipboard.trim()) loadText(clipboard);
-    } catch {
-      toast.error(`Couldn't read the clipboard \u2014 paste into a file instead`);
+  function pasteSpreadsheet(clipboard: string) {
+    const file = parsePastedCollectionFile(clipboard);
+    if (!file) return false;
+    loadSpreadsheet(clipboard, "Pasted spreadsheet", file);
+    return true;
+  }
+  async function importCardList(
+    entries: ParsedDeckEntry[],
+    onProgress: (fraction: number) => void,
+  ) {
+    if (!canImport || (mode === "replace" && !replacementReady)) return false;
+    const result = await resolveCardList(entries, onProgress, mode === "replace");
+    const { quantities, unavailable, count } = collectionQuantitiesFromCardList(result.printings);
+    if (!count) throw new Error("No matching paper printings found.");
+    for (const name of unavailable) result.notFound.push(name);
+    if (mode === "replace" && result.notFound.length > 0) {
+      const names = result.notFound.slice(0, 3).join(", ");
+      const extra = result.notFound.length > 3 ? ` +${result.notFound.length - 3} more` : "";
+      throw new Error(
+        `Collection not replaced. Could not find paper printings for: ${names}${extra}`,
+      );
     }
+    try {
+      await onImport(quantities, mode === "replace" ? replaceVersion : null);
+    } catch (error) {
+      if (error instanceof PendingCollectionSyncError) return;
+      if (mode === "replace") setReplaceVersion(null);
+      throw error instanceof CollectionReplacementError
+        ? error
+        : new Error("Couldn’t save this import. Your list is still here.");
+    }
+    onProgress(1);
+    notifyCardListImport(
+      `${mode === "replace" ? "Imported" : "Added"} ${count} cards`,
+      result,
+      "to your collection",
+    );
   }
   async function applyImport() {
     if (
@@ -266,6 +308,7 @@ export function CollectionImportDialog({
   function resetAndClose() {
     setText("");
     setFileName("");
+    setParsed(null);
     setMapping(EMPTY_MAPPING);
     setMode("merge");
     setReplaceVersion(null);
@@ -282,10 +325,13 @@ export function CollectionImportDialog({
   function closeDialog() {
     if (!saving) resetAndClose();
   }
-  function recoverImport() {
-    if (sessionExpired && text) {
+  function recoverImport(inputText: string) {
+    if (sessionExpired && inputText) {
       try {
-        sessionStorage.setItem(draftKey, JSON.stringify({ text, fileName, mapping, mode }));
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ text: inputText, fileName, mapping, mode }),
+        );
       } catch {
         setSaveError(
           "Couldn’t keep this list through sign-in. Keep a copy before leaving this dialog.",
@@ -294,6 +340,93 @@ export function CollectionImportDialog({
       }
     }
     recovery?.run();
+  }
+  function importNotice(inputText: string) {
+    if (recovery) {
+      return (
+        <CollectionSyncNotice
+          title={sessionExpired ? "Sign in again to finish importing" : "Reload your collection"}
+          description={saveError ?? "Your import list is still here."}
+          action={{ label: recovery.label, run: () => recoverImport(inputText) }}
+          busy={recoveryBusy || saving}
+        />
+      );
+    }
+    if (!saveError && (mode !== "replace" || replacementReady)) return null;
+    return (
+      <p role="status" className="rounded-lg border bg-muted/25 p-3 text-ui-body">
+        {saveError ??
+          (canReplace
+            ? "Review the import and select Replace collection again."
+            : "Sync pending changes before replacing your collection.")}
+      </p>
+    );
+  }
+  const filePicker = (
+    <input
+      ref={fileInput}
+      type="file"
+      accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+      className="hidden"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void file.text().then((contents) => loadSpreadsheet(contents, file.name));
+        event.target.value = "";
+      }}
+    />
+  );
+  const importMode = (
+    <fieldset className="space-y-2">
+      <legend className="text-ui-label font-semibold">Import behavior</legend>
+      <div className="grid gap-2 @min-[36rem]:grid-cols-2">
+        <ImportMode
+          checked={mode === "merge"}
+          title="Add to collection"
+          description="Add imported quantities to cards you already own."
+          onChange={() => setMode("merge")}
+          disabled={saving}
+        />
+        <ImportMode
+          checked={mode === "replace" && replacementReady}
+          title="Replace collection"
+          description="Remove current entries and use only this import."
+          disabled={!canReplace || saving}
+          onChange={() => {
+            setMode("replace");
+            setReplaceVersion(collectionVersion);
+          }}
+        />
+      </div>
+      {assignmentNotice && <p className="text-ui-meta text-muted-foreground">{assignmentNotice}</p>}
+    </fieldset>
+  );
+  if (!parsed) {
+    return (
+      <DeckTextWorkspace
+        open={open || restoredOpen}
+        onOpenChange={(next) => {
+          if (next) onOpenChange(true);
+          else closeDialog();
+        }}
+        initialText={text}
+        collection={{
+          sources: (
+            <>
+              {filePicker}
+              <Button variant="outline" onClick={() => fileInput.current?.click()}>
+                <FileUp className="size-4" /> Choose an export file
+              </Button>
+            </>
+          ),
+          onPasteSpreadsheet: pasteSpreadsheet,
+          review: importMode,
+          notice: importNotice,
+          replace: mode === "replace",
+          disabled: !canImport || (mode === "replace" && !replacementReady),
+        }}
+        onImport={(entries, _name, _formatId, onProgress) => importCardList(entries, onProgress)}
+      />
+    );
   }
   return (
     <Dialog
@@ -307,302 +440,227 @@ export function CollectionImportDialog({
         <DialogHeader>
           <DialogTitle>Import collection</DialogTitle>
           <DialogDescription>
-            Import ManaBox, Moxfield, Archidekt, or any CSV/TSV file. Review and customize the
-            columns before saving. Set and collector number preserve each exact printing.
+            Review and customize the columns before saving. Set and collector number preserve each
+            exact printing.
           </DialogDescription>
         </DialogHeader>
-
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
-          className="hidden"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void file.text().then((contents) => loadText(contents, file.name));
-            event.target.value = "";
-          }}
-        />
-
-        {!parsed ? (
-          <div className="grid gap-3 py-6 @min-[36rem]:grid-cols-2">
-            <button
-              type="button"
-              className="flex min-h-40 min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center hover:border-primary/60 hover:bg-primary/5 touch:min-h-11 touch:min-w-11"
+        {filePicker}
+        <div className="min-w-0 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+            <div className="min-w-0">
+              <p className="break-words text-ui-label font-medium">{fileName}</p>
+              <p className="text-ui-meta text-muted-foreground">
+                {SOURCE_LABELS[parsed.source]} · {preview.length} rows detected
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={saving}
               onClick={() => fileInput.current?.click()}
             >
-              <FileUp className="h-8 w-8 text-primary" />
-              <span className="text-ui-label font-medium">Choose an export file</span>
-              <span className="text-ui-meta text-muted-foreground">CSV, TSV, or text</span>
-            </button>
-            <button
-              type="button"
-              className="flex min-h-40 min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center hover:border-primary/60 hover:bg-primary/5 touch:min-h-11 touch:min-w-11"
-              onClick={() => void pasteFromClipboard()}
-            >
-              <ClipboardPaste className="h-8 w-8 text-primary" />
-              <span className="text-ui-label font-medium">Paste from clipboard</span>
-              <span className="text-ui-meta text-muted-foreground">
-                Copy rows from a spreadsheet
-              </span>
-            </button>
+              Choose another file
+            </Button>
           </div>
-        ) : (
-          <div className="min-w-0 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3">
-              <div className="min-w-0">
-                <p className="break-words text-ui-label font-medium">{fileName}</p>
-                <p className="text-ui-meta text-muted-foreground">
-                  {SOURCE_LABELS[parsed.source]} · {parsed.rows.length} rows detected
-                </p>
+          <div className="grid min-w-0 gap-4 @min-[36rem]:grid-cols-2">
+            <ColumnPicker
+              label={`Card name`}
+              required
+              headers={parsed.headers}
+              value={mapping.nameColumn}
+              onChange={(nameColumn) => setMapping((current) => ({ ...current, nameColumn }))}
+            />
+            <ColumnPicker
+              label={`Set code`}
+              headers={parsed.headers}
+              value={mapping.setColumn}
+              onChange={(setColumn) => setMapping((current) => ({ ...current, setColumn }))}
+            />
+            <ColumnPicker
+              label={`Collector number`}
+              headers={parsed.headers}
+              value={mapping.collectorNumberColumn}
+              onChange={(collectorNumberColumn) =>
+                setMapping((current) => ({ ...current, collectorNumberColumn }))
+              }
+            />
+            <ColumnPicker
+              label={`Foil`}
+              headers={parsed.headers}
+              value={mapping.foilColumn}
+              onChange={(foilColumn) => setMapping((current) => ({ ...current, foilColumn }))}
+            />
+            <ColumnPicker
+              label={`Quantity`}
+              headers={parsed.headers}
+              value={mapping.quantityColumn}
+              noneLabel={`Use 1 for every row`}
+              onChange={(quantityColumn) =>
+                setMapping((current) => ({ ...current, quantityColumn }))
+              }
+            />
+            <ColumnPicker
+              label="Condition"
+              headers={parsed.headers}
+              value={mapping.conditionColumn ?? null}
+              onChange={(conditionColumn) =>
+                setMapping((current) => ({ ...current, conditionColumn }))
+              }
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-ui-label font-semibold">Import preview</h3>
+              <div className="flex flex-wrap items-center gap-3 text-ui-meta">
+                {printingValidationError && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="px-2"
+                    onClick={() => setPrintingValidationAttempt((attempt) => attempt + 1)}
+                  >
+                    Retry verification
+                  </Button>
+                )}
+                <span className="flex items-center gap-1 text-legality-legal">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> {validRows.length} ready
+                </span>
+                {invalidRows > 0 && (
+                  <span className="flex items-center gap-1 text-destructive">
+                    <TriangleAlert className="h-3.5 w-3.5" /> {invalidRows} skipped
+                  </span>
+                )}
               </div>
-              <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
-                Choose another file
+            </div>
+            {exactRows.length > 0 && (
+              <p className="text-ui-meta text-muted-foreground">
+                Exact printings are verified with Scryfall before import. Large collections may take
+                a while to finish checking.
+                {validatingPrintings && printingValidationProgress.total > 0
+                  ? ` ${printingValidationProgress.completed.toLocaleString()}/${printingValidationProgress.total.toLocaleString()} checked.`
+                  : ""}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-1" aria-label={`Filter import preview`}>
+              <Button
+                size="xs"
+                variant={previewFilter === "all" ? "secondary" : "ghost"}
+                className="px-2.5"
+                onClick={() => setPreviewFilter("all")}
+              >
+                All {validatedPreview.length}
+              </Button>
+              <Button
+                size="sm"
+                variant={previewFilter === "ready" ? "secondary" : "ghost"}
+                className="px-2.5 text-legality-legal"
+                onClick={() => setPreviewFilter("ready")}
+              >
+                Ready {validRows.length}
+              </Button>
+              <Button
+                size="sm"
+                variant={previewFilter === "skipped" ? "secondary" : "ghost"}
+                className="px-2.5 text-destructive"
+                onClick={() => setPreviewFilter("skipped")}
+              >
+                Skipped {invalidRows}
               </Button>
             </div>
-
-            <div className="grid min-w-0 gap-4 @min-[36rem]:grid-cols-2">
-              <ColumnPicker
-                label={`Card name`}
-                required
-                headers={parsed.headers}
-                value={mapping.nameColumn}
-                onChange={(nameColumn) => setMapping((current) => ({ ...current, nameColumn }))}
-              />
-              <ColumnPicker
-                label={`Set code`}
-                headers={parsed.headers}
-                value={mapping.setColumn}
-                onChange={(setColumn) => setMapping((current) => ({ ...current, setColumn }))}
-              />
-              <ColumnPicker
-                label={`Collector number`}
-                headers={parsed.headers}
-                value={mapping.collectorNumberColumn}
-                onChange={(collectorNumberColumn) =>
-                  setMapping((current) => ({ ...current, collectorNumberColumn }))
-                }
-              />
-              <ColumnPicker
-                label={`Foil`}
-                headers={parsed.headers}
-                value={mapping.foilColumn}
-                onChange={(foilColumn) => setMapping((current) => ({ ...current, foilColumn }))}
-              />
-              <ColumnPicker
-                label={`Quantity`}
-                headers={parsed.headers}
-                value={mapping.quantityColumn}
-                noneLabel={`Use 1 for every row`}
-                onChange={(quantityColumn) =>
-                  setMapping((current) => ({ ...current, quantityColumn }))
-                }
-              />
-              <ColumnPicker
-                label="Condition"
-                headers={parsed.headers}
-                value={mapping.conditionColumn ?? null}
-                onChange={(conditionColumn) =>
-                  setMapping((current) => ({ ...current, conditionColumn }))
-                }
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-ui-label font-semibold">Import preview</h3>
-                <div className="flex flex-wrap items-center gap-3 text-ui-meta">
-                  {printingValidationError && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="px-2"
-                      onClick={() => setPrintingValidationAttempt((attempt) => attempt + 1)}
-                    >
-                      Retry verification
-                    </Button>
-                  )}
-                  <span className="flex items-center gap-1 text-legality-legal">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> {validRows.length} ready
-                  </span>
-                  {invalidRows > 0 && (
-                    <span className="flex items-center gap-1 text-destructive">
-                      <TriangleAlert className="h-3.5 w-3.5" /> {invalidRows} skipped
-                    </span>
-                  )}
-                </div>
-              </div>
-              {exactRows.length > 0 && (
-                <p className="text-ui-meta text-muted-foreground">
-                  Exact printings are verified with Scryfall before import. Large collections may
-                  take a while to finish checking.
-                  {validatingPrintings && printingValidationProgress.total > 0
-                    ? ` ${printingValidationProgress.completed.toLocaleString()}/${printingValidationProgress.total.toLocaleString()} checked.`
-                    : ""}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-1" aria-label={`Filter import preview`}>
-                <Button
-                  size="xs"
-                  variant={previewFilter === "all" ? "secondary" : "ghost"}
-                  className="px-2.5"
-                  onClick={() => setPreviewFilter("all")}
-                >
-                  All {validatedPreview.length}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={previewFilter === "ready" ? "secondary" : "ghost"}
-                  className="px-2.5 text-legality-legal"
-                  onClick={() => setPreviewFilter("ready")}
-                >
-                  Ready {validRows.length}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={previewFilter === "skipped" ? "secondary" : "ghost"}
-                  className="px-2.5 text-destructive"
-                  onClick={() => setPreviewFilter("skipped")}
-                >
-                  Skipped {invalidRows}
-                </Button>
-              </div>
-              <div className="max-h-64 min-w-0 overflow-auto rounded-lg border">
-                <table className="w-full text-left text-ui-meta">
-                  <thead className="sticky top-0 bg-background">
-                    <tr className="border-b text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">Row</th>
-                      <th className="px-3 py-2 font-medium">Card name</th>
-                      <th className="px-3 py-2 font-medium">Printing</th>
-                      <th className="px-3 py-2 font-medium">Finish</th>
-                      <th className="px-3 py-2 font-medium">Condition</th>
-                      <th className="px-3 py-2 text-right font-medium">Quantity</th>
-                      <th className="px-3 py-2 font-medium">Status</th>
+            <div className="max-h-64 min-w-0 overflow-auto rounded-lg border">
+              <table className="w-full text-left text-ui-meta">
+                <thead className="sticky top-0 bg-background">
+                  <tr className="border-b text-muted-foreground">
+                    <th className="px-3 py-2 font-medium">Row</th>
+                    <th className="px-3 py-2 font-medium">Card name</th>
+                    <th className="px-3 py-2 font-medium">Printing</th>
+                    <th className="px-3 py-2 font-medium">Finish</th>
+                    <th className="px-3 py-2 font-medium">Condition</th>
+                    <th className="px-3 py-2 text-right font-medium">Quantity</th>
+                    <th className="px-3 py-2 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPreview.slice(0, 100).map((row) => (
+                    <tr key={row.rowNumber} className="border-b last:border-0">
+                      <td className="px-3 py-2 text-muted-foreground">{row.rowNumber}</td>
+                      <td className="max-w-80 break-words px-3 py-2 text-ui-label">
+                        {row.name || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                        {row.setCode && row.collectorNumber
+                          ? `${row.setCode.toUpperCase()} #${row.collectorNumber}`
+                          : `Any printing`}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                        {row.foil === true ? `Foil` : row.foil === false ? `Non-foil` : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                        {row.condition ? COLLECTION_CONDITIONS[row.condition] : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {row.valid ? row.quantity : "—"}
+                      </td>
+                      <td
+                        className={
+                          row.valid ? "px-3 py-2 text-legality-legal" : "px-3 py-2 text-destructive"
+                        }
+                      >
+                        {row.valid ? `Ready` : row.reason}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {filteredPreview.slice(0, 100).map((row) => (
-                      <tr key={row.rowNumber} className="border-b last:border-0">
-                        <td className="px-3 py-2 text-muted-foreground">{row.rowNumber}</td>
-                        <td className="max-w-80 break-words px-3 py-2 text-ui-label">
-                          {row.name || "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
-                          {row.setCode && row.collectorNumber
-                            ? `${row.setCode.toUpperCase()} #${row.collectorNumber}`
-                            : `Any printing`}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
-                          {row.foil === true ? `Foil` : row.foil === false ? `Non-foil` : "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
-                          {row.condition ? COLLECTION_CONDITIONS[row.condition] : "—"}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono">
-                          {row.valid ? row.quantity : "—"}
-                        </td>
-                        <td
-                          className={
-                            row.valid
-                              ? "px-3 py-2 text-legality-legal"
-                              : "px-3 py-2 text-destructive"
-                          }
-                        >
-                          {row.valid ? `Ready` : row.reason}
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredPreview.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
-                          {previewFilter === "all"
-                            ? `No rows to show.`
-                            : previewFilter === "ready"
-                              ? `No ready rows to show.`
-                              : `No skipped rows to show.`}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {filteredPreview.length > 100 && (
-                <p className="text-ui-meta text-muted-foreground">
-                  Showing the first 100 of {filteredPreview.length} {previewFilter} rows. All valid
-                  rows will be imported.
-                </p>
-              )}
+                  ))}
+                  {filteredPreview.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
+                        {previewFilter === "all"
+                          ? `No rows to show.`
+                          : previewFilter === "ready"
+                            ? `No ready rows to show.`
+                            : `No skipped rows to show.`}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
-
-            <fieldset className="space-y-2">
-              <legend className="text-ui-label font-semibold">Import behavior</legend>
-              <div className="grid gap-2 @min-[36rem]:grid-cols-2">
-                <ImportMode
-                  checked={mode === "merge"}
-                  title={`Add to collection`}
-                  description={`Add imported quantities to cards you already own.`}
-                  onChange={() => setMode("merge")}
-                  disabled={saving}
-                />
-                <ImportMode
-                  checked={mode === "replace" && replacementReady}
-                  title={`Replace collection`}
-                  description={`Remove current entries and use only this import.`}
-                  disabled={!canReplace || saving}
-                  onChange={() => {
-                    setMode("replace");
-                    setReplaceVersion(collectionVersion);
-                  }}
-                />
-              </div>
-            </fieldset>
+            {filteredPreview.length > 100 && (
+              <p className="text-ui-meta text-muted-foreground">
+                Showing the first 100 of {filteredPreview.length} {previewFilter} rows. All valid
+                rows will be imported.
+              </p>
+            )}
           </div>
-        )}
 
-        {recovery ? (
-          <CollectionSyncNotice
-            title={sessionExpired ? "Sign in again to finish importing" : "Reload your collection"}
-            description={saveError ?? "Your import list is still here."}
-            action={{ label: recovery.label, run: recoverImport }}
-            busy={recoveryBusy || saving}
-          />
-        ) : (
-          (saveError || (mode === "replace" && !replacementReady)) && (
-            <p role="status" className="rounded-lg border bg-muted/25 p-3 text-ui-body">
-              {saveError ??
-                (canReplace
-                  ? "Review the import and select Replace collection again."
-                  : "Sync pending changes before replacing your collection.")}
-            </p>
-          )
-        )}
+          {importMode}
+        </div>
+        {importNotice(text)}
         <DialogFooter>
           <Button variant="ghost" onClick={closeDialog} disabled={saving}>
             Cancel
           </Button>
-          {parsed && (
-            <Button
-              variant={mode === "replace" ? "destructive" : "primary"}
-              onClick={() => void applyImport()}
-              disabled={
-                saving ||
-                !canImport ||
-                (mode === "replace" && !replacementReady) ||
-                validatingPrintings ||
-                mapping.nameColumn === null ||
-                validRows.length === 0
-              }
-            >
-              {(saving || validatingPrintings) && <Loader2 className="h-4 w-4 animate-spin" />}
-              {saving
-                ? `Importing\u2026`
-                : validatingPrintings
-                  ? `Checking printings\u2026`
-                  : mode === "replace"
-                    ? "Replace collection"
-                    : `Import ${Object.keys(imported).length} entries`}
-            </Button>
-          )}
+          <Button
+            variant={mode === "replace" ? "destructive" : "primary"}
+            onClick={() => void applyImport()}
+            disabled={
+              saving ||
+              !canImport ||
+              (mode === "replace" && !replacementReady) ||
+              validatingPrintings ||
+              mapping.nameColumn === null ||
+              validRows.length === 0
+            }
+          >
+            {(saving || validatingPrintings) && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving
+              ? `Importing\u2026`
+              : validatingPrintings
+                ? `Checking printings\u2026`
+                : mode === "replace"
+                  ? "Replace collection"
+                  : `Import ${Object.keys(imported).length} entries`}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,8 +1,11 @@
 import {
   collectionCardKey,
+  paperPrinting,
   parseCollectionCondition,
   type CollectionCondition,
 } from "@/lib/collection";
+import type { ParsedDeckEntry } from "@/lib/deckImport";
+import type { ScryfallCard } from "@/types/scryfall";
 
 export type CollectionImportSource = "manabox" | "moxfield" | "archidekt" | "generic";
 
@@ -40,6 +43,7 @@ const QUANTITY_ALIASES = ["quantity", "qty", "count", "amount", "regular", "copi
 const SET_ALIASES = ["set code", "set", "edition code", "edition"];
 const COLLECTOR_NUMBER_ALIASES = ["collector number", "collector #", "card number", "number"];
 const FOIL_ALIASES = ["foil", "finish", "printing finish"];
+const DELIMITERS = [",", "\t", ";"];
 
 function parseFoil(value: string): boolean | undefined {
   const normalized = value.trim().toLowerCase();
@@ -54,7 +58,7 @@ function normalizeHeader(value: string): string {
   return value.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
 }
 
-function parseDelimited(text: string, delimiter: string): string[][] {
+function parseDelimited(text: string, delimiter: string, limit = Infinity): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -75,7 +79,10 @@ function parseDelimited(text: string, delimiter: string): string[][] {
     } else if ((character === "\n" || character === "\r") && !quoted) {
       if (character === "\r" && text[index + 1] === "\n") index += 1;
       row.push(field.trim());
-      if (row.some(Boolean)) rows.push(row);
+      if (row.some(Boolean)) {
+        rows.push(row);
+        if (rows.length === limit) return rows;
+      }
       row = [];
       field = "";
     } else {
@@ -89,7 +96,7 @@ function parseDelimited(text: string, delimiter: string): string[][] {
 }
 
 function delimiterScore(text: string, delimiter: string): number {
-  const rows = parseDelimited(text, delimiter).slice(0, 12);
+  const rows = parseDelimited(text, delimiter, 12);
   if (rows.length === 0) return 0;
   const widths = rows.map((row) => row.length);
   const width = Math.max(...widths);
@@ -97,7 +104,7 @@ function delimiterScore(text: string, delimiter: string): number {
 }
 
 function detectDelimiter(text: string): string {
-  return [",", "\t", ";"].sort(
+  return [...DELIMITERS].sort(
     (left, right) => delimiterScore(text, right) - delimiterScore(text, left),
   )[0];
 }
@@ -121,8 +128,33 @@ function detectSource(headers: string[]): CollectionImportSource {
   return "generic";
 }
 
+function namedHeaderDelimiter(text: string): string | undefined {
+  return DELIMITERS.find((delimiter) => {
+    const [headers] = parseDelimited(text, delimiter, 1);
+    return headers?.length > 1 && findColumn(headers, NAME_ALIASES) !== null;
+  });
+}
+
 export function parseCollectionFile(text: string): ParsedCollectionFile {
-  const delimiter = detectDelimiter(text);
+  return parseCollectionRows(text, namedHeaderDelimiter(text) ?? detectDelimiter(text));
+}
+
+export function parsePastedCollectionFile(text: string): ParsedCollectionFile | null {
+  const delimiter =
+    namedHeaderDelimiter(text) ??
+    ["\t", ";", ","].find((candidate) => {
+      const [row, next] = parseDelimited(text, candidate, 2);
+      if (!row || row.length < 2 || /^\d+x?\s/i.test(row[0])) return false;
+      return (
+        candidate !== "," || row.some((field) => /^\d+$/.test(field)) || next?.length === row.length
+      );
+    });
+  if (!delimiter) return null;
+  const file = parseCollectionRows(text, delimiter);
+  return file.rows.length > 0 ? file : null;
+}
+
+function parseCollectionRows(text: string, delimiter: string): ParsedCollectionFile {
   const parsed = parseDelimited(text.replace(/^\uFEFF/, ""), delimiter);
   const headers = parsed[0] ?? [];
   const nameColumn = findColumn(headers, NAME_ALIASES);
@@ -137,14 +169,15 @@ export function parseCollectionFile(text: string): ParsedCollectionFile {
 
   if (!hasHeader) {
     const width = Math.max(...parsed.map((row) => row.length), 0);
+    const quantityLast = width === 2 && !/^\d+$/.test(headers[0]) && /^\d+$/.test(headers[1]);
     return {
       delimiter,
       headers: Array.from({ length: width }, (_, index) => `Column ${index + 1}`),
       rows: parsed,
       source: "generic",
       mapping: {
-        nameColumn: width > 1 ? 1 : 0,
-        quantityColumn: width > 1 ? 0 : null,
+        nameColumn: width > 1 && !quantityLast ? 1 : 0,
+        quantityColumn: width > 1 ? (quantityLast ? 1 : 0) : null,
         setColumn: null,
         collectorNumberColumn: null,
         foilColumn: null,
@@ -166,6 +199,33 @@ export function parseCollectionFile(text: string): ParsedCollectionFile {
       conditionColumn,
     },
   };
+}
+
+export function collectionQuantitiesFromCardList(
+  printings: ReadonlyMap<ParsedDeckEntry, ScryfallCard>,
+) {
+  const quantities: Record<string, number> = {};
+  const unavailable: string[] = [];
+  let count = 0;
+  for (const [entry, printing] of printings) {
+    if (
+      !paperPrinting(printing) ||
+      (entry.foil === true && !printing.foil) ||
+      (entry.foil === false && !printing.nonfoil)
+    ) {
+      unavailable.push(entry.name);
+      continue;
+    }
+    const key = collectionCardKey(
+      printing.name,
+      printing.set,
+      printing.collector_number,
+      entry.foil,
+    );
+    quantities[key] = (quantities[key] ?? 0) + entry.count;
+    count += entry.count;
+  }
+  return { quantities, unavailable, count };
 }
 
 export function previewCollectionImport(

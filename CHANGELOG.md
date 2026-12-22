@@ -78,6 +78,7 @@
 
 ### Features
 
+- **My Collection:** Paste directly into Import collection. Card lists use the deck import review and printing lookup. Replace collection stops if a requested printing is unavailable. CSV and TSV files and pasted spreadsheet rows with or without headers open column mapping.
 - **Deck editor:** **Add cards** opens Browse cards. The panel docks to the left of Preview when there is room to keep the filter bar beside the cover. Otherwise, Browse cards takes the deck pane. The Group and Sort labels sit on the dropdown borders to save space.
 - **Deck editor:** The deck resizes alongside Browse cards and Preview as they slide in and out. The deck name and cover keep their size, and List mode holds its column count during the slide.
 - **Deck editor:** The toolbar stays beside the cover when Combo Preview opens and there is room for both.
@@ -96,6 +97,8 @@
 - **Life tracker:** Choose who goes first and preview the turn order clockwise or counterclockwise. Grid seats follow the list when the game starts; free-layout seats stay put. The board and borderless settings strip share a background, and life totals and resources sit directly on the seat. The commander picker can use a commander's name as the player name, and Commander rules and tax use the deck editor's helm icon.
 - **Life tracker:** Choose a deck opens the multiplayer lobby's deck picker. Jump between My Decks, Community, and Presets without moving the search field or confirming the selected deck. Import partners, both Oathbreaker and signature spell pairs, and the deck's separate Companion card.
 - **Life tracker:** In Free position, open Game → Layout → Arrange seats to drag a seat or move, pinch, and twist it with two fingers. Seat controls can position or reset any player without dragging. Tap Done to return to life tracking.
+- **Life tracker:** Choose the Pentagon layout for five players. One seat spans the top row, two fill the middle row, and two face the bottom edge.
+- **Life tracker:** In Game → Layout, toggle Fill available space to switch between full-size and compact seats in any layout.
 
 ### Fixes
 
@@ -111,6 +114,10 @@
 - **Life tracker:** Clear removes the picked Companion from the draft.
 - **Life tracker:** Choose eligible commanders from the main deck of a Pauper Commander or Brawl deck.
 - **Life tracker:** Commander damage avatars have room for their full rings in the seat controls.
+- **Life tracker:** Select an opponent in Player tools to record commander damage taken or dealt.
+- **Life tracker:** Use `+` and `−` on each commander tax chip to adjust tax by two mana.
+- **Life tracker:** Player tools shows colored counter and status badges. On compact seats, its button shows icons and tax values instead of long counter labels.
+- **Life tracker:** Missing commander artwork no longer blocks clicks in the commander damage dialog.
 - **Life tracker:** Compact grid seats stay fixed when swiped. Life controls and Player tools remain visible without scrolling the seat.
 - **Life tracker:** Hover anywhere on either half of a grid seat to show its life loss or gain gradient.
 

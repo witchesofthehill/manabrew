@@ -86,6 +86,16 @@
   display: none;
 }
 
+.companion-badge {
+  color: var(--foreground);
+  background-color: color-mix(in oklab, var(--companion-badge-tone) 16%, var(--background));
+  border: 1px solid color-mix(in oklab, var(--companion-badge-tone) 50%, var(--border));
+}
+
+.companion-badge-icon {
+  color: color-mix(in oklab, var(--companion-badge-tone) 55%, var(--foreground));
+}
+
 @container companion-seat (max-height: 11rem) {
   .companion-grid-seat-content {
     padding-block: 0.25rem;

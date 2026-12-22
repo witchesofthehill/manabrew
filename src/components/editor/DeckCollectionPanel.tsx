@@ -25,6 +25,8 @@ import { useDeckStore } from "@/stores/useDeckStore";
 import { CardThumbnail } from "./deckEditor.primitives";
 import { CARD_WIDTH_MAP, DEFAULT_CARD_SIZE } from "./deckBuilder.utils";
 import { executeDeckEdit } from "./deckEditor.history";
+import { PaperDeckCoverage } from "./PaperDeckCoverage";
+import { usePaperDeck } from "./usePaperDeck";
 export function DeckCollectionPanel({
   cardSize,
   onHover,
@@ -37,6 +39,7 @@ export function DeckCollectionPanel({
   onOptimizeOwnedPrintings?: () => void;
 }) {
   const [view, setView] = useState<"text" | "grid">("text");
+  const { deckId } = usePaperDeck();
   const deck = useDeckStore((state) => state.currentDeck);
   const quantities = useCollectionStore((state) => state.quantities);
   const accountId = useAuthStore((state) => state.account?.id ?? null);
@@ -269,6 +272,7 @@ export function DeckCollectionPanel({
           </div>
         </div>
       </div>
+      {deckId && <PaperDeckCoverage key={deckId} deckId={deckId} />}
       {collectionAvailable && missing.length > 0 && (
         <div
           className={cn(

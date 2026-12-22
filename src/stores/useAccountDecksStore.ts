@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   createAccountDeck,
   deleteAccountDeck,
+  HubRequestError,
   fetchAccountDeck,
   fetchAccountDecks,
   forkPresetDeck,
@@ -10,6 +11,7 @@ import {
 import type { AccountDeckDetail, AccountDeckSummary } from "@/api/hubTypes";
 import { isFeatureEnabled } from "@/featureFlags";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useCollectionStore } from "@/stores/useCollectionStore";
 import { withResolvedDeckName } from "@/lib/deckName";
 import type { EditorDeck } from "@/types/manabrew";
 
@@ -33,7 +35,7 @@ interface AccountDecksState {
     previousAssetId: string,
     next: { assetId: string; url: string } | undefined,
   ) => Promise<void>;
-  remove: (id: string) => Promise<void>;
+  remove: (id: string, paperVersion?: number) => Promise<void>;
   clear: () => void;
 }
 
@@ -235,7 +237,7 @@ export const useAccountDecksStore = create<AccountDecksState>((set, get) => ({
       }
     }
   },
-  remove: async (id) => {
+  remove: async (id, paperVersion) => {
     const accountId = requireAccountId();
     if (refreshRequest) refreshDirty = true;
     refreshRequestId += 1;
@@ -243,7 +245,16 @@ export const useAccountDecksStore = create<AccountDecksState>((set, get) => ({
     deckRemovalId += 1;
     detailRequests.delete(id);
     set({ loading: false });
-    await deleteAccountDeck(id);
+    if (paperVersion === undefined) {
+      try {
+        await deleteAccountDeck(id);
+      } catch (error) {
+        if (error instanceof HubRequestError && error.status === 409) {
+          await useCollectionStore.getState().initialize(accountId, true);
+        }
+        throw error;
+      }
+    } else await useCollectionStore.getState().deletePaperDeck(id, paperVersion);
     if (!isCurrentAccount(accountId)) return;
     set((state) => {
       const details = { ...state.details };

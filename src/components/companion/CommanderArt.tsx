@@ -12,9 +12,7 @@ export function CommanderArt({ refs, className, variant = "banner" }: CommanderA
   const primary = refs[0]?.imageUrl;
   const partner = refs[1]?.imageUrl;
 
-  if (!primary && !partner) {
-    return <div className={cn("absolute inset-0", className)} aria-hidden />;
-  }
+  if (!primary && !partner) return null;
 
   if (variant === "avatar") {
     return (

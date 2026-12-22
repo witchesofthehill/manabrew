@@ -9,6 +9,7 @@ import {
   inferImportedFormat,
   parseDeckListTextReview,
   type ParsedDeckEntry,
+  type ResolvedDeckImportSections,
 } from "@/lib/deckImport";
 import { resolveDeckName } from "@/lib/deckName";
 import { getFormat, isCommanderEligible } from "@/lib/formats";
@@ -18,33 +19,26 @@ import { normalizeDeck, useDeckStore } from "@/stores/useDeckStore";
 import { showAccountSaveNudge } from "@/components/auth/accountSaveNudge";
 import type { DeckCard, DeckFormat } from "@/protocol/deck";
 import type { EditorDeck } from "@/types/manabrew";
+import type { ScryfallCard } from "@/types/scryfall";
 import { executeDeckEdit } from "./deckEditor.history";
-export interface ResolvedDeckTextImport {
-  cards: DeckCard[];
-  sideboard: DeckCard[];
-  maybeboard: DeckCard[];
-  commanders: DeckCard[];
+export interface ResolvedDeckTextImport extends ResolvedDeckImportSections {
   notFound: string[];
   substitutedPrintings: string[];
 }
-export async function resolveDeckTextImport(
+export async function resolveCardList(
   entries: ParsedDeckEntry[],
   onProgress: (fraction: number) => void,
   strict = false,
-  reusedCardsByEntry: DeckCard[][] = [],
-): Promise<ResolvedDeckTextImport> {
-  const unresolvedEntries = entries.filter(
-    (entry, index) => (reusedCardsByEntry[index]?.length ?? 0) < entry.count,
-  );
+) {
   onProgress(0.05);
   const scryfallMap = await useScryfallStore.getState().fetchCardCollection(
-    unresolvedEntries.map((e) => ({
+    entries.map((e) => ({
       name: e.name,
       setCode: e.setCode,
       collectorNumber: e.collectorNumber,
     })),
   );
-  const exactPrintingMisses = unresolvedEntries.filter(
+  const exactPrintingMisses = entries.filter(
     (entry) =>
       entry.setCode &&
       entry.collectorNumber &&
@@ -75,7 +69,7 @@ export async function resolveDeckTextImport(
   onProgress(0.55);
   const stragglers = [
     ...new Set(
-      unresolvedEntries
+      entries
         .filter((entry) => !strict && !entry.setCode && !entry.collectorNumber && !lookup(entry))
         .map((entry) => entry.name),
     ),
@@ -95,41 +89,80 @@ export async function resolveDeckTextImport(
     ),
   );
   onProgress(0.9);
+  const printings = new Map<ParsedDeckEntry, ScryfallCard>();
+  const notFound: string[] = [];
+  const substitutedPrintings: string[] = [];
+  for (const entry of entries) {
+    const sc = lookup(entry);
+    if (!sc) {
+      notFound.push(entry.name);
+      continue;
+    }
+    const exactPrintingFound =
+      !entry.setCode ||
+      !entry.collectorNumber ||
+      (scryfallMap.has(scryfallCardKey(entry.name, entry.setCode, entry.collectorNumber)) &&
+        (!strict ||
+          (sc.set.toLowerCase() === entry.setCode.toLowerCase() &&
+            sc.collector_number.toLowerCase() === entry.collectorNumber.toLowerCase())));
+    if (
+      !exactPrintingFound ||
+      (strict && entry.setCode && sc.set.toLowerCase() !== entry.setCode.toLowerCase())
+    ) {
+      substitutedPrintings.push(entry.name);
+      if (strict) continue;
+    }
+    printings.set(entry, sc);
+  }
+  if (strict && (notFound.length > 0 || substitutedPrintings.length > 0)) {
+    const failed = [...new Set([...notFound, ...substitutedPrintings])];
+    throw new Error(
+      `No changes applied. Could not verify these cards or requested printings: ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` +${failed.length - 3} more` : ""}. Check the list and try again.`,
+    );
+  }
+  return { printings, notFound, substitutedPrintings };
+}
+
+export async function resolveDeckTextImport(
+  entries: ParsedDeckEntry[],
+  onProgress: (fraction: number) => void,
+  strict = false,
+  reusedCardsByEntry: DeckCard[][] = [],
+): Promise<ResolvedDeckTextImport> {
+  if (entries.reduce((sum, entry) => (entry.companion ? sum + entry.count : sum), 0) > 1) {
+    throw new Error("A deck can have only one companion. Check the Companion section.");
+  }
+  const unresolvedEntries = reusedCardsByEntry.length
+    ? entries.filter((entry, index) => (reusedCardsByEntry[index]?.length ?? 0) < entry.count)
+    : entries;
+  const { printings, notFound, substitutedPrintings } = await resolveCardList(
+    unresolvedEntries,
+    onProgress,
+    strict,
+  );
   const cards: DeckCard[] = [];
   const sideboard: DeckCard[] = [];
   const maybeboard: DeckCard[] = [];
   const commanders: DeckCard[] = [];
-  const notFound: string[] = [];
-  const substitutedPrintings: string[] = [];
+  const companions: DeckCard[] = [];
+  const zones = {
+    main: cards,
+    side: sideboard,
+    maybe: maybeboard,
+    commander: commanders,
+    companion: companions,
+  };
   for (const [index, entry] of entries.entries()) {
-    const { count, side, maybe, commander } = entry;
+    const { count } = entry;
     const reused = reusedCardsByEntry[index] ?? [];
     const needsResolution = reused.length < count;
-    const sc = needsResolution ? lookup(entry) : undefined;
-    if (needsResolution && !sc) {
-      notFound.push(entry.name);
-      continue;
-    }
-    if (sc) {
-      const exactPrintingFound =
-        !entry.setCode ||
-        !entry.collectorNumber ||
-        (scryfallMap.has(scryfallCardKey(entry.name, entry.setCode, entry.collectorNumber)) &&
-          (!strict ||
-            (sc.set.toLowerCase() === entry.setCode.toLowerCase() &&
-              sc.collector_number.toLowerCase() === entry.collectorNumber.toLowerCase())));
-      if (
-        !exactPrintingFound ||
-        (strict && entry.setCode && sc.set.toLowerCase() !== entry.setCode.toLowerCase())
-      ) {
-        substitutedPrintings.push(entry.name);
-        if (strict) continue;
-      }
-    }
+    const sc = needsResolution ? printings.get(entry) : undefined;
+    if (needsResolution && !sc) continue;
     const base = sc ? scryfallToDeckCard(sc) : reused[0];
-    const inferredCommander = entry.commanderCandidate && isCommanderEligible(base);
     const target =
-      commander || inferredCommander ? commanders : side ? sideboard : maybe ? maybeboard : cards;
+      entry.commanderCandidate && !isCommanderEligible(base)
+        ? cards
+        : zones[deckImportEntryZone(entry)];
     target.push(...reused);
     for (let i = reused.length; i < count; i++) {
       target.push({
@@ -138,21 +171,24 @@ export async function resolveDeckTextImport(
       });
     }
   }
-  if (strict && (notFound.length > 0 || substitutedPrintings.length > 0)) {
-    const failed = [...new Set([...notFound, ...substitutedPrintings])];
-    throw new Error(
-      `No changes applied. Could not verify these cards or requested printings: ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` +${failed.length - 3} more` : ""}. Check the list and try again.`,
-    );
-  }
   if (
     cards.length === 0 &&
     sideboard.length === 0 &&
     maybeboard.length === 0 &&
-    commanders.length === 0
+    commanders.length === 0 &&
+    companions.length === 0
   ) {
     throw new Error("None of the cards could be found on Scryfall");
   }
-  return { cards, sideboard, maybeboard, commanders, notFound, substitutedPrintings };
+  return {
+    cards,
+    sideboard,
+    maybeboard,
+    commanders,
+    companion: companions[0],
+    notFound,
+    substitutedPrintings,
+  };
 }
 export function useDeckTextImport() {
   return useCallback(
@@ -166,8 +202,15 @@ export function useDeckTextImport() {
       const startedAt = performance.now();
       try {
         const customName = name.trim();
-        const { cards, sideboard, maybeboard, commanders, notFound, substitutedPrintings } =
-          await resolveDeckTextImport(entries, onProgress);
+        const {
+          cards,
+          sideboard,
+          maybeboard,
+          commanders,
+          companion,
+          notFound,
+          substitutedPrintings,
+        } = await resolveDeckTextImport(entries, onProgress);
         const deckName = resolveDeckName(customName || DEFAULT_IMPORT_NAME, commanders);
         const importedFormat =
           formatId ??
@@ -185,6 +228,7 @@ export function useDeckTextImport() {
           sideboard,
           maybeboard,
           commanders: importedCommanders,
+          companion,
           attractions: [],
           contraptions: [],
           schemes: [],
@@ -231,6 +275,29 @@ export function useDeckTextImport() {
     [],
   );
 }
+export function notifyCardListImport(
+  summary: string,
+  {
+    notFound,
+    substitutedPrintings,
+  }: Pick<ResolvedDeckTextImport, "notFound" | "substitutedPrintings">,
+  destination: string,
+) {
+  if (notFound.length > 0) {
+    const shown = notFound.slice(0, 3).join(", ");
+    const extra = notFound.length > 3 ? ` +${notFound.length - 3} more` : "";
+    toast.warning(`${summary} — couldn't find: ${shown}${extra}`);
+  } else if (substitutedPrintings.length > 0) {
+    toast.warning(
+      substitutedPrintings.length === 1
+        ? `${summary} with one default printing substitution`
+        : `${summary} with ${substitutedPrintings.length} default printing substitutions`,
+    );
+  } else {
+    toast.success(`${summary} ${destination}`);
+  }
+}
+
 export function useDeckTextImportIntoCurrent() {
   return useCallback(
     async (
@@ -255,20 +322,9 @@ export function useDeckTextImportIntoCurrent() {
           result.cards.length +
           result.sideboard.length +
           result.maybeboard.length +
-          result.commanders.length;
-        if (result.notFound.length > 0) {
-          const shown = result.notFound.slice(0, 3).join(", ");
-          const extra = result.notFound.length > 3 ? ` +${result.notFound.length - 3} more` : "";
-          toast.warning(`Added ${count} cards — couldn't find: ${shown}${extra}`);
-        } else if (result.substitutedPrintings.length > 0) {
-          toast.warning(
-            result.substitutedPrintings.length === 1
-              ? `Added ${count} cards with one default printing substitution`
-              : `Added ${count} cards with ${result.substitutedPrintings.length} default printing substitutions`,
-          );
-        } else {
-          toast.success(`Added ${count} cards to this deck`);
-        }
+          result.commanders.length +
+          (result.companion ? 1 : 0);
+        notifyCardListImport(`Added ${count} cards`, result, "to this deck");
         trackClientEvent("deck_import", {
           source,
           mode: "add",
@@ -296,6 +352,10 @@ function reuseCurrentDeckCards(deck: EditorDeck, entries: ParsedDeckEntry[]) {
   const pool = new Map<string, { card: DeckCard; zone: string }[]>();
   for (const [zone, cards] of [
     ["commander", deck.commanders ?? []],
+    [
+      "companion",
+      deck.companion && entries.some((entry) => entry.companion) ? [deck.companion] : [],
+    ],
     ["main", deck.cards],
     ["side", deck.sideboard],
     ["maybe", deck.maybeboard ?? []],

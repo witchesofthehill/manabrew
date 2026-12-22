@@ -3,11 +3,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EngineMark } from "@/components/lobby/EngineMark";
 import { OpenTableSeats } from "@/components/lobby/OpenTableSeats";
+import { seatedPlayers } from "@/components/lobby/tables.utils";
 import { getFormat } from "@/lib/formats";
 import { stripUsernameTag } from "@/lib/username";
 import { cn } from "@/lib/utils";
 import { PROTOCOL_VERSION } from "@/protocol";
-import type { RoomInfo, RoomPlayerInfo } from "@/types/server";
+import type { RoomInfo } from "@/types/server";
 interface OpenTableCardProps {
   room: RoomInfo;
   currentRoomId: string | null;
@@ -17,16 +18,7 @@ interface OpenTableCardProps {
 export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTableCardProps) {
   const isMyRoom = room.room_id === currentRoomId;
   const isCompatible = room.protocol_version === PROTOCOL_VERSION;
-  const seated: RoomPlayerInfo[] = [
-    ...room.players,
-    ...(room.external_seats ?? []).map((seat) => ({
-      username: seat.name,
-      seat_index: seat.seat_index,
-      ready: true,
-      connected: true,
-      external: true,
-    })),
-  ];
+  const seated = seatedPlayers(room);
   const isFull = seated.length >= room.max_players;
   const canJoin = isCompatible && currentRoomId == null && room.status === "Lobby" && !isFull;
   const canWatch = isCompatible && currentRoomId == null && room.can_spectate === true;

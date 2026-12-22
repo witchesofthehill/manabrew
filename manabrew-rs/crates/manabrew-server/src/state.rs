@@ -87,6 +87,7 @@ pub struct ServerState {
     pub identity: IdentityVerifier,
     /// See `ServerConfig::direct_transport`. Fails closed.
     pub direct_transport: bool,
+    pub matchmaking: bool,
     /// See `ServerConfig::ice_servers`.
     pub ice_servers: Vec<crate::protocol::IceServer>,
     pub lobby_chat: Mutex<ChatHistory>,
@@ -115,6 +116,7 @@ impl ServerState {
             analytics,
             identity: IdentityVerifier::new(hub_jwks_url),
             direct_transport: false,
+            matchmaking: true,
             ice_servers: Vec::new(),
             lobby_chat: Mutex::new(ChatHistory::default()),
             seal,
@@ -131,6 +133,11 @@ impl ServerState {
     ) -> Self {
         self.direct_transport = enabled;
         self.ice_servers = ice_servers;
+        self
+    }
+
+    pub fn with_matchmaking(mut self, enabled: bool) -> Self {
+        self.matchmaking = enabled;
         self
     }
 

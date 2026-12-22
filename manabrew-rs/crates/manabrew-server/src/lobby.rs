@@ -98,6 +98,9 @@ pub fn create_room_sync(
         Some(key) => official_key.as_deref() == Some(key.as_str()),
         None => false,
     };
+    if engine == EngineKind::Xmage && (!hosted || official) {
+        return Err(ServerError::EngineNotAllowed);
+    }
 
     let room_id = uuid::Uuid::new_v4().to_string();
     let mut room = Room::new(

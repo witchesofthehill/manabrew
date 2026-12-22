@@ -2298,7 +2298,11 @@ fn finish_hosted_engine(
                 fatal_message: Some(message.clone()),
                 ..GameOutcomeReport::default()
             };
-            let terminal = serde_json::to_value(StateEnvelope::Fatal { message }).ok();
+            let terminal = serde_json::to_value(StateEnvelope::Fatal {
+                message,
+                expected: false,
+            })
+            .ok();
             if let Ok(mut snap) = snapshot.lock() {
                 if snap
                     .game

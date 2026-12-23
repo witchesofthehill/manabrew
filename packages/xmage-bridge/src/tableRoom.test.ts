@@ -1,0 +1,320 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameViewDto, Prompt } from "../../../src/protocol/index.ts";
+import { FakeRelaySocket } from "./relay/fakeRelay.ts";
+import { RelayClient } from "./relay/relayClient.ts";
+import type { SeatSessionOptions } from "./seatSession.ts";
+import { type RoomSession, TableRoom } from "./tableRoom.ts";
+import type { OpenTable } from "./tables.ts";
+
+const TABLE: OpenTable = {
+  tableId: "3e4f50f6-f650-49d7-9eca-0d8c77ded11e",
+  name: "Fun modern",
+  owner: "Bob",
+  ownerSeat: 1,
+  gameType: "Two Player Duel",
+  deckType: "Constructed - Modern",
+  format: "Modern",
+};
+const DECK = { name: "Elves", cards: [], sideboard: [] };
+
+class FakeSession implements RoomSession {
+  readonly options: SeatSessionOptions;
+  log: unknown[] = [];
+  constructor(options: SeatSessionOptions) {
+    this.options = options;
+  }
+  async start() {
+    this.log.push("start");
+  }
+  async respond(promptId: number, action: unknown) {
+    this.log.push(["respond", promptId, action]);
+  }
+  async concede() {
+    this.log.push("concede");
+  }
+  async leave() {
+    this.log.push("leave");
+  }
+}
+
+function setup() {
+  const socket = new FakeRelaySocket();
+  const sessions: FakeSession[] = [];
+  const closed = vi.fn();
+  const room = new TableRoom(TABLE, {
+    relayPassword: "forge",
+    proxyUrl: "ws://proxy",
+    host: "beta.xmage.today",
+    port: 17171,
+    createRelay: () => new RelayClient("ws://relay", () => socket as unknown as WebSocket),
+    createSession: (options) => {
+      const session = new FakeSession(options);
+      sessions.push(session);
+      return session;
+    },
+    onClosed: closed,
+  });
+  return { socket, sessions, closed, room };
+}
+
+async function started() {
+  const context = setup();
+  await context.room.open();
+  context.socket.push({ type: "PlayerJoined", room_id: "room-1", username: "Ana" });
+  context.socket.push({
+    type: "GameStarted",
+    room_id: "room-1",
+    game_id: "g1",
+    player_order: ["Ana", "Bob"],
+    player_decks: [{ username: "Ana", deck_name: "Elves", deck: DECK }],
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  return { ...context, session: context.sessions[0] };
+}
+
+const envelope = (from: string, state: object) => ({
+  type: "StateUpdate",
+  from_player: from,
+  state,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("TableRoom", () => {
+  it("publishes the table with its owner as an external seat", async () => {
+    const { socket, room } = setup();
+    await room.open();
+    expect(socket.ofType("CreateRoom")[0]).toMatchObject({
+      room_name: "Fun modern",
+      format: "Modern",
+      hosted_by: "XMage, beta.xmage.today",
+    });
+    expect(socket.ofType("SetExternalSeats")).toEqual([
+      { type: "SetExternalSeats", seats: [{ seat_index: 1, name: "Bob" }] },
+    ]);
+    expect(room.busy).toBe(false);
+  });
+
+  it("closes when the relay resets it after a visitor left", async () => {
+    const { socket, room, closed } = setup();
+    await room.open();
+    const update = (info: object) =>
+      socket.push({
+        type: "RoomUpdate",
+        room: { room_id: "room-1", status: "Lobby", players: [], ...info },
+      });
+    update({ format: "Modern", max_players: 2 });
+    update({ format: "Any", max_players: 4, players: [{ username: "Ana" }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).not.toHaveBeenCalled();
+    update({ format: "Any", max_players: 4 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes only this room when the relay sends something unreadable", async () => {
+    const { socket, room, closed } = setup();
+    await room.open();
+    expect(() => socket.push({ type: "RoomUpdate" })).not.toThrow();
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves starting the game to the player", async () => {
+    const { socket, room } = setup();
+    await room.open();
+    const players = [
+      { username: "Ana", connected: true, ready: true, selected_deck_name: "Elves" },
+    ];
+    socket.push({
+      type: "RoomUpdate",
+      room: { room_id: "room-1", status: "Lobby", format: "Modern", max_players: 2, players },
+    });
+    expect(socket.ofType("StartGame")).toEqual([]);
+  });
+
+  it("uses a new relay name each time", async () => {
+    const first = setup();
+    const second = setup();
+    await Promise.all([first.room.open(), second.room.open()]);
+    const name = (socket: FakeRelaySocket) => socket.ofType("Authenticate")[0].username as string;
+    expect(name(first.socket)).toMatch(/^xmage-[0-9a-f]{8}$/);
+    expect(name(first.socket)).not.toBe(name(second.socket));
+  });
+
+  it("refuses a game with more than one relay player", async () => {
+    const { socket, room, sessions } = setup();
+    await room.open();
+    socket.push({
+      type: "GameStarted",
+      room_id: "room-1",
+      game_id: "g1",
+      player_order: ["Ana", "Eve", "Bob"],
+      player_decks: [
+        { username: "Ana", deck_name: "Elves", deck: DECK },
+        { username: "Eve", deck_name: "Elves", deck: DECK },
+      ],
+    });
+    expect(sessions).toHaveLength(0);
+    expect(socket.ofType("BroadcastState").map((frame) => frame.target_player)).toEqual([
+      "Ana",
+      "Eve",
+    ]);
+  });
+
+  it("sits the player down with their deck when the game starts", async () => {
+    const { session, room, socket } = await started();
+    expect(session.log).toEqual(["start"]);
+    expect(session.options).toMatchObject({
+      username: "Ana",
+      deck: DECK,
+      table: TABLE,
+      proxyUrl: "ws://proxy",
+      host: "beta.xmage.today",
+      port: 17171,
+      startTimeoutMs: 300_000,
+    });
+    expect(room.busy).toBe(true);
+    expect(socket.ofType("SendChat")[0].text).toContain("Bob");
+  });
+
+  it("sends the game only to that player", async () => {
+    const { session, socket } = await started();
+    session.options.events.state({ turn: 1 } as GameViewDto);
+    session.options.events.prompt({ promptId: "1" } as Prompt);
+    const sent = socket.ofType("BroadcastState");
+    expect(sent).toHaveLength(2);
+    expect(sent.every((frame) => frame.target_player === "Ana")).toBe(true);
+  });
+
+  it("passes on answers and concessions", async () => {
+    const { session, socket } = await started();
+    const action = { type: "chooseBoolean" };
+    socket.push(envelope("Ana", { kind: "response", fromPlayer: "player-0", promptId: 4, action }));
+    socket.push(
+      envelope("Ana", {
+        kind: "directive",
+        fromPlayer: "player-0",
+        directive: { type: "concede" },
+      }),
+    );
+    expect(session.log).toEqual(["start", ["respond", 4, action], "concede"]);
+  });
+
+  it("ignores envelopes that are not the seated player's", async () => {
+    const { session, socket } = await started();
+    const response = { kind: "response", promptId: 4, action: {} };
+    socket.push(envelope("Eve", { ...response, fromPlayer: "player-0" }));
+    socket.push(envelope("Ana", { ...response, fromPlayer: "player-1" }));
+    socket.push(envelope("Ana", { kind: "log", fromPlayer: "player-0", entry: {} }));
+    expect(session.log).toEqual(["start"]);
+  });
+
+  it("explains a failure and stays until the player has read it", async () => {
+    const { session, socket, room, closed } = await started();
+    session.options.events.failed("Bob closed the table", true);
+    expect(socket.ofType("BroadcastState")).toEqual([
+      {
+        type: "BroadcastState",
+        target_player: "Ana",
+        state: { kind: "fatal", message: "Bob closed the table", expected: true },
+      },
+    ]);
+    expect(room.busy).toBe(true);
+    socket.push({ type: "PlayerLeft", room_id: "room-1", username: "Ana" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a fault as one", async () => {
+    const { session, socket } = await started();
+    session.options.events.failed("XMage stopped the game because of an error", false);
+    expect(socket.ofType("BroadcastState")[0].state).toEqual({
+      kind: "fatal",
+      message: "XMage stopped the game because of an error",
+      expected: false,
+    });
+  });
+
+  it("does not announce the seat when the join already failed", async () => {
+    const context = setup();
+    await context.room.open();
+    context.socket.push({
+      type: "GameStarted",
+      room_id: "room-1",
+      game_id: "g1",
+      player_order: ["Ana", "Bob"],
+      player_decks: [{ username: "Ana", deck_name: "Elves", deck: DECK }],
+    });
+    context.sessions[0].options.events.failed("Illegal deck", true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(context.socket.ofType("SendChat")).toEqual([]);
+  });
+
+  it("reports the outcome and closes once the player leaves", async () => {
+    const { session, socket, room, closed } = await started();
+    session.options.events.ended({ game_over: true, winner_slot: "player-0" });
+    expect(socket.sent.slice(-2).map((frame) => frame.type)).toEqual([
+      "ReportGameOutcome",
+      "FinishGame",
+    ]);
+    expect(room.busy).toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+    socket.push({ type: "PlayerLeft", room_id: "room-1", username: "Ana" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a finished room by itself after a while", async () => {
+    const { session, closed } = await started();
+    session.options.events.ended({ game_over: true });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the player leaves", { type: "PlayerLeft", room_id: "room-1", username: "Ana" }],
+    ["the relay aborts the game", { type: "GameAborted", room_id: "room-1" }],
+  ])("frees the XMage seat and closes when %s", async (_reason, frame) => {
+    const { session, socket, closed } = await started();
+    socket.push(frame);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.log).toEqual(["start", "leave"]);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("frees the XMage seat when the relay socket drops", async () => {
+    const { session, socket, closed } = await started();
+    socket.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.log).toEqual(["start", "leave"]);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("another player leaving does not matter", async () => {
+    const { session, socket } = await started();
+    socket.push({ type: "PlayerLeft", room_id: "room-1", username: "Eve" });
+    expect(session.log).toEqual(["start"]);
+  });
+
+  it("closing waits for the XMage seat to be freed", async () => {
+    const { session, room, socket, closed } = await started();
+    await room.close();
+    expect(session.log).toEqual(["start", "leave"]);
+    expect(socket.sent.slice(-1)).toEqual([{ type: "EndGame", game_id: "g1" }]);
+    expect(socket.readyState).toBe(3);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("a relay that refuses the room leaves nothing open", async () => {
+    const { socket, room, closed } = setup();
+    socket.features = [];
+    await expect(room.open()).rejects.toMatchObject({ code: "RELAY_TOO_OLD" });
+    expect(socket.readyState).toBe(3);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+});

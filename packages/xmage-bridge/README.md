@@ -1,0 +1,61 @@
+# XMage bridge
+
+Lists the open tables of an [XMage](https://github.com/magefree/mage) server in the Manabrew lobby, so a Manabrew
+player can sit down and play the person waiting there. The Manabrew client talks only to the relay.
+
+```
+Manabrew client <-> relay <-> this bridge <-> Mage.Proxy <-> XMage server
+```
+
+- The bridge only opens outbound connections: one to `Mage.Proxy` to watch the lobby, one to the relay for each
+  listed table, and one to `Mage.Proxy` for each player in a game.
+- `Mage.Proxy` is part of [xmage-nexus](https://github.com/Adamychen/xmage-nexus) and must run next to the bridge. It
+  speaks XMage's protocol, which needs a build of the same release as the server.
+- The relay must support the `external_seats` feature.
+
+## Running it
+
+Node 24 or later runs the TypeScript directly. The protocol types come from `src/protocol`, so run `yarn gen:types` in
+the repository root once and after each protocol change.
+
+```sh
+RELAY_URL=ws://127.0.0.1:9443 RELAY_PASSWORD=forge npm start
+```
+
+| Variable         | Default               | Meaning                                        |
+| ---------------- | --------------------- | ---------------------------------------------- |
+| `RELAY_URL`      | required              | Manabrew relay                                 |
+| `RELAY_PASSWORD` | empty                 | Relay password                                 |
+| `PROXY_URL`      | `ws://127.0.0.1:8787` | `Mage.Proxy`                                   |
+| `XMAGE_HOST`     | `beta.xmage.today`    | XMage server, also shown as the table's origin |
+| `XMAGE_PORT`     | `17171`               | XMage server port                              |
+| `MAX_ROOMS`      | `20`                  | Tables listed at once, 20 at most              |
+
+## What a player sees
+
+1. The table appears with its XMage owner already seated.
+2. The player sits, picks a deck and presses Start game. The relay then hands over the deck and the bridge takes the
+   seat in XMage under an anonymous name such as `Ana_mb`.
+3. The game begins when the owner starts it in XMage. If that takes more than five minutes, the table closes or XMage
+   refuses the deck, the player is told why.
+
+Cards XMage shows to the player appear in the opponent's hand, on top of the library or in a reveal window. Convoke,
+improvise and delve are paid by clicking the creature, artifact or graveyard card. Any other special action or payment
+is behind the "Special action" card in the command zone, which lists what XMage offers.
+
+## Limits
+
+- XMage accepts no more mana from lands once convoke, improvise or delve has been used for a spell. The payment prompt
+  says so, and Auto taps mana sources first.
+- Two-player constructed tables without a password: Standard, Pioneer, Modern, Legacy, Vintage, Pauper and Premodern.
+- In a best-of-three match the same deck is used in every game: there is no sideboarding.
+- Rollback requests from the opponent are declined.
+- No drafts, tournaments, spectators or registered XMage accounts.
+- Restarting the bridge, or losing its connection to the relay or to `Mage.Proxy`, ends the games in progress.
+
+## Tests
+
+```sh
+npm test
+npm run typecheck
+```

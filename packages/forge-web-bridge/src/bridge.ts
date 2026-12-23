@@ -5,6 +5,7 @@ import { TableRoom } from "./tableRoom.ts";
 
 const FIRST_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 30_000;
+const RELIST_MS = 5_000;
 
 export interface BridgeConfig {
   relayUrl: string;
@@ -20,6 +21,7 @@ export class Bridge {
   private opening = false;
   private reconnectMs = FIRST_RECONNECT_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private relistTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
 
   constructor(config: BridgeConfig) {
@@ -33,6 +35,7 @@ export class Bridge {
   stop(): void {
     this.stopped = true;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.relistTimer);
     this.room?.close();
     this.watcher?.close();
   }
@@ -97,6 +100,8 @@ export class Bridge {
     } catch (error) {
       log(`Could not list the table: ${error instanceof Error ? error.message : error}`);
       room.close();
+      clearTimeout(this.relistTimer);
+      this.relistTimer = setTimeout(() => this.sync(), RELIST_MS);
     } finally {
       this.opening = false;
     }

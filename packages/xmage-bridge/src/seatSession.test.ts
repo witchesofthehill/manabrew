@@ -216,7 +216,7 @@ describe("SeatSession: sitting down", () => {
     xmage.refuse.joinTable = new XmageError("INVALID_DECK", "Must contain at least 60 cards");
     await session.start();
     expect(seen.failed).toEqual(["Must contain at least 60 cards"]);
-    expect(seen.faults).toEqual(seen.failed);
+    expect(seen.faults).toEqual([]);
     await session.leave();
     expect(xmage.actions()).toEqual(["joinTable", "disconnect"]);
     expect(xmage.closed).toBe(true);
@@ -227,6 +227,7 @@ describe("SeatSession: sitting down", () => {
     xmage.refuse.joinTable = new XmageError("FAILED");
     await session.start();
     expect(seen.failed).toEqual(["XMage did not let you join this table"]);
+    expect(seen.faults).toEqual(seen.failed);
   });
 
   it("stops waiting when the owner does not start", async () => {

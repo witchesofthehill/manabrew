@@ -21,7 +21,7 @@ const MIN_STATE_PATCH_VERSION: Version = Version(3, 17, 0);
 
 /// First release that knows the bridged engine kinds (`Xmage`, `ForgeWeb`).
 /// Older clients never see those rooms in `RoomList`.
-const MIN_BRIDGED_ROOM_VERSION: Version = Version(3, 107, 0);
+const MIN_BRIDGED_ROOM_VERSION: Version = Version(3, 108, 0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Version(u32, u32, u32);

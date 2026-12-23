@@ -98,7 +98,7 @@ pub fn create_room_sync(
         Some(key) => official_key.as_deref() == Some(key.as_str()),
         None => false,
     };
-    if engine == EngineKind::Xmage && (!hosted || official) {
+    if engine.is_bridged() && (!hosted || official) {
         return Err(ServerError::EngineNotAllowed);
     }
 

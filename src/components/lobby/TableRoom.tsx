@@ -57,6 +57,7 @@ export function TableRoom({
   const seated = seatedPlayers(room);
   const isController = controllerName === username;
   const isLimitedRoom = !!(room.draft_config || room.sealed_config);
+  const isBridged = room.engine === "Xmage" || room.engine === "ForgeWeb";
   const needsFormat = room.format === "Any" && !isLimitedRoom;
   const isOpenFormat = room.format === "Any" || isLimitedRoom;
   const minReady = room.draft_config
@@ -218,8 +219,8 @@ export function TableRoom({
           modeLabel={modeLabel}
           isController={isController}
           isLimitedRoom={isLimitedRoom}
-          onSetFormat={onSetFormat}
-          onSetMaxPlayers={onSetMaxPlayers}
+          onSetFormat={isBridged ? undefined : onSetFormat}
+          onSetMaxPlayers={isBridged ? undefined : onSetMaxPlayers}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="flex min-h-64 flex-1 items-center justify-center p-4 [container-type:size] sm:p-6">

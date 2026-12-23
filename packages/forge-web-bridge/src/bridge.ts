@@ -16,6 +16,7 @@ export class Bridge {
   private readonly config: BridgeConfig;
   private watcher: ForgeWebConnection | null = null;
   private room: TableRoom | null = null;
+  private presence: Extract<ToBrowser, { t: "presence" }> | null = null;
   private opening = false;
   private reconnectMs = FIRST_RECONNECT_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -51,6 +52,7 @@ export class Bridge {
     watcher.onMessage((message) => this.handle(message));
     watcher.onClose(() => {
       log("Lost Forge Web");
+      this.presence = null;
       if (this.room && !this.room.busy) this.room.close();
       this.retry();
     });
@@ -64,7 +66,13 @@ export class Bridge {
 
   private handle(message: ToBrowser): void {
     if (message.t !== "presence") return;
-    const host = message.people.find((person) => person.host && person.doing === "table");
+    this.presence = message;
+    this.sync();
+  }
+
+  private sync(): void {
+    if (this.stopped || !this.presence) return;
+    const host = this.presence.people.find((person) => person.host && person.doing === "table");
     if (host && !this.room && !this.opening) void this.openRoom(host.name);
     if (!host && this.room && !this.room.busy) this.room.close();
   }
@@ -79,6 +87,7 @@ export class Bridge {
       onClosed: () => {
         if (this.room === room) this.room = null;
         log(`Closed the room for ${hostName}'s table`);
+        this.sync();
       },
     });
     try {

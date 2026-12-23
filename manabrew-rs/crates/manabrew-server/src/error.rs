@@ -56,7 +56,7 @@ impl fmt::Display for ServerError {
             Self::ChatRateLimited => write!(f, "You are sending messages too quickly"),
             Self::AccountRequired => write!(f, "Sign in to chat in General"),
             Self::InvalidQueue(msg) => write!(f, "Cannot join the queue: {msg}"),
-            Self::EngineNotAllowed => write!(f, "XMage tables need a hosted, unofficial room"),
+            Self::EngineNotAllowed => write!(f, "Bridged tables need a hosted, unofficial room"),
             Self::WebSocket(e) => write!(f, "WebSocket error: {e}"),
             Self::Serde(e) => write!(f, "Serialization error: {e}"),
         }

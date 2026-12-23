@@ -20,7 +20,7 @@ use crate::lobby;
 use crate::matchmaking;
 use crate::metrics;
 use crate::protocol::{
-    ChatMessage, ChatScope, ClientMessage, EngineKind, GameFormat, RoomStatus, ServerMessage,
+    ChatMessage, ChatScope, ClientMessage, GameFormat, RoomStatus, ServerMessage,
     CHAT_MESSAGE_MAX_CHARS, CHAT_MIN_INTERVAL_MS,
 };
 use crate::room::Room;
@@ -1657,14 +1657,14 @@ fn handle_client_message(
         ClientMessage::Ping => send_msg(sender, &ServerMessage::Pong),
 
         ClientMessage::ListRooms => {
-            let knows_xmage = state
+            let knows_bridged = state
                 .players
                 .get(player_id)
-                .is_some_and(|player| player.client.knows_xmage_rooms());
+                .is_some_and(|player| player.client.knows_bridged_rooms());
             let rooms: Vec<_> = state
                 .rooms
                 .iter()
-                .filter(|entry| knows_xmage || entry.value().engine != EngineKind::Xmage)
+                .filter(|entry| knows_bridged || !entry.value().engine.is_bridged())
                 .map(|entry| entry.value().to_room_info())
                 .collect();
             debug!("[emit] -> '{}': RoomList ({} rooms)", username, rooms.len());

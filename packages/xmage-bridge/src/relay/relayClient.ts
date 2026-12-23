@@ -30,21 +30,21 @@ export class RelayError extends Error {
 
 export class RelayClient {
   private readonly url: string;
+  private readonly engine: EngineKind;
   private readonly socketFactory: (url: string) => WebSocket;
   private readonly messageHandlers = new Set<(message: ServerMessage) => void>();
   private readonly closeHandlers = new Set<() => void>();
   private socket: WebSocket | null = null;
   private closed = false;
-  private readonly engine: EngineKind;
 
   constructor(
     url: string,
+    engine: EngineKind,
     socketFactory: (url: string) => WebSocket = (u) => new WebSocket(u),
-    engine: EngineKind = "Xmage",
   ) {
     this.url = url;
-    this.socketFactory = socketFactory;
     this.engine = engine;
+    this.socketFactory = socketFactory;
   }
 
   async authenticate(login: {

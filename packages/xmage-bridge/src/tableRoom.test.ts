@@ -46,7 +46,7 @@ function setup() {
     proxyUrl: "ws://proxy",
     host: "beta.xmage.today",
     port: 17171,
-    createRelay: () => new RelayClient("ws://relay", () => socket as unknown as WebSocket),
+    createRelay: () => new RelayClient("ws://relay", "Xmage", () => socket as unknown as WebSocket),
     createSession: (options) => {
       const session = new FakeSession(options);
       sessions.push(session);

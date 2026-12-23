@@ -31,7 +31,7 @@ export class TableRoom {
 
   constructor(options: RoomOptions) {
     this.options = options;
-    this.relay = new RelayClient(options.relayUrl, undefined, "ForgeWeb");
+    this.relay = new RelayClient(options.relayUrl, "ForgeWeb");
   }
 
   get busy(): boolean {

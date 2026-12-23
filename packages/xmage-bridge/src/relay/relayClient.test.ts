@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GameViewDto, Prompt } from "../../../../src/protocol/index.ts";
+import type { EngineKind, GameViewDto, Prompt } from "../../../../src/protocol/index.ts";
 import { FakeRelaySocket } from "./fakeRelay.ts";
 import { RelayClient } from "./relayClient.ts";
 
@@ -11,9 +11,9 @@ const PROMPT = {
   input: { type: "mulligan" },
 } as unknown as Prompt;
 
-function setup() {
+function setup(engine: EngineKind = "Xmage") {
   const socket = new FakeRelaySocket();
-  const client = new RelayClient("ws://relay", () => socket as unknown as WebSocket);
+  const client = new RelayClient("ws://relay", engine, () => socket as unknown as WebSocket);
   return { socket, client };
 }
 
@@ -75,6 +75,13 @@ describe("RelayClient", () => {
       hosted_by: "XMage, beta.xmage.today",
     });
     expect(frame).not.toHaveProperty("official_key");
+  });
+
+  it("a room is announced with the engine kind of its bridge", async () => {
+    const { socket, client } = setup("Forge");
+    await client.authenticate(LOGIN);
+    await client.createRoom({ roomName: "Bob's table", format: "Modern", hostedBy: "Forge Web" });
+    expect(socket.ofType("CreateRoom")[0]).toMatchObject({ engine: "Forge" });
   });
 
   it("a refused room says why", async () => {

@@ -252,7 +252,8 @@ impl Room {
     }
 
     pub fn reset_lobby_settings(&mut self) {
-        if self.draft_config.is_none() && self.sealed_config.is_none() {
+        if self.draft_config.is_none() && self.sealed_config.is_none() && !self.engine.is_bridged()
+        {
             self.format = GameFormat::Any;
             self.set_max_players(4);
         }

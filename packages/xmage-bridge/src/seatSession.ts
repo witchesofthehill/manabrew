@@ -68,7 +68,9 @@ export class SeatSession {
   }
 
   start(): Promise<void> {
-    this.starting ??= this.sitDown().catch((error: unknown) => this.fail(describe(error), false));
+    this.starting ??= this.sitDown().catch((error: unknown) =>
+      this.fail(describe(error), isRefusedDeck(error)),
+    );
     return this.starting;
   }
 
@@ -325,6 +327,10 @@ function politely(request: Promise<unknown>): Promise<unknown> {
 function isNameTaken(error: unknown): boolean {
   if (!(error instanceof XmageError)) return false;
   return error.code === "PASSWORD" || /already (connected|in use)/i.test(error.message);
+}
+
+function isRefusedDeck(error: unknown): boolean {
+  return error instanceof XmageError && error.code === "INVALID_DECK";
 }
 
 function describe(error: unknown): string {

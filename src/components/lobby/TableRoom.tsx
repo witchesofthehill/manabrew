@@ -257,7 +257,7 @@ export function TableRoom({
               }
             />
           </div>
-          {canChooseDeck && isController && (
+          {canChooseDeck && isController && !isBridged && (
             <p className="px-3 pb-3 text-center text-ui-meta text-muted-foreground">
               Select a bot to choose its deck. Hover or tap + for seat actions.
             </p>

@@ -32,7 +32,22 @@ type PayManaCostOutput =
 Sending `{ type: "act", actionId }` will take an incremental step towards the payment. This can be something like tapping (or untapping) a land for mana,
 delving, convoking, or paying life for a Phyrexian cost.
 The engine answers with an updated `payManaCost` prompt, which will include the updated leftover price to pay. 
-`actionId` must always be chosen from the ids provided in the prompt.
+Choose `actionId` from the current prompt for the deciding player. The engine refreshes the remaining actions after each accepted step. The engine validates each response against the current prompt and removes an offer once its action has been consumed or becomes illegal.
+
+### Manual mana assignment
+
+When an engine lets the player assign a unit of floating mana to a cost component, it offers one `assignMana` action per legal assignment. Each action carries the opaque `manaId` of a unit in the payer’s pool, its `actualColor`, the color it will be `countedAs` for this payment, and an opaque `requirementId` for the component it pays. Keep `manaId` stable within the payment and use it for every alternative that would spend the same unit. Once the unit is spent, remove its remaining assignment actions.
+
+For example, Sunglasses of Urza lets white mana cover a red requirement. A player paying `{1}{R}` with white and red can receive two actions for their white mana.
+
+```json
+[
+  {"id": "spend-1", "type": "assignMana", "manaId": "mana-1", "actualColor": "W", "countedAs": "W", "requirementId": "generic"},
+  {"id": "spend-2", "type": "assignMana", "manaId": "mana-1", "actualColor": "W", "countedAs": "R", "requirementId": "red"}
+]
+```
+
+An `act` response for `spend-2` applies the white mana to the red component. The remaining prompt can offer the red mana for the generic component. If an effect changes which assignments are legal, the engine recomputes the available actions before accepting the next answer. Engines that handle mana assignment automatically can continue to offer confirmation and automatic payment.
 
 Sending `{ type: "pay", auto }` will let the engine auto-tap resources to match the cost.
 

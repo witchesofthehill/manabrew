@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::game::{Mana, RoomDoor, TargetingIntent};
+use crate::game::{Mana, ManaColor, RoomDoor, TargetingIntent};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +156,12 @@ pub enum PaymentActionKind {
     ActivateManaAbility(ActivatableAbilityInfo),
     UndoMana {
         card_id: String,
+    },
+    AssignMana {
+        mana_id: String,
+        actual_color: ManaColor,
+        counted_as: ManaColor,
+        requirement_id: String,
     },
     UseResource {
         card_id: String,

@@ -116,6 +116,39 @@ type ProtocolErrorCode =
   | "invalidShape";
 ```
 
+## Transport
+
+The messages are JSON and do not depend on a transport. An engine in the same
+process or a web worker passes them directly.
+
+A networked game uses the relay over WebSocket. The engine side joins a relay
+room as its host. It wraps each `state` and `prompt` message in a
+`BroadcastState` frame addressed to one player:
+
+```ts
+// engine → relay
+{ "type": "BroadcastState", "target_player": "ana",
+  "state": { "kind": "prompt", "forPlayer": "player-0", "prompt": { "promptId": 7, ... } } }
+
+// client → relay → engine
+{ "type": "BroadcastState",
+  "state": { "kind": "response", "fromPlayer": "player-0", "promptId": 7, "action": { ... } } }
+```
+
+The engine does not need to know about Manabrew. An adapter can run as the room
+host and translate to the engine's own protocol.
+
+## Versions
+
+The protocol has its own versions, separate from the app version:
+
+- The message types ship as the `@manabrew/protocol` npm package. Its version is
+  semver: a breaking change to a message bumps the major.
+- The relay handshake carries an integer `protocol_version`, the major version of
+  the relay protocol. The host sends it with `CreateRoom`, the room listing
+  carries it, and clients offer only rooms with their own number. It changes only
+  on a breaking wire change, never with an app release.
+
 ## Display events
 
 `DisplayEvent` is retained in the Rust and TypeScript protocol packages for

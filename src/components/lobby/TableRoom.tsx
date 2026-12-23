@@ -237,7 +237,9 @@ export function TableRoom({
                 canChooseDeck && !deckSelection?.busy ? deckSelection?.onSelectSeat : undefined
               }
               onAddBot={
-                canChooseDeck && isController && !deckSelection?.busy ? onAddBot : undefined
+                canChooseDeck && isController && !isBridged && !deckSelection?.busy
+                  ? onAddBot
+                  : undefined
               }
               onInvitePlayer={onInvitePlayer}
               size="room"

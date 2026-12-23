@@ -15,7 +15,7 @@ import type {
   RequestOption,
   ToBrowser,
 } from "./messages.ts";
-import { attackTargetOf, projectCard, type SeatIdMap } from "./projection.ts";
+import { attackTargetOf, manaValue, projectCard, type SeatIdMap } from "./projection.ts";
 
 const SETTLE_MS = 120;
 
@@ -336,7 +336,42 @@ export class PromptTranslator {
         !String(face.Type ?? "").includes("Land") && String(face.AbilityText ?? "").includes(":")
       );
     });
-    return [...this.localZone("Hand"), ...permanents];
+    return [...this.localZone("Hand").filter((key) => this.mayCast(key)), ...permanents];
+  }
+
+  // Forge Web drops some playable lists (upstream race), so a fallback must at least respect timing and mana
+  private mayCast(key: number): boolean {
+    const { state } = this.deps;
+    const game = state.game() ?? {};
+    const local = state.localPlayers[0] ?? null;
+    const face = state.cardState(key) ?? {};
+    const type = String(face.Type ?? "");
+    const mainPhase = game.Phase === "MAIN1" || game.Phase === "MAIN2";
+    const sorcerySpeed =
+      refKey(game.PlayerTurn) === local && mainPhase && refKeys(game.Stack).length === 0;
+    if (type.includes("Land")) {
+      const player = local === null ? {} : (state.get(local) ?? {});
+      return sorcerySpeed && Number(player.NumLandThisTurn ?? 0) === 0;
+    }
+    const keywords = Array.isArray(face.Keywords)
+      ? (face.Keywords as Array<{ keyword: string }>)
+      : [];
+    const instantSpeed = type.includes("Instant") || keywords.some((k) => k.keyword === "Flash");
+    if (!instantSpeed && !sorcerySpeed) return false;
+    const text = String(face.OracleText ?? "");
+    if (/rather than pay|without paying/i.test(text)) return true;
+    return manaValue(String(face.ManaCost ?? "")) <= this.manaSources();
+  }
+
+  private manaSources(): number {
+    const { state } = this.deps;
+    return this.localZone("Battlefield").filter((key) => {
+      const card = state.get(key) ?? {};
+      const face = state.cardState(key) ?? {};
+      if (card.Tapped === true) return false;
+      if (String(face.Type ?? "").includes("Land")) return true;
+      return /\badd\b/i.test(String(face.OracleText ?? face.AbilityText ?? ""));
+    }).length;
   }
 
   private possibleBlockers(): number[] {

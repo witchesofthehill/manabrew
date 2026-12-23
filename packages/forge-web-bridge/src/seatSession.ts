@@ -120,7 +120,7 @@ export class SeatSession {
         if (this.playing && message.screen !== "playing") this.leftGame();
         return;
       default:
-        if (this.playing) this.translator.handle(message);
+        if (this.playing || message.t === "playable") this.translator.handle(message);
     }
   }
 

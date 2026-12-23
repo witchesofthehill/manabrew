@@ -292,7 +292,7 @@ function colorLetters(mask: number): string {
     .join("");
 }
 
-function manaValue(cost: string): number {
+export function manaValue(cost: string): number {
   let total = 0;
   for (const [, symbol] of cost.matchAll(/\{([^}]+)\}/g)) {
     if (/^\d+$/.test(symbol)) total += Number(symbol);

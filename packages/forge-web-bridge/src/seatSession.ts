@@ -116,6 +116,9 @@ export class SeatSession {
       case "gameOver":
         this.endGame();
         return;
+      case "hello":
+        if (this.playing && message.screen !== "playing") this.leftGame();
+        return;
       default:
         if (this.playing) this.translator.handle(message);
     }
@@ -178,6 +181,11 @@ export class SeatSession {
 
   private view(): GameViewDto {
     return projectGame(this.state, this.seatIds(), this.options.gameId);
+  }
+
+  private leftGame(): void {
+    if (this.state.game()?.GameOver === true) this.endGame();
+    else this.fail("The game ended because the host left the Forge Web table", true);
   }
 
   private checkGameOver(): void {

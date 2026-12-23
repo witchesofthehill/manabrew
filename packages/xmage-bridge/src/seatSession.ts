@@ -68,7 +68,7 @@ export class SeatSession {
   }
 
   start(): Promise<void> {
-    this.starting ??= this.sitDown().catch((error: unknown) => this.fail(describe(error)));
+    this.starting ??= this.sitDown().catch((error: unknown) => this.fail(describe(error), false));
     return this.starting;
   }
 
@@ -104,9 +104,9 @@ export class SeatSession {
       }
     });
     connection.onLobby((frame) => this.handleLobby(frame));
-    connection.onDisconnect(() => this.fail("Lost the connection to XMage"));
+    connection.onDisconnect(() => this.fail("Lost the connection to XMage", false));
     connection.onLink((state) => {
-      if (state === "failed") this.fail("Lost the connection to XMage");
+      if (state === "failed") this.fail("Lost the connection to XMage", false);
     });
     await connection.request("joinTable", {
       tableId: table.tableId,
@@ -121,7 +121,7 @@ export class SeatSession {
     this.seated = true;
     if (this.done || this.gameId) return;
     this.startTimer = setTimeout(
-      () => this.fail(`${table.owner} did not start the match in time`),
+      () => this.fail(`${table.owner} did not start the match in time`, true),
       this.options.startTimeoutMs,
     );
   }
@@ -151,7 +151,7 @@ export class SeatSession {
     if (!this.seated || this.gameId || !Array.isArray(frame.tables)) return;
     const { tableId, owner } = this.options.table;
     const listed = frame.tables.some((row) => (row as { tableId?: string })?.tableId === tableId);
-    if (!listed) this.fail(`${owner} closed the table`);
+    if (!listed) this.fail(`${owner} closed the table`, true);
   }
 
   private handleEvent(event: XmageEvent): void {
@@ -167,7 +167,7 @@ export class SeatSession {
       case "GAME_OVER":
         clearTimeout(this.resultTimer);
         this.resultTimer = setTimeout(
-          () => this.fail(`${this.options.table.owner} closed the table`),
+          () => this.fail(`${this.options.table.owner} closed the table`, true),
           RESULT_TIMEOUT_MS,
         );
         return;
@@ -217,7 +217,7 @@ export class SeatSession {
     );
     this.connection
       .request("joinGame", { gameId })
-      .catch((error: unknown) => this.fail(describe(error)));
+      .catch((error: unknown) => this.fail(describe(error), false));
   }
 
   private learnSeats(view: XmageGameView | undefined): void {
@@ -257,7 +257,7 @@ export class SeatSession {
     clearTimeout(this.nextGameTimer);
     clearTimeout(this.resultTimer);
     this.nextGameTimer = setTimeout(
-      () => this.fail("The next game of the match did not start"),
+      () => this.fail("The next game of the match did not start", false),
       NEXT_GAME_TIMEOUT_MS,
     );
   }
@@ -279,7 +279,7 @@ export class SeatSession {
     void this.sayGoodbye();
   }
 
-  private fail(reason: string, expected = true): void {
+  private fail(reason: string, expected: boolean): void {
     if (this.done) return;
     this.done = true;
     clearTimeout(this.startTimer);

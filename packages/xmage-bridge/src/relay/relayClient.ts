@@ -7,7 +7,6 @@ import type {
 import { PROTOCOL_VERSION } from "../../../../src/protocol/version.ts";
 import type { ExternalSeat, GameOutcomeReport, ServerMessage } from "./messages.ts";
 
-const LISTED_ENGINE: EngineKind = "Xmage";
 const EXTERNAL_SEATS = "external_seats";
 const CHAT_MAX_CHARS = 500;
 const TOKEN_TTL_S = 24 * 60 * 60;
@@ -31,14 +30,20 @@ export class RelayError extends Error {
 
 export class RelayClient {
   private readonly url: string;
+  private readonly engine: EngineKind;
   private readonly socketFactory: (url: string) => WebSocket;
   private readonly messageHandlers = new Set<(message: ServerMessage) => void>();
   private readonly closeHandlers = new Set<() => void>();
   private socket: WebSocket | null = null;
   private closed = false;
 
-  constructor(url: string, socketFactory: (url: string) => WebSocket = (u) => new WebSocket(u)) {
+  constructor(
+    url: string,
+    engine: EngineKind,
+    socketFactory: (url: string) => WebSocket = (u) => new WebSocket(u),
+  ) {
     this.url = url;
+    this.engine = engine;
     this.socketFactory = socketFactory;
   }
 
@@ -78,7 +83,7 @@ export class RelayClient {
         format: options.format,
         protocol_version: PROTOCOL_VERSION,
         hosted: true,
-        engine: LISTED_ENGINE,
+        engine: this.engine,
         hosted_by: options.hostedBy,
       },
       "RoomCreated",

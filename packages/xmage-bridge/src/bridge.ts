@@ -130,7 +130,7 @@ function createTableRoom(config: BridgeConfig, table: OpenTable, onClosed: () =>
     proxyUrl: config.proxyUrl,
     host: config.xmageHost,
     port: config.xmagePort,
-    createRelay: () => new RelayClient(config.relayUrl),
+    createRelay: () => new RelayClient(config.relayUrl, "Xmage"),
     createSession: (options) => new SeatSession(options),
     onClosed,
   });

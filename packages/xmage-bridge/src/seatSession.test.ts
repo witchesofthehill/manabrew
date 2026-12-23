@@ -208,6 +208,7 @@ describe("SeatSession: sitting down", () => {
     const { session, seen } = setup(taken);
     await session.start();
     expect(seen.failed).toHaveLength(1);
+    expect(seen.faults).toEqual(seen.failed);
   });
 
   it("tells the player what XMage said about a refused deck", async () => {
@@ -215,6 +216,7 @@ describe("SeatSession: sitting down", () => {
     xmage.refuse.joinTable = new XmageError("INVALID_DECK", "Must contain at least 60 cards");
     await session.start();
     expect(seen.failed).toEqual(["Must contain at least 60 cards"]);
+    expect(seen.faults).toEqual(seen.failed);
     await session.leave();
     expect(xmage.actions()).toEqual(["joinTable", "disconnect"]);
     expect(xmage.closed).toBe(true);
@@ -234,6 +236,7 @@ describe("SeatSession: sitting down", () => {
     expect(seen.failed).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(seen.failed).toHaveLength(1);
+    expect(seen.faults).toEqual([]);
     expect(xmage.actions()).toEqual(["joinTable", "leaveTable", "disconnect"]);
   });
 
@@ -245,6 +248,7 @@ describe("SeatSession: sitting down", () => {
     xmage.showLobby(["t0"]);
     await vi.advanceTimersByTimeAsync(0);
     expect(seen.failed).toHaveLength(1);
+    expect(seen.faults).toEqual([]);
     expect(xmage.actions()).toContain("leaveTable");
   });
 
@@ -417,6 +421,7 @@ describe("SeatSession: playing", () => {
     xmage.emit("END_GAME_INFO", nextGamePending);
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect(seen.failed).toEqual(["The next game of the match did not start"]);
+    expect(seen.faults).toEqual(seen.failed);
   });
 
   it("does not stop a next game that started", async () => {
@@ -497,20 +502,19 @@ describe("SeatSession: playing", () => {
   });
 
   it.each([
-    ["the server link fails", (xmage: FakeXmage) => xmage.link("failed"), 0],
-    ["the proxy socket drops", (xmage: FakeXmage) => xmage.dropSocket(), 0],
+    ["the server link fails", (xmage: FakeXmage) => xmage.link("failed")],
+    ["the proxy socket drops", (xmage: FakeXmage) => xmage.dropSocket()],
     [
       "XMage reports a game error",
       (xmage: FakeXmage) => xmage.emit("GAME_ERROR", { message: "boom" }),
-      1,
     ],
-  ])("fails once when %s", async (_reason, breakIt, faults) => {
+  ])("fails once when %s", async (_reason, breakIt) => {
     const { seen, xmage } = await playing();
     breakIt(xmage);
     breakIt(xmage);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(seen.failed).toHaveLength(1);
-    expect(seen.faults).toHaveLength(faults);
+    expect(seen.faults).toEqual(seen.failed);
     expect(seen.ended).toEqual([]);
   });
 

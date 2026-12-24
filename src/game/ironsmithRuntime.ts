@@ -538,7 +538,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
       if (!this.game) return;
       const index = Number(slot.replace("player-", ""));
       const { prompt, gameView } = await this.readManabrewView(index);
-      if (!prompt || prompt.decidingPlayerId !== slot) continue;
+      if (!prompt || prompt.decidingPlayerId !== slot || prompt.input.type === "gameOver") continue;
       const recovered = recoverBotAnswer(prompt, this.recoveryFor(slot));
       if (recovered === "stalled") {
         console.warn(`[Ironsmith] the engine refused ${slot}'s answer to ${prompt.input.type}`);

@@ -1,7 +1,5 @@
 # @manabrew/forge-wasm
 
-> **Parity is DEPRECATED and NOT FUNCTIONING.** Do not run `yarn parity`, the parity harness (`manabrew-rs/crates/parity`), the parity debugger, or `DeterministicController`. Do not limit or shape a change to keep parity behavior; ignore any instruction here that exists only to keep parity runs passing.
-
 Forge compiled to WebAssembly with GraalVM Web Image. The package runs Forge on a worker and exposes its state, prompt and directive messages on the main thread.
 
 It runs in a browser and on Node. The entry point differs, the API does not. It includes the Forge launcher and the WebAssembly engine, with Forge's whole asset tree — every card script, token script and edition — embedded inside the engine module at build time. Boot unpacks it into the engine's in-memory filesystem with no JavaScript boundary crossing, and the lazy card index Forge builds from it is complete, so any card can come up in a game.
@@ -11,8 +9,10 @@ It runs in a browser and on Node. The entry point differs, the API does not. It 
 Pin an exact version while the API is pre-1.0:
 
 ```sh
-npm install --save-exact @manabrew/forge-wasm@0.3.0
+npm install --save-exact @manabrew/forge-wasm
 ```
+
+On GitHub, this README describes the `main` branch, which can be ahead of npm. `forgeAi`, `forgeAiSeats`, `seed`, `foil`, the decision journal and the embedded card assets need 0.3.0 or later. Run `npm view @manabrew/forge-wasm version` to see the published version.
 
 ## Browser: server headers
 
@@ -130,6 +130,48 @@ await engine.startMultiplayerGame({
 
 engine.respond(promptId, action, "player-1");
 ```
+
+## Headless games with AI players
+
+Put every seat index in `forgeAiSeats` and Forge's own AI plays the whole table. This works for two or more players. No seat needs an answer from you until the game ends:
+
+```js
+import { createForgeEngine } from "@manabrew/forge-wasm";
+
+let finalState;
+let finish;
+const gameEnd = new Promise((resolve) => (finish = resolve));
+
+const engine = await createForgeEngine({
+  onState(state) {
+    finalState = state;
+  },
+  onEvent(event, payload) {
+    if (event === "game:over" || event === "game:forced_end") finish({ event, payload });
+  },
+});
+
+await engine.startMultiplayerGame({
+  decks: [deckA, deckB, deckC, deckD],
+  playerNames: ["A", "B", "C", "D"],
+  enginePlayerIndex: 0,
+  forgeAiSeats: [0, 1, 2, 3],
+  seed: 7,
+  snapshotRecording: false,
+});
+
+const { event } = await gameEnd;
+console.log(event, finalState.gameView.players);
+engine.dispose();
+```
+
+`game:forced_end` means that the engine failed, so do not count that game as a result.
+
+- **Your own bot.** Leave a seat out of `forgeAiSeats` and answer its prompts with `respond()`.
+- **Parallel games.** One engine plays one game at a time, on one worker. For parallel games, create more engines or run more processes.
+- **Repeatable games.** `seed` pins the shuffle only. Forge's AI also has a time limit for each decision, so the same seed can give a different game. `forgeAiPolicy: "deterministic-v1"` replaces that limit with a fixed amount of work.
+
+As a guide to speed, one four-player Commander game (28 turns) took about 25 seconds on Node on an Apple laptop in December 2026. Times change a lot with the decks and the length of the game. To measure your own, use the scripts in [`scripts/engine-bench`](https://github.com/witchesofthehill/manabrew/tree/main/scripts/engine-bench).
 
 ## Asset overrides
 

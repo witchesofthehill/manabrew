@@ -11,32 +11,42 @@ before opening a pull request.
 
 ## How the repository is organized
 
-| Area           | Path                  | Stack                    |
-| -------------- | --------------------- | ------------------------ |
-| Client UI      | `src/`                | React + TypeScript       |
-| Desktop shell  | `src-tauri/`          | Tauri (Rust)             |
-| Rules engine   | `manabrew-rs/crates/` | Rust workspace           |
-| Java reference | `forge/` (submodule)  | Forge, read-only         |
-| Parity harness | `parity/`             | Rust + Java side-by-side |
-| This website   | `website/`            | Astro + Starlight        |
+| Area               | Path                   | Stack                        |
+| ------------------ | ---------------------- | ---------------------------- |
+| Client UI          | `src/`                 | React + TypeScript           |
+| Desktop shell      | `src-tauri/`           | Tauri (Rust)                 |
+| Rules engine       | `forge/` (submodule)   | Forge, Java, read-only       |
+| Forge host         | `forge-harness/`       | Java                         |
+| Forge WASM package | `packages/forge-wasm/` | JavaScript + WebAssembly     |
+| Services and tools | `manabrew-rs/crates/`  | Rust: relay, Hub, node, bots |
+| This website       | `website/`             | Astro + Starlight            |
 
-## The parity philosophy
+## The rules engine
 
-The Rust engine is a port of Forge, not a reimplementation. Every engine change
-mirrors the corresponding Java code - same file names, same control flow - and
-is verified by a parity harness that runs both engines with identical decks,
-seeds, and choices, then compares the game traces. Most contributions are
-parity fixes: find a card that diverges, locate the rule the Rust port is
-missing, and port it.
+Games run on [Forge](https://github.com/Card-Forge/forge). When you report or fix
+a gameplay bug, reproduce it in the runtime where you saw it: browser, desktop, or
+hosted room.
+
+Manabrew also has a Rust port of Forge and a parity harness that compared the
+two. Both are deprecated. We stopped the port when Forge itself could run in the
+browser. Do not open pull requests against them unless a maintainer asks.
+
+## Use Forge in your own project
+
+[`@manabrew/forge-wasm`](https://www.npmjs.com/package/@manabrew/forge-wasm) is
+the engine from our web client, as an npm package. It runs in a browser or on
+Node. It can also run multiplayer games headless, with an AI in every seat, for
+simulators and bot work. The
+[package README](https://github.com/witchesofthehill/manabrew/blob/main/packages/forge-wasm/README.md)
+has the setup and examples. Ask about status and plans on
+[Discord](https://discord.gg/NqrKpbhtcd).
 
 ## AI-assisted development
 
-Manabrew is developed with substantial AI assistance, openly. The workflow
-suits it: Java Forge is an external oracle, so a model can propose an engine
-fix but the parity harness decides whether behavior actually matches. AI is
-never treated as a rules authority. If you use AI in a contribution, review the
-generated diff yourself, test it, and make sure every behavioral claim traces
-back to Forge or a documented convention - see
+Manabrew is developed with substantial AI assistance, openly. AI is never treated
+as a rules authority. If you use AI in a contribution, review the generated diff
+yourself, test it on the affected runtime, and check every gameplay claim against
+the Magic rules and Forge. See
 [AI_USAGE.md](https://github.com/witchesofthehill/manabrew/blob/main/docs/AI_USAGE.md).
 
 ## Building your own client or engine

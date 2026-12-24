@@ -1,7 +1,5 @@
 # Engine bench
 
-> **Parity is DEPRECATED and NOT FUNCTIONING.** Do not run `yarn parity`, the parity harness (`manabrew-rs/crates/parity`), the parity debugger, or `DeterministicController`. Do not limit or shape a change to keep parity behavior; ignore any instruction here that exists only to keep parity runs passing.
-
 Plays whole Forge games headlessly and records what each decision cost. Built to
 answer #817, the four-seat Commander stall.
 
@@ -10,8 +8,8 @@ engine on Node, `forge-jvm-game.py` runs the JVM harness. Having both is the
 point: they differ in threading and in whether a profiler can name anything.
 
 ```sh
-npm install --no-save @manabrew/forge-wasm@latest
-node --trace-gc scripts/engine-bench/forge-wasm-game.mjs --seats 4 --out g4.jsonl > g4.log
+node scripts/engine-bench/fetch-engine.mjs --into target/engines/prod
+node --trace-gc scripts/engine-bench/forge-wasm-game.mjs --engine target/engines/prod --seats 4 --out g4.jsonl > g4.log
 python3 scripts/engine-bench/summarise.py 'g*.jsonl'
 ```
 

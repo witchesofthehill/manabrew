@@ -36,6 +36,7 @@ export function PlayDeckShelf({
   const lastPlayedDeckId = usePreferencesStore((state) => state.lastPlayedDeckId);
   const lastPlayedAtByDeck = usePreferencesStore((state) => state.lastPlayedAtByDeck);
   usePreferencesStore((state) => state.ironsmithRuntimeEnabled);
+  usePreferencesStore((state) => state.parunRuntimeEnabled);
   const presetDecks = usePresetDecks();
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);

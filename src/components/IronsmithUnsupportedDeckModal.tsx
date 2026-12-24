@@ -20,7 +20,9 @@ function groupByPlayer(issues: IronsmithDeckIssue[]): Array<{
   return order.map((player) => ({ player, cards: byPlayer.get(player)! }));
 }
 export function IronsmithUnsupportedDeckModal() {
-  const issues = useGameStore((s) => s.ironsmithDeckError);
+  const deckError = useGameStore((s) => s.ironsmithDeckError);
+  const issues = deckError?.issues ?? null;
+  const engine = deckError?.engine ?? "Ironsmith";
   const dismiss = useGameStore((s) => s.dismissIronsmithDeckError);
   const groups = issues ? groupByPlayer(issues) : [];
   const multiPlayer = groups.length > 1;
@@ -30,11 +32,11 @@ export function IronsmithUnsupportedDeckModal() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GameIcon name="anvil" className="h-4 w-4 text-warning" />
-            Ironsmith can&apos;t run this deck yet
+            {engine} can&apos;t run this deck yet
           </DialogTitle>
         </DialogHeader>
         <p className="text-ui-body text-muted-foreground">
-          Ironsmith is an experimental engine with partial card support. These cards aren&apos;t
+          {engine} is an experimental engine with partial card support. These cards aren&apos;t
           implemented yet, so the match can&apos;t start. Swap them out, or pick a different engine.
         </p>
         <div className="max-h-[45dvh] space-y-3 overflow-y-auto pr-1">

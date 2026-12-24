@@ -2,6 +2,12 @@ import type { Deck } from "@/protocol/deck";
 import type { DirectiveInput, GameFormat, Prompt, PromptOutput, ProtocolError } from "@/protocol";
 import type { GameViewDto } from "@/protocol/game";
 
+export type TrustedEngineName = "Ironsmith" | "Parun";
+
+// The engine worker reads its own name to know which wasm engine to load.
+// Vite needs the name as a literal in `new Worker`, so ironsmithEngine.ts repeats it.
+export const PARUN_WORKER_NAME = "parun-engine";
+
 export interface IronsmithDeckIssue {
   playerIndex: number;
   playerName: string;

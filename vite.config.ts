@@ -243,7 +243,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    exclude: ["@/wasm/wasm", "ironsmith-wasm", "card-glint", "@jsquash/webp"],
+    exclude: ["@/wasm/wasm", "ironsmith-wasm", "parun-manabrew", "card-glint", "@jsquash/webp"],
   },
   assetsInclude: ["**/*.wasm"],
   build: {

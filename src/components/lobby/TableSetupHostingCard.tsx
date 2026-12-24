@@ -4,12 +4,14 @@ import { Label } from "@/components/ui/label";
 import { EngineMark } from "@/components/lobby/EngineMark";
 import { RECONNECT_TIMEOUT_OPTIONS } from "@/components/lobby/tableSetup.constants";
 import { cn } from "@/lib/utils";
+import type { TrustedEngineName } from "@/game";
 interface TableSetupHostingCardProps {
-  engine: "Forge" | "Ironsmith";
-  onEngineChange: (engine: "Forge" | "Ironsmith") => void;
+  engine: "Forge" | TrustedEngineName;
+  onEngineChange: (engine: "Forge" | TrustedEngineName) => void;
   isTauri: boolean;
   hostedNode: boolean;
   ironsmithEnabled: boolean;
+  parunEnabled: boolean;
   reconnectTimeoutS: number;
   onReconnectTimeoutSChange: (seconds: number) => void;
 }
@@ -19,6 +21,7 @@ export function TableSetupHostingCard({
   isTauri,
   hostedNode,
   ironsmithEnabled,
+  parunEnabled,
   reconnectTimeoutS,
   onReconnectTimeoutSChange,
 }: TableSetupHostingCardProps) {
@@ -27,7 +30,7 @@ export function TableSetupHostingCard({
     <section className="rounded-xl border bg-card/85 p-4 backdrop-blur-md">
       <h2 className="text-ui-label font-semibold">Hosting</h2>
       <div className="mt-3 space-y-4">
-        {ironsmithEnabled ? (
+        {ironsmithEnabled || parunEnabled ? (
           <details className="group rounded-lg border border-border/70 bg-muted/20">
             <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-ui-label font-medium [&::-webkit-details-marker]:hidden touch:min-h-11 touch:min-w-11">
               Engine
@@ -50,26 +53,50 @@ export function TableSetupHostingCard({
                 }
                 description="Full card support. Other players join from the lobby."
               />
-              <EngineOption
-                selected={engine === "Ironsmith"}
-                onClick={() => onEngineChange("Ironsmith")}
-                mark={<EngineMark engine="Ironsmith" className="h-3.5 w-3.5" />}
-                label="Ironsmith"
-                badge={
-                  <>
-                    <Badge variant="outline" className="text-ui-meta">
-                      trusted
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className="border-warning/40 text-ui-meta text-warning"
-                    >
-                      experimental
-                    </Badge>
-                  </>
-                }
-                description="Ironsmith WASM hosted by the table creator. Partial card support."
-              />
+              {ironsmithEnabled && (
+                <EngineOption
+                  selected={engine === "Ironsmith"}
+                  onClick={() => onEngineChange("Ironsmith")}
+                  mark={<EngineMark engine="Ironsmith" className="h-3.5 w-3.5" />}
+                  label="Ironsmith"
+                  badge={
+                    <>
+                      <Badge variant="outline" className="text-ui-meta">
+                        trusted
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="border-warning/40 text-ui-meta text-warning"
+                      >
+                        experimental
+                      </Badge>
+                    </>
+                  }
+                  description="Ironsmith WASM hosted by the table creator. Partial card support."
+                />
+              )}
+              {parunEnabled && (
+                <EngineOption
+                  selected={engine === "Parun"}
+                  onClick={() => onEngineChange("Parun")}
+                  mark={<EngineMark engine="Parun" className="h-3.5 w-3.5" />}
+                  label="Parun"
+                  badge={
+                    <>
+                      <Badge variant="outline" className="text-ui-meta">
+                        trusted
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="border-warning/40 text-ui-meta text-warning"
+                      >
+                        experimental
+                      </Badge>
+                    </>
+                  }
+                  description="Parun WASM hosted by the table creator. Two players, partial card support."
+                />
+              )}
             </div>
           </details>
         ) : (
@@ -79,11 +106,11 @@ export function TableSetupHostingCard({
             <span className="text-muted-foreground">{forgeLocation}</span>
           </div>
         )}
-        {engine === "Ironsmith" && (
+        {engine !== "Forge" && (
           <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-ui-meta text-warning">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <p>
-              Ironsmith has partial card support, so some decks may not run. The host browser runs
+              {engine} has partial card support, so some decks may not run. The host browser runs
               the game and sends each player only the information they can see.
             </p>
           </div>

@@ -4,6 +4,7 @@ import type {
   IronsmithEngineMethods,
   IronsmithInput,
   IronsmithMatchConfig,
+  TrustedEngineName,
 } from "./ironsmithEngine.types";
 import { reportClientError } from "@/lib/errorReporting";
 import { getPlatform } from "@/platform";
@@ -33,20 +34,20 @@ import type { RoomInfo, RoomMessagePayload } from "@/types/server";
 
 export type { IronsmithDeckIssue } from "./ironsmithEngine.types";
 
-const IRONSMITH_RELAY_PROTOCOL = "ironsmith-trusted";
-
 export class IronsmithUnsupportedDeckError extends Error {
+  readonly engine: TrustedEngineName;
   readonly issues: IronsmithDeckIssue[];
-  constructor(issues: IronsmithDeckIssue[]) {
+  constructor(engine: TrustedEngineName, issues: IronsmithDeckIssue[]) {
     const cards = [...new Set(issues.map((i) => i.cardName))];
     const shown = cards.slice(0, 3).join(", ");
     const rest = cards.length > 3 ? ` and ${cards.length - 3} more` : "";
     super(
       cards.length
-        ? `Ironsmith can't run this deck yet — ${cards.length} unsupported ${cards.length === 1 ? "card" : "cards"} (${shown}${rest}).`
-        : "Ironsmith can't run this deck yet.",
+        ? `${engine} can't run this deck yet — ${cards.length} unsupported ${cards.length === 1 ? "card" : "cards"} (${shown}${rest}).`
+        : `${engine} can't run this deck yet.`,
     );
     this.name = "IronsmithUnsupportedDeckError";
+    this.engine = engine;
     this.issues = issues;
   }
 }
@@ -143,6 +144,8 @@ const SYNC_CHUNK_ENTRIES = 200;
 // relay-authenticated username for this room; a seat's key lasts for its page
 // load and is replaced when that seat comes back from a reload.
 export class IronsmithTrustedGameApi implements IGameApi {
+  private readonly engineName: TrustedEngineName;
+  private readonly relayProtocol: string;
   private game: IronsmithEngine | null = null;
   // Seat only: an engine compiling the match's decks before the first sync.
   private warm: IronsmithEngine | null = null;
@@ -190,6 +193,11 @@ export class IronsmithTrustedGameApi implements IGameApi {
   private pendingInput: IronsmithInput | null = null;
   private resendPending = false;
 
+  constructor(engineName: TrustedEngineName) {
+    this.engineName = engineName;
+    this.relayProtocol = `${engineName.toLowerCase()}-trusted`;
+  }
+
   async startGame(params: StartGameParams): Promise<string> {
     const opponentDeck = params.opponentDecks?.[0] ?? params.deck;
     await this.startHost(
@@ -204,7 +212,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
       },
       new Set(["player-1"]),
     );
-    return "ironsmith";
+    return this.engineName.toLowerCase();
   }
 
   async startMultiplayerGame(params: StartMultiplayerGameParams): Promise<void> {
@@ -245,7 +253,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
   }
 
   async sendHostDirective(_directive: DirectiveInput): Promise<void> {
-    throw new Error("The Ironsmith runtime takes no host directives.");
+    throw new Error(`The ${this.engineName} runtime takes no host directives.`);
   }
 
   async sendDirective(params: SendDirectiveParams): Promise<void> {
@@ -303,7 +311,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
   }
 
   private spawnEngine(): IronsmithEngine {
-    const engine: IronsmithEngine = new IronsmithEngine((error) => {
+    const engine: IronsmithEngine = new IronsmithEngine(this.engineName, (error) => {
       if (this.warm === engine) this.warm = null;
       if (this.game !== engine) return;
       reportClientError(error, "engine-worker");
@@ -336,7 +344,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
 
   private assertGeneration(generation: number): void {
     if (generation !== this.generation) {
-      throw new DOMException("Ironsmith game ended", "AbortError");
+      throw new DOMException(`${this.engineName} game ended`, "AbortError");
     }
   }
 
@@ -345,9 +353,9 @@ export class IronsmithTrustedGameApi implements IGameApi {
     ...args: Parameters<IronsmithEngineMethods[K]>
   ): Promise<Awaited<ReturnType<IronsmithEngineMethods[K]>>> {
     const game = this.game;
-    if (!game) throw new Error("Ironsmith game is not initialized");
+    if (!game) throw new Error(`${this.engineName} game is not initialized`);
     const result = await game.call(method, ...args);
-    if (game !== this.game) throw new DOMException("Ironsmith game ended", "AbortError");
+    if (game !== this.game) throw new DOMException(`${this.engineName} game ended`, "AbortError");
     return result;
   }
 
@@ -397,7 +405,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
         this.assertGeneration(generation);
       }
       const issues = await this.callEngine("start", config, true);
-      if (issues) throw new IronsmithUnsupportedDeckError(issues);
+      if (issues) throw new IronsmithUnsupportedDeckError(this.engineName, issues);
     } catch (error) {
       game.dispose();
       if (this.game === game) this.game = null;
@@ -427,10 +435,10 @@ export class IronsmithTrustedGameApi implements IGameApi {
     }
     if (!this.hostPlayerSlot) {
       await this.sendRelayHello();
-      throw new Error("Ironsmith host relay is not ready yet; try again in a moment.");
+      throw new Error(`${this.engineName} host relay is not ready yet; try again in a moment.`);
     }
     if (!(await this.sendToHost(input))) {
-      throw new Error("Ironsmith private relay is not ready yet; try again in a moment.");
+      throw new Error(`${this.engineName} private relay is not ready yet; try again in a moment.`);
     }
     this.assertGeneration(generation);
     this.pendingInput = input;
@@ -858,12 +866,12 @@ export class IronsmithTrustedGameApi implements IGameApi {
     prompt: Prompt | null;
     error: ProtocolError | null;
   }> {
-    if (!this.game) throw new Error("Ironsmith game is not initialized");
+    if (!this.game) throw new Error(`${this.engineName} game is not initialized`);
     const view = await this.callEngine("view", viewer);
     const rawGameView = view.state?.gameView;
     const gameView = rawGameView ? this.applyKnownPlayerStatuses(rawGameView) : null;
     if (!gameView) {
-      throw new Error("Ironsmith WASM did not return a Manabrew game view");
+      throw new Error(`${this.engineName} WASM did not return a Manabrew game view`);
     }
     return {
       state: { gameView },
@@ -876,7 +884,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
   private async readPublicState(): Promise<{ gameView: GameViewDto }> {
     const state = await this.callEngine("publicState");
     if (state?.gameView) return { gameView: this.applyKnownPlayerStatuses(state.gameView) };
-    throw new Error("Ironsmith WASM did not return a public Manabrew game view");
+    throw new Error(`${this.engineName} WASM did not return a public Manabrew game view`);
   }
 
   private applyKnownPlayerStatuses(gameView: GameViewDto): GameViewDto {
@@ -908,7 +916,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
   ): Promise<void> {
     const generation = this.generation;
     const envelope = message.state;
-    if (!isRoomRelayProtocol<IronsmithRoomRelayPayload>(envelope, IRONSMITH_RELAY_PROTOCOL)) {
+    if (!isRoomRelayProtocol<IronsmithRoomRelayPayload>(envelope, this.relayProtocol)) {
       return;
     }
     const relayPayload = envelope.payload;
@@ -928,7 +936,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
         if (!this.versionMismatchReported) {
           this.versionMismatchReported = true;
           getPlatform().events.emit("game:fatal", {
-            message: "Every player needs the same Manabrew version to play an Ironsmith game.",
+            message: `Every player needs the same Manabrew version to play a ${this.engineName} game.`,
           });
         }
         return;
@@ -1058,7 +1066,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
     const fromPlayer = this.localPlayerSlot ?? undefined;
     await getPlatform().server?.sendRoomMessage(
       createRoomRelayEnvelope({
-        protocol: IRONSMITH_RELAY_PROTOCOL,
+        protocol: this.relayProtocol,
         fromPlayer,
         targetPlayer: targetPlayer
           ? this.playerNames[this.playerSlots.indexOf(targetPlayer)]
@@ -1072,7 +1080,7 @@ export class IronsmithTrustedGameApi implements IGameApi {
   private async ownKeyPair(): Promise<CryptoKeyPair | null> {
     if (typeof crypto === "undefined" || !crypto.subtle) {
       throw new Error(
-        "Ironsmith trusted multiplayer requires Web Crypto in a secure context. Use HTTPS, localhost, or a browser that exposes crypto.subtle.",
+        `${this.engineName} trusted multiplayer requires Web Crypto in a secure context. Use HTTPS, localhost, or a browser that exposes crypto.subtle.`,
       );
     }
     this.keyPairPromise ??= crypto.subtle

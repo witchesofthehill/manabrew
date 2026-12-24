@@ -25,6 +25,7 @@ export {
 export { ManualTabletopGameApi } from "./manualTabletopApi";
 export { IronsmithTrustedGameApi, IronsmithUnsupportedDeckError } from "./ironsmithRuntime";
 export type { IronsmithDeckIssue } from "./ironsmithRuntime";
+export type { TrustedEngineName } from "./ironsmithEngine.types";
 export {
   applyManualTabletopAction,
   getActiveManualRoomHost,

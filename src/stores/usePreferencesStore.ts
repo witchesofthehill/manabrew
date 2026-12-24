@@ -137,6 +137,8 @@ export interface PreferencesState {
   // where the real wasm is bundled.
   ironsmithRuntimeEnabled: boolean;
   setIronsmithRuntimeEnabled: (value: boolean) => void;
+  parunRuntimeEnabled: boolean;
+  setParunRuntimeEnabled: (value: boolean) => void;
 
   // P2P game traffic. Every player must opt in or the room stays on the relay.
   directTransport: boolean;
@@ -223,6 +225,7 @@ const PERSISTED_PREFERENCE_KEYS = [
   "preloadCardImages",
   "chooseOrderOnMultipleTriggers",
   "ironsmithRuntimeEnabled",
+  "parunRuntimeEnabled",
   "directTransport",
   "aiController",
   "hideAccountSaveNudge",
@@ -396,6 +399,8 @@ export const usePreferencesStore = create<PreferencesState>()(
 
           ironsmithRuntimeEnabled: false,
           setIronsmithRuntimeEnabled: (ironsmithRuntimeEnabled) => set({ ironsmithRuntimeEnabled }),
+          parunRuntimeEnabled: false,
+          setParunRuntimeEnabled: (parunRuntimeEnabled) => set({ parunRuntimeEnabled }),
 
           directTransport: false,
           setDirectTransport: (directTransport) => set({ directTransport }),

@@ -1,8 +1,9 @@
 import { workerError } from "@/lib/workerError";
-import type {
-  IronsmithEngineMethods,
-  IronsmithEngineRequest,
-  IronsmithEngineResponse,
+import {
+  type IronsmithEngineMethods,
+  type IronsmithEngineRequest,
+  type IronsmithEngineResponse,
+  type TrustedEngineName,
 } from "./ironsmithEngine.types";
 
 export class IronsmithEngine {
@@ -14,11 +15,20 @@ export class IronsmithEngine {
     { resolve(value: unknown): void; reject(error: Error): void }
   >();
 
-  constructor(onFailure: (error: Error) => void) {
-    this.worker = new Worker(new URL("../workers/ironsmith.worker.ts", import.meta.url), {
-      type: "module",
-      name: "ironsmith-engine",
-    });
+  private readonly engineName: TrustedEngineName;
+
+  constructor(engineName: TrustedEngineName, onFailure: (error: Error) => void) {
+    this.engineName = engineName;
+    this.worker =
+      engineName === "Parun"
+        ? new Worker(new URL("../workers/ironsmith.worker.ts", import.meta.url), {
+            type: "module",
+            name: "parun-engine",
+          })
+        : new Worker(new URL("../workers/ironsmith.worker.ts", import.meta.url), {
+            type: "module",
+            name: "ironsmith-engine",
+          });
     this.worker.onmessage = (event: MessageEvent<IronsmithEngineResponse>) => {
       const response = event.data;
       const pending = this.pending.get(response.id);
@@ -42,7 +52,7 @@ export class IronsmithEngine {
     };
     this.worker.onmessageerror = () => {
       if (this.failure) return;
-      const error = new Error("Ironsmith worker message could not be decoded");
+      const error = new Error(`${this.engineName} worker message could not be decoded`);
       this.dispose(error);
       onFailure(error);
     };
@@ -67,7 +77,7 @@ export class IronsmithEngine {
     return value as Awaited<ReturnType<IronsmithEngineMethods[K]>>;
   }
 
-  dispose(error: Error = new DOMException("Ironsmith game ended", "AbortError")): void {
+  dispose(error: Error = new DOMException(`${this.engineName} game ended`, "AbortError")): void {
     if (this.failure) return;
     this.failure = error;
     this.worker.terminate();

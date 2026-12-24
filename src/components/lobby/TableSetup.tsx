@@ -21,6 +21,7 @@ import { forgeWasmNeedsValidation, useForgeWasmHostingEnabled } from "@/lib/forg
 import { validateForgeWasm } from "@/game/forgeWasmValidation";
 import { cn } from "@/lib/utils";
 import { IRONSMITH_WASM_AVAILABLE } from "@/game/ironsmithWasmAvailable";
+import type { TrustedEngineName } from "@/game";
 import { DEFAULT_RECONNECT_TIMEOUT_S } from "@/types/server";
 import type { GameFormat, RoomPlayerInfo } from "@/types/server";
 interface TableSetupProps {
@@ -35,10 +36,16 @@ export function TableSetup({ username, onClose, onCreatingChange }: TableSetupPr
   const ironsmithOptedIn = usePreferencesStore((s) => s.ironsmithRuntimeEnabled);
   const ironsmithEnabled =
     isFeatureEnabled("ironsmithRuntime") && IRONSMITH_WASM_AVAILABLE && ironsmithOptedIn;
+  const parunOptedIn = usePreferencesStore((s) => s.parunRuntimeEnabled);
+  const parunEnabled = isFeatureEnabled("parunRuntime") && parunOptedIn;
   const forgeWasm = useForgeWasmHostingEnabled();
   const hostedNode = isTauri ? !forgeRoomAvailable : !forgeWasm;
-  const [selectedEngine, setEngine] = useState<"Forge" | "Ironsmith">("Forge");
-  const engine = ironsmithEnabled ? selectedEngine : "Forge";
+  const [selectedEngine, setEngine] = useState<"Forge" | TrustedEngineName>("Forge");
+  const engine =
+    (selectedEngine === "Ironsmith" && ironsmithEnabled) ||
+    (selectedEngine === "Parun" && parunEnabled)
+      ? selectedEngine
+      : "Forge";
   const [format, setFormat] = useState<GameFormat>(
     () => usePreferencesStore.getState().lastRoomSetup?.format ?? "Commander",
   );
@@ -69,7 +76,7 @@ export function TableSetup({ username, onClose, onCreatingChange }: TableSetupPr
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const maxPlayers = matchPlayersOverride ?? defaultMatchPlayers(format);
+  const maxPlayers = engine === "Parun" ? 2 : (matchPlayersOverride ?? defaultMatchPlayers(format));
   const defaultName = `${username ?? `Player`}'s Table`;
   const disabledReason = connected ? null : "Connect to multiplayer to open a table.";
   const onNode = engine === "Forge" && hostedNode;
@@ -225,6 +232,7 @@ export function TableSetup({ username, onClose, onCreatingChange }: TableSetupPr
               isTauri={isTauri}
               hostedNode={hostedNode}
               ironsmithEnabled={ironsmithEnabled}
+              parunEnabled={parunEnabled}
               reconnectTimeoutS={reconnectTimeoutS}
               onReconnectTimeoutSChange={setReconnectTimeoutS}
             />

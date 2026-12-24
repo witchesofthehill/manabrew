@@ -29,6 +29,7 @@ function csv(value: string | null) {
 export function DeckHubDiscover({ onOpen }: DeckHubDiscoverProps) {
   const shortTouch = useIsShortTouchScreen();
   const ironsmithRuntimeOn = usePreferencesStore((state) => state.ironsmithRuntimeEnabled);
+  const parunRuntimeOn = usePreferencesStore((state) => state.parunRuntimeEnabled);
   const accountsEnabled = isFeatureEnabled("accounts");
   const [searchParams, setSearchParams] = useSearchParams();
   const querySearch = searchParams.get("q") ?? "";
@@ -146,7 +147,7 @@ export function DeckHubDiscover({ onOpen }: DeckHubDiscoverProps) {
 
   useEffect(() => {
     void fetchEntries({ ...entryParams, page: 1 });
-  }, [entryParams, fetchEntries, ironsmithRuntimeOn, refreshKey, viewerAccountId]);
+  }, [entryParams, fetchEntries, ironsmithRuntimeOn, parunRuntimeOn, refreshKey, viewerAccountId]);
 
   function changeFilters(patch: Partial<DeckHubDiscoveryFilters>) {
     if (patch.favorites && (!accountsEnabled || !signedIn)) {

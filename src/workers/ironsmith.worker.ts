@@ -1,5 +1,3 @@
-import initIronsmith, { WasmGame } from "ironsmith-wasm";
-import ironsmithWasmModuleUrl from "ironsmith-wasm/ironsmith_bg.wasm?url";
 import type { WasmManabot } from "@/wasm/wasm";
 import type {
   IronsmithDeckIssue,
@@ -8,10 +6,11 @@ import type {
   IronsmithEngineResponse,
   IronsmithViewResult,
 } from "@/game/ironsmithEngine.types";
+import { PARUN_WORKER_NAME } from "@/game/ironsmithEngine.types";
 import type { DirectiveInput, PromptOutput } from "@/protocol";
 import type { GameViewDto } from "@/protocol/game";
 
-type IronsmithWasmGame = InstanceType<typeof WasmGame> & {
+interface EngineGame {
   validateManabrewMatchConfig(config: unknown): { valid?: boolean; issues?: IronsmithDeckIssue[] };
   startManabrewMatch(config: unknown): unknown;
   registerManabrewDeckSources(decks: unknown): unknown;
@@ -19,21 +18,35 @@ type IronsmithWasmGame = InstanceType<typeof WasmGame> & {
   manabrewPublicState(): { gameView?: GameViewDto };
   manabrewRespond(player: number, promptId: number, output: PromptOutput): IronsmithViewResult;
   manabrewApplyDirective(player: number, directive: DirectiveInput): IronsmithViewResult;
-};
+}
 
 const bots = new Map<string, WasmManabot>();
-let game: IronsmithWasmGame;
+let game: EngineGame;
 let initialized: Promise<void> | null = null;
 let work = Promise.resolve();
 const realm = globalThis as unknown as {
+  name: string;
   postMessage(message: IronsmithEngineResponse): void;
   onmessage: (event: MessageEvent<IronsmithEngineRequest>) => void;
 };
 
+async function loadGame(): Promise<EngineGame> {
+  if (realm.name === PARUN_WORKER_NAME) {
+    const { default: loadParun } = await import("parun-manabrew");
+    return (await loadParun()) as unknown as EngineGame;
+  }
+  const [{ default: initIronsmith, WasmGame }, { default: moduleUrl }] = await Promise.all([
+    import("ironsmith-wasm"),
+    import("ironsmith-wasm/ironsmith_bg.wasm?url"),
+  ]);
+  await initIronsmith({ module_or_path: moduleUrl });
+  return new WasmGame() as unknown as EngineGame;
+}
+
 async function initialize(): Promise<void> {
-  initialized ??= initIronsmith({ module_or_path: ironsmithWasmModuleUrl })
-    .then(() => {
-      game = new WasmGame() as IronsmithWasmGame;
+  initialized ??= loadGame()
+    .then((loaded) => {
+      game = loaded;
     })
     .catch((error) => {
       initialized = null;

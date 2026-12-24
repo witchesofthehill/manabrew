@@ -843,6 +843,30 @@ export default function Settings() {
               </PreferenceCard>
             )}
 
+            {isFeatureEnabled("parunRuntime") && (
+              <PreferenceCard
+                title={`Parun engine (experimental)`}
+                description={`Adds the experimental Parun engine as a Create Room option. Two players only, card support is partial, and the first game downloads about 20 MB. Off by default.`}
+              >
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant={prefs.parunRuntimeEnabled ? "selected" : "outline"}
+                    size="sm"
+                    onClick={() => prefs.setParunRuntimeEnabled(true)}
+                  >
+                    On
+                  </Button>
+                  <Button
+                    variant={!prefs.parunRuntimeEnabled ? "selected" : "outline"}
+                    size="sm"
+                    onClick={() => prefs.setParunRuntimeEnabled(false)}
+                  >
+                    Off
+                  </Button>
+                </div>
+              </PreferenceCard>
+            )}
+
             <PreferenceCard
               title={`AI opponent`}
               description={`Choose who pilots computer opponents in Forge games. ManaBot is fast. Forge bot makes stronger decisions, but can take 10+ seconds per bot on large Commander boards.`}

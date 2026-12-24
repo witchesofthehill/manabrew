@@ -1,9 +1,12 @@
-import { isIronsmithRuntimeEnabled } from "@/game/runtimeRegistry";
+import { isIronsmithRuntimeEnabled, isParunRuntimeEnabled } from "@/game/runtimeRegistry";
 import { usePresetDecksStore } from "@/stores/usePresetDecksStore";
 import type { EngineKind } from "@/protocol";
 
 export function availableEngines(): EngineKind[] {
-  return isIronsmithRuntimeEnabled() ? ["Forge", "Ironsmith"] : ["Forge"];
+  const engines: EngineKind[] = ["Forge"];
+  if (isIronsmithRuntimeEnabled()) engines.push("Ironsmith");
+  if (isParunRuntimeEnabled()) engines.push("Parun");
+  return engines;
 }
 
 export function supportsAvailableEngine(engines: EngineKind[] | undefined | null): boolean {

@@ -6,7 +6,8 @@ import { IronsmithTrustedGameApi } from "./ironsmithRuntime";
 import { ManualTabletopGameApi } from "./manualTabletopApi";
 import type { GameRuntime, GameRuntimeCapabilities, GameRuntimeKind } from "./runtime.types";
 const manualTabletopApi = new ManualTabletopGameApi();
-const ironsmithApi = new IronsmithTrustedGameApi();
+const ironsmithApi = new IronsmithTrustedGameApi("Ironsmith");
+const parunApi = new IronsmithTrustedGameApi("Parun");
 let selectedRuntimeKind: GameRuntimeKind = "manabrew";
 function getPlatformGameCapabilities(): GameRuntimeCapabilities {
   const platform = getPlatform();
@@ -49,6 +50,12 @@ const ironsmithRuntime: GameRuntime = {
   },
   api: ironsmithApi,
 };
+const parunRuntime: GameRuntime = {
+  kind: "parun",
+  label: `Parun trusted`,
+  capabilities: ironsmithRuntime.capabilities,
+  api: parunApi,
+};
 // Ironsmith is experimental and opt-in: it needs the compile flag, a bundled
 // wasm, AND the user's Settings toggle. Resolved dynamically (not baked into the
 // map) so flipping the Settings toggle takes effect without a reload.
@@ -59,14 +66,19 @@ export function isIronsmithRuntimeEnabled(): boolean {
     usePreferencesStore.getState().ironsmithRuntimeEnabled
   );
 }
+export function isParunRuntimeEnabled(): boolean {
+  return isFeatureEnabled("parunRuntime") && usePreferencesStore.getState().parunRuntimeEnabled;
+}
 const runtimes: Record<GameRuntimeKind, GameRuntime | null> = {
   manabrew: manabrewRuntime,
   ironsmith: ironsmithRuntime,
+  parun: parunRuntime,
   "manual-tabletop": manualTabletopRuntime,
   forge: null,
 };
 function resolveRuntime(kind: GameRuntimeKind): GameRuntime | null {
   if (kind === "ironsmith" && !isIronsmithRuntimeEnabled()) return null;
+  if (kind === "parun" && !isParunRuntimeEnabled()) return null;
   return runtimes[kind];
 }
 export function getAvailableGameRuntimes(): GameRuntime[] {

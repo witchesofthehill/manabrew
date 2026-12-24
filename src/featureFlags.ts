@@ -12,6 +12,9 @@ export const featureFlags = {
   // in via Settings (`ironsmithRuntimeEnabled`) — the experimental engine ships
   // dark in prod by default.
   ironsmithRuntime: true,
+  // Parun (parun-mtg/parun) runs in the same trusted runtime as Ironsmith, from
+  // the `parun-manabrew` package. Also off until the user opts in via Settings.
+  parunRuntime: true,
   deckHub: true,
   // Hub accounts (OAuth + email sign-in, deck ownership). Desktop never uses the
   // `WEB_APP_URL` redirect: an OAuth start with `client: "desktop"` ends on the

@@ -138,6 +138,7 @@
     "lucide-react": "^0.574.0",
     "next-themes": "^0.4.6",
     "onnxruntime-web": "1.22.0",
+    "parun-manabrew": "https://github.com/parun-mtg/parun/releases/download/v0.2026.12.23/parun-manabrew-0.2026.12.23.tgz",
     "pixi-filters": "^6.1.5",
     "pixi.js": "^8.18.1",
     "react": "^19.2.0",

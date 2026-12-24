@@ -599,4 +599,5 @@ pub enum EngineKind {
     Manabrew,
     Forge,
     Ironsmith,
+    Parun,
 }

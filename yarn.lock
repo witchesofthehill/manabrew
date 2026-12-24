@@ -4268,6 +4268,10 @@ parse5@^7.2.1:
   dependencies:
     entities "^6.0.0"
 
+"parun-manabrew@https://github.com/parun-mtg/parun/releases/download/v0.2026.12.23/parun-manabrew-0.2026.12.23.tgz":
+  version "2026.12.23"
+  resolved "https://github.com/parun-mtg/parun/releases/download/v0.2026.12.23/parun-manabrew-0.2026.12.23.tgz#e81ead9e965a64fe404bf09d5bfe0343973550a5"
+
 path-exists@^4.0.0:
   version "4.0.0"
   resolved "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz"

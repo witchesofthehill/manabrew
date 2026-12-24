@@ -433,10 +433,12 @@ impl Room {
     }
 
     /// Whether every seat runs its own copy of the game, so any seat can take
-    /// over from a lost host. Ironsmith replicates its engine through a shared
+    /// over from a lost host. Ironsmith and Parun replicate their engine through a shared
     /// transcript; the other engines live only on the seat that started them.
     pub fn engine_survives_host_loss(&self) -> bool {
-        self.engine == EngineKind::Ironsmith && !self.hosted && self.limited_session_id.is_none()
+        matches!(self.engine, EngineKind::Ironsmith | EngineKind::Parun)
+            && !self.hosted
+            && self.limited_session_id.is_none()
     }
 
     /// Moves the host role to the first connected human seat other than the

@@ -8,7 +8,7 @@ import type {
 import type { CardDto, GameViewDto, PlayerDto } from "@/protocol/game";
 import type { Deck } from "@/protocol/deck";
 import type { EngineKind, GameFormat } from "@/types/server";
-import type { IronsmithDeckIssue } from "@/game";
+import type { IronsmithDeckIssue, TrustedEngineName } from "@/game";
 import type { GameViewTransition } from "@/lib/gameViewTransitions";
 import type { SinglePlayerSetup } from "@/game/singlePlayerSetup";
 
@@ -77,7 +77,7 @@ export interface GameState {
   /** Set when an Ironsmith match can't start because the deck contains cards the
    *  runtime doesn't implement yet. Drives the unsupported-deck modal, shown
    *  instead of a raw error toast. Cleared on dismiss and on the next start. */
-  ironsmithDeckError: IronsmithDeckIssue[] | null;
+  ironsmithDeckError: { engine: TrustedEngineName; issues: IronsmithDeckIssue[] } | null;
   dismissIronsmithDeckError: () => void;
   /** Card-image prefetch progress shown on the loading screen. Reset to
    *  null between games. Populated while the start-game flow is fetching

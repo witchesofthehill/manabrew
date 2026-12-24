@@ -74,6 +74,7 @@ export function roomEngineLabel(
     return roomIsNodeHosted ? "forge-hosted" : "forge-remote";
   }
   if (engine === "Ironsmith") return "ironsmith";
+  if (engine === "Parun") return "parun";
   return localEngineLabel();
 }
 

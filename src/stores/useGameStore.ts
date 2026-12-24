@@ -466,10 +466,20 @@ export const useGameStore = create<GameState>()(
         });
         const runtimeKind =
           setup?.runtimeKind ??
-          (requestedEngine === "Ironsmith" ? "ironsmith" : getSelectedGameRuntimeKind());
+          (requestedEngine === "Ironsmith"
+            ? "ironsmith"
+            : requestedEngine === "Parun"
+              ? "parun"
+              : getSelectedGameRuntimeKind());
         const launchEngine =
           requestedEngine ??
-          (runtimeKind === "ironsmith" ? "Ironsmith" : purpose === "manual" ? "Manabrew" : "Forge");
+          (runtimeKind === "ironsmith"
+            ? "Ironsmith"
+            : runtimeKind === "parun"
+              ? "Parun"
+              : purpose === "manual"
+                ? "Manabrew"
+                : "Forge");
         const launchOpponents =
           opponentDecks?.length || runtimeKind === "manual-tabletop"
             ? (opponentDecks ?? [])
@@ -522,7 +532,7 @@ export const useGameStore = create<GameState>()(
           });
           console.error("[store] Failed to start game:", e);
           if (e instanceof IronsmithUnsupportedDeckError) {
-            set({ ironsmithDeckError: e.issues });
+            set({ ironsmithDeckError: { engine: e.engine, issues: e.issues } });
           } else {
             toast.error(e instanceof Error ? e.message : `Failed to start game`);
           }
@@ -543,7 +553,11 @@ export const useGameStore = create<GameState>()(
           if (!player) return false;
           selectGameRuntime(
             singlePlayerSetup.runtimeKind ??
-              (singlePlayerSetup.engine === "Ironsmith" ? "ironsmith" : "manabrew"),
+              (singlePlayerSetup.engine === "Ironsmith"
+                ? "ironsmith"
+                : singlePlayerSetup.engine === "Parun"
+                  ? "parun"
+                  : "manabrew"),
           );
           return await get().startGame(
             purpose,
@@ -755,7 +769,11 @@ export const useGameStore = create<GameState>()(
             });
           }
           const runtime =
-            engine === "Ironsmith" ? selectGameRuntime("ironsmith") : resetSelectedGameRuntime();
+            engine === "Ironsmith"
+              ? selectGameRuntime("ironsmith")
+              : engine === "Parun"
+                ? selectGameRuntime("parun")
+                : resetSelectedGameRuntime();
           set({ debugInfo: "Starting engine..." });
           const serverState = useServerStore.getState();
           const engineLabel = roomEngineLabel(
@@ -802,7 +820,7 @@ export const useGameStore = create<GameState>()(
           clearActiveGameSession();
           console.error("[store] Failed to start multiplayer game:", e);
           if (e instanceof IronsmithUnsupportedDeckError) {
-            set({ ironsmithDeckError: e.issues });
+            set({ ironsmithDeckError: { engine: e.engine, issues: e.issues } });
           } else {
             toast.error(e instanceof Error ? e.message : `Failed to start multiplayer game`);
           }

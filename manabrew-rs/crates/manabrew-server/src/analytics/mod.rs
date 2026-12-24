@@ -127,6 +127,13 @@ pub fn game_started_event(started: &StartedGame) -> AnalyticsEvent {
     let players = started
         .player_order
         .iter()
+        .filter(|username| {
+            !started
+                .room_info
+                .external_seats
+                .iter()
+                .any(|seat| &seat.name == *username)
+        })
         .map(|username| {
             let deck = started
                 .player_decks

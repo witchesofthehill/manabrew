@@ -4,8 +4,9 @@ use std::time::Instant;
 use crate::chat::ChatHistory;
 use crate::error::ServerError;
 use crate::protocol::{
-    DraftConfig, EngineKind, GameFormat, PlayerDeckInfo, RematchInfo, RematchIntent, RoomInfo,
-    RoomPlayerInfo, RoomStatus, SealedConfig, TransportEndpoint, TransportMember,
+    DraftConfig, EngineKind, ExternalSeat, GameFormat, PlayerDeckInfo, RematchInfo, RematchIntent,
+    RoomInfo, RoomPlayerInfo, RoomStatus, SealedConfig, TransportEndpoint, TransportMember,
+    EXTERNAL_SEAT_NAME_MAX_CHARS, HOSTED_BY_MAX_CHARS,
 };
 use crate::replay::GameReplayCache;
 use manabrew_protocol::deck_dto::Deck;
@@ -40,6 +41,8 @@ pub struct Room {
     pub host_username: String,
     pub hosted: bool,
     pub official: bool,
+    pub hosted_by: Option<String>,
+    pub external_seats: Vec<ExternalSeat>,
     pub password: Option<String>,
     pub allow_spectators: bool,
     pub max_players: u8,
@@ -127,6 +130,8 @@ impl Room {
             host_username,
             hosted: !host_plays,
             official,
+            hosted_by: None,
+            external_seats: Vec::new(),
             allow_spectators: password.is_none(),
             password,
             max_players,
@@ -172,7 +177,67 @@ impl Room {
     }
 
     pub fn is_full(&self) -> bool {
-        self.players.len() >= self.max_players as usize
+        self.seated_count() >= self.max_players as usize
+    }
+
+    pub fn seated_count(&self) -> usize {
+        self.players.len() + self.external_seats.len()
+    }
+
+    fn seat_taken(&self, index: u8) -> bool {
+        self.players.iter().any(|seat| seat.seat_index == index)
+            || self
+                .external_seats
+                .iter()
+                .any(|seat| seat.seat_index == index)
+    }
+
+    /// Checks and stores the seats held outside the relay. Their names go to
+    /// the engine in `player_order`, so they may not collide with a seated
+    /// username or with each other.
+    pub fn set_external_seats(&mut self, seats: Vec<ExternalSeat>) -> Result<(), ServerError> {
+        let invalid = |message: &str| Err(ServerError::InvalidSeatAssignment(message.into()));
+        if self.players.len() + seats.len() > self.max_players as usize {
+            return invalid("External seats exceed the room's capacity");
+        }
+        let mut cleaned: Vec<ExternalSeat> = Vec::with_capacity(seats.len());
+        for seat in seats {
+            let name = seat.name.trim().to_string();
+            if name.is_empty()
+                || name.chars().count() > EXTERNAL_SEAT_NAME_MAX_CHARS
+                || name.chars().any(char::is_control)
+            {
+                return invalid("External seat names must be 1 to 32 printable characters");
+            }
+            if seat.seat_index >= self.max_players
+                || self.players.iter().any(|p| p.seat_index == seat.seat_index)
+                || cleaned.iter().any(|s| s.seat_index == seat.seat_index)
+            {
+                return invalid("External seats must take free seats inside the room");
+            }
+            if self.players.iter().any(|p| p.username == name)
+                || cleaned.iter().any(|s| s.name == name)
+            {
+                return invalid("External seat names must differ from every seated name");
+            }
+            cleaned.push(ExternalSeat {
+                seat_index: seat.seat_index,
+                name,
+            });
+        }
+        self.external_seats = cleaned;
+        Ok(())
+    }
+
+    /// The engine's seats: relay players first, then the external ones in seat
+    /// order. A host maps external players by name, never by position.
+    pub fn game_player_order(&self) -> Vec<String> {
+        let mut external = self.external_seats.clone();
+        external.sort_by_key(|seat| seat.seat_index);
+        self.player_usernames()
+            .into_iter()
+            .chain(external.into_iter().map(|seat| seat.name))
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -187,33 +252,43 @@ impl Room {
     }
 
     pub fn reset_lobby_settings(&mut self) {
-        if self.draft_config.is_none() && self.sealed_config.is_none() {
+        if self.draft_config.is_none() && self.sealed_config.is_none() && !self.engine.is_bridged()
+        {
             self.format = GameFormat::Any;
             self.set_max_players(4);
         }
     }
 
     pub fn set_max_players(&mut self, max_players: u8) {
-        self.max_players = max_players.max(self.players.len() as u8).clamp(2, 8);
+        self.max_players = max_players.max(self.seated_count() as u8).clamp(2, 8);
+        let max_players = self.max_players;
         let mut occupied = self
             .players
             .iter()
-            .filter(|seat| seat.seat_index < self.max_players)
-            .fold(0u8, |occupied, seat| occupied | (1 << seat.seat_index));
-        for seat in &mut self.players {
-            if seat.seat_index >= self.max_players {
-                seat.seat_index = (0..self.max_players)
-                    .find(|index| occupied & (1 << *index) == 0)
+            .map(|seat| seat.seat_index)
+            .chain(self.external_seats.iter().map(|seat| seat.seat_index))
+            .filter(|index| *index < max_players)
+            .fold(0u8, |occupied, index| occupied | (1 << index));
+        let mut next_free = |index: &mut u8| {
+            if *index >= max_players {
+                *index = (0..max_players)
+                    .find(|free| occupied & (1 << *free) == 0)
                     .unwrap();
-                occupied |= 1 << seat.seat_index;
+                occupied |= 1 << *index;
             }
+        };
+        for seat in &mut self.players {
+            next_free(&mut seat.seat_index);
+        }
+        for seat in &mut self.external_seats {
+            next_free(&mut seat.seat_index);
         }
     }
 
     pub fn all_ready(&self) -> bool {
         let min_players = if self.is_limited_session() { 1 } else { 2 };
         let controller_id = self.controller_id();
-        self.players.len() >= min_players
+        self.seated_count() >= min_players
             && self
                 .players
                 .iter()
@@ -234,6 +309,11 @@ impl Room {
         if self.players.iter().any(|p| p.player_id == player_id) {
             return Err(ServerError::AlreadyInRoom(self.room_id.clone()));
         }
+        if self.external_seats.iter().any(|seat| seat.name == username) {
+            return Err(ServerError::InvalidSeatAssignment(format!(
+                "{username} already holds a seat here through the host's server"
+            )));
+        }
         let seat_index = match seat_index {
             Some(index) if index >= self.max_players => {
                 return Err(ServerError::InvalidSeatAssignment(format!(
@@ -241,14 +321,14 @@ impl Room {
                     self.max_players
                 )));
             }
-            Some(index) if self.players.iter().any(|seat| seat.seat_index == index) => {
+            Some(index) if self.seat_taken(index) => {
                 return Err(ServerError::InvalidSeatAssignment(format!(
                     "Seat {index} is occupied"
                 )));
             }
             Some(index) => index,
             None => (0..self.max_players)
-                .find(|index| self.players.iter().all(|seat| seat.seat_index != *index))
+                .find(|index| !self.seat_taken(*index))
                 .ok_or_else(|| ServerError::RoomFull(self.room_id.clone()))?,
         };
         self.players.push(RoomSlot {
@@ -539,6 +619,21 @@ impl Room {
             .collect()
     }
 
+    /// A host's own description of itself. The relay cannot check it, so an
+    /// official room, which the relay can vouch for, never carries one.
+    pub fn set_hosted_by(&mut self, label: Option<String>) {
+        self.hosted_by = label
+            .filter(|_| self.hosted && !self.official)
+            .map(|label| {
+                label
+                    .trim()
+                    .chars()
+                    .take(HOSTED_BY_MAX_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|label| !label.is_empty());
+    }
+
     pub fn to_room_info(&self) -> RoomInfo {
         RoomInfo {
             room_id: self.room_id.clone(),
@@ -547,6 +642,8 @@ impl Room {
             host: self.host_username(),
             hosted: self.hosted,
             official: self.official,
+            hosted_by: self.hosted_by.clone(),
+            external_seats: self.external_seats.clone(),
             password_protected: self.password.is_some(),
             allow_spectators: self.allow_spectators,
             can_spectate: self.can_spectate(),

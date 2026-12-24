@@ -2,7 +2,11 @@ import { useState } from "react";
 import { boardBackgroundUrl } from "@/pixi/board/boardBackgrounds";
 import { LibraryBig, LogOut, Swords } from "lucide-react";
 import { OpenTableSeats } from "@/components/lobby/OpenTableSeats";
-import { tableController, tableStartsAutomatically } from "@/components/lobby/tables.utils";
+import {
+  seatedPlayers,
+  tableController,
+  tableStartsAutomatically,
+} from "@/components/lobby/tables.utils";
 import { TableRoomHeader } from "@/components/lobby/TableRoomHeader";
 import { InvitePlayersDialog } from "@/components/lobby/InvitePlayersDialog";
 import { Button } from "@/components/ui/button";
@@ -50,8 +54,10 @@ export function TableRoom({
   const myPlayer = room.players.find((player) => player.username === username);
   const controllerName = tableController(room);
   const autoStart = tableStartsAutomatically(room);
+  const seated = seatedPlayers(room);
   const isController = controllerName === username;
   const isLimitedRoom = !!(room.draft_config || room.sealed_config);
+  const isBridged = room.engine === "Xmage" || room.engine === "ForgeWeb";
   const needsFormat = room.format === "Any" && !isLimitedRoom;
   const isOpenFormat = room.format === "Any" || isLimitedRoom;
   const minReady = room.draft_config
@@ -62,7 +68,7 @@ export function TableRoom({
       ? 1
       : 2;
   const allOtherPlayersReady =
-    room.players.length >= minReady &&
+    seated.length >= minReady &&
     room.players
       .filter((player) => player.username !== controllerName)
       .every((player) => player.ready);
@@ -78,11 +84,11 @@ export function TableRoom({
       (player) => player.connected && (isOpenFormat || !!player.selected_deck_name),
     );
   const needsDeck = !isOpenFormat && !myPlayer?.selected_deck_name;
-  const readyCount = room.players.filter(
+  const readyCount = seated.filter(
     (player) => player.ready || (!autoStart && player.username === controllerName),
   ).length;
-  const openSeats = room.max_players - room.players.length;
-  const requiredPlayers = Math.max(0, minReady - room.players.length);
+  const openSeats = room.max_players - seated.length;
+  const requiredPlayers = Math.max(0, minReady - seated.length);
   const modeLabel = room.draft_config
     ? (room.draft_config.cube_name ?? room.draft_config.set_code ?? `Draft`)
     : room.sealed_config
@@ -213,13 +219,13 @@ export function TableRoom({
           modeLabel={modeLabel}
           isController={isController}
           isLimitedRoom={isLimitedRoom}
-          onSetFormat={onSetFormat}
-          onSetMaxPlayers={onSetMaxPlayers}
+          onSetFormat={isBridged ? undefined : onSetFormat}
+          onSetMaxPlayers={isBridged ? undefined : onSetMaxPlayers}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="flex min-h-64 flex-1 items-center justify-center p-4 [container-type:size] sm:p-6">
             <OpenTableSeats
-              players={room.players}
+              players={seated}
               maxPlayers={room.max_players}
               showSeatLabels
               openFormat={isOpenFormat}
@@ -231,7 +237,9 @@ export function TableRoom({
                 canChooseDeck && !deckSelection?.busy ? deckSelection?.onSelectSeat : undefined
               }
               onAddBot={
-                canChooseDeck && isController && !deckSelection?.busy ? onAddBot : undefined
+                canChooseDeck && isController && !isBridged && !deckSelection?.busy
+                  ? onAddBot
+                  : undefined
               }
               onInvitePlayer={onInvitePlayer}
               size="room"
@@ -243,13 +251,13 @@ export function TableRoom({
                     {modeLabel}
                   </span>
                   <span className="text-ui-meta font-medium text-muted-foreground">
-                    {readyCount}/{room.players.length} ready
+                    {readyCount}/{seated.length} ready
                   </span>
                 </span>
               }
             />
           </div>
-          {canChooseDeck && isController && (
+          {canChooseDeck && isController && !isBridged && (
             <p className="px-3 pb-3 text-center text-ui-meta text-muted-foreground">
               Select a bot to choose its deck. Hover or tap + for seat actions.
             </p>

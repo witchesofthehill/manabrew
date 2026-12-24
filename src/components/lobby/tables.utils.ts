@@ -1,4 +1,17 @@
-import type { RoomInfo } from "@/types/server";
+import type { RoomInfo, RoomPlayerInfo } from "@/types/server";
+
+export function seatedPlayers(room: RoomInfo): RoomPlayerInfo[] {
+  return [
+    ...room.players,
+    ...(room.external_seats ?? []).map((seat) => ({
+      username: seat.name,
+      seat_index: seat.seat_index,
+      ready: true,
+      connected: true,
+      external: true,
+    })),
+  ];
+}
 
 export function needsFormatChoice(room: RoomInfo) {
   return (

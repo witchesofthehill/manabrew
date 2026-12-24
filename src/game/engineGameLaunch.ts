@@ -13,6 +13,7 @@ export interface EngineGameRouteState {
   bootId: string;
   playerOrder: string[];
   playerDecks: PlayerDeckInfo[];
+  externalPlayers: string[];
   isHost: boolean;
   startingLife: number;
   myPlayerSlot: string;
@@ -48,13 +49,14 @@ export function buildEngineGameRouteState(
   if (room.engine === "Manabrew") {
     return { error: MANABREW_ENGINE_UNAVAILABLE };
   }
+  const externalPlayers = (room.external_seats ?? []).map((seat) => seat.name);
   const isSeated = room.players.some((player) => player.username === username);
   if (
     isSeated &&
-    !samePlayers(
-      playerOrder,
-      room.players.map((player) => player.username),
-    )
+    !samePlayers(playerOrder, [
+      ...room.players.map((player) => player.username),
+      ...externalPlayers,
+    ])
   ) {
     return { error: "Server player order does not match the current room." };
   }
@@ -75,6 +77,7 @@ export function buildEngineGameRouteState(
       bootId: PAGE_LOAD_ID,
       playerOrder,
       playerDecks,
+      externalPlayers,
       isHost: room.host === username,
       startingLife,
       myPlayerSlot: spectator ? "spectator" : `player-${myIndex}`,

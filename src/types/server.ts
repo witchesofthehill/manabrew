@@ -28,13 +28,7 @@ export type AiController = "manabot" | "forge";
  *  builder's section validators (`lib/formats.ts`) — NOT a wire field.
  *  On the wire, each section is its own array on `Deck`. */
 export type DeckSection =
-  | "main"
-  | "sideboard"
-  | "commander"
-  | "attractions"
-  | "contraptions"
-  | "schemes"
-  | "planes";
+  "main" | "sideboard" | "commander" | "attractions" | "contraptions" | "schemes" | "planes";
 export const DEFAULT_RECONNECT_TIMEOUT_S = 60;
 export interface RoomInfo {
   room_id: string;
@@ -43,6 +37,8 @@ export interface RoomInfo {
   protocol_version: number;
   hosted: boolean;
   official: boolean;
+  hosted_by?: string;
+  external_seats?: ExternalSeat[];
   password_protected: boolean;
   allow_spectators?: boolean;
   can_spectate?: boolean;
@@ -68,7 +64,12 @@ export interface RoomPlayerInfo {
   ready: boolean;
   connected: boolean;
   is_bot?: boolean;
+  external?: boolean;
   selected_deck_name?: string;
+}
+export interface ExternalSeat {
+  seat_index: number;
+  name: string;
 }
 export type RematchIntent = "Deciding" | "ChoosingDeck" | "Ready";
 export interface RematchInfo {
@@ -208,6 +209,7 @@ export type StateEnvelope =
   | {
       kind: "fatal";
       message: string;
+      expected?: boolean;
     }
   | RoomRelayEnvelope;
 export interface RoomMessagePayload<TPayload = unknown> {

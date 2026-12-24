@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.108.0](https://github.com/witchesofthehill/manabrew/compare/v3.107.0...v3.108.0) (2026-12-24)
+
+### Features
+
+* **relay:** label and seat hosts the relay does not run ([#1345](https://github.com/witchesofthehill/manabrew/issues/1345)) ([694a1e4](https://github.com/witchesofthehill/manabrew/commit/694a1e4b08fd4a3aaee0d6567dab60770aa68d92))
+
 ## [3.107.0](https://github.com/witchesofthehill/manabrew/compare/v3.106.1...v3.107.0) (2026-12-22)
 
 ### Features

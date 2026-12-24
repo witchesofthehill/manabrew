@@ -1,7 +1,5 @@
 <h1 align="center">Manabrew</h1>
 
-> **Manabrew Engine and the parity harness are deprecated.** The app no longer plays games on the Rust rules engine. Maintainers are not accepting work on either unless they explicitly request it. See [CONTRIBUTING.md](./CONTRIBUTING.md).
-
 <p align="center">
   <strong>An open-source Magic: The Gathering client powered by <a href="https://github.com/Card-Forge/forge">Forge</a>.</strong>
 </p>
@@ -55,11 +53,11 @@
 
 - [What This Is](#what-this-is)
 - [Current Status](#current-status)
+- [Use Forge WASM in your own project](#use-forge-wasm-in-your-own-project)
 - [Getting Started](#getting-started)
 - [Common Commands](#common-commands)
 - [Architecture](#architecture)
-- [Parity Harness](#parity-harness)
-- [Engine Notes](#engine-notes)
+- [Deprecated Rust engine](#deprecated-rust-engine)
 - [Background](#background)
 - [Contributing](#contributing)
 - [License](#license)
@@ -68,9 +66,20 @@
 
 ## What This Is
 
-Manabrew is a React/Tauri client for playing Magic online. The repository includes
-desktop and web clients, deck tools, and multiplayer runtime code for Forge.
-The deprecated Rust rules engine and parity harness remain in the repository.
+Manabrew is a React/Tauri client for playing Magic online, on the web and on the
+desktop. The project is in active development. The repository also has the deck
+tools, the multiplayer relay, and the code that runs Forge on each platform.
+
+All regular games run on [Forge](https://github.com/Card-Forge/forge):
+
+| Where        | How Forge runs                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| Browser      | Compiled to WebAssembly ([`@manabrew/forge-wasm`](./packages/forge-wasm))                 |
+| Desktop app  | Compiled to a native library with GraalVM                                                 |
+| Hosted rooms | The same native library, in a [self-hosted node](https://docs.manabrew.app/self-hosting/) |
+
+Only our older Rust port of the Forge engine is deprecated. See
+[Deprecated Rust engine](#deprecated-rust-engine).
 
 ## Start playing online now - for free
 
@@ -92,6 +101,25 @@ To get started visit our [landing page](https://manabrew.app)
 
 ---
 
+## Use Forge WASM in your own project
+
+[`@manabrew/forge-wasm`](https://www.npmjs.com/package/@manabrew/forge-wasm) is
+Forge as an npm package. It runs in a browser or on Node, with no JVM. You can
+put a person, your own bot, or Forge's AI in each seat, and you can run
+multiplayer games headless with only AI players.
+
+- [Package README](./packages/forge-wasm/README.md): setup, API, and a headless
+  AI example.
+- [Engine bench](./scripts/engine-bench/README.md): scripts that play batches of
+  headless games and measure them.
+- [Protocol reference](https://docs.manabrew.app/protocol/): the state, prompt,
+  and action messages.
+
+For status and questions, use [Discord](https://discord.gg/NqrKpbhtcd) or
+[GitHub issues](https://github.com/witchesofthehill/manabrew/issues).
+
+---
+
 ## Getting Started
 
 ### Prerequisites
@@ -106,7 +134,7 @@ To get started visit our [landing page](https://manabrew.app)
 
 ### Clone with submodules
 
-The Java reference engine and all card scripts live in the `forge` submodule, so
+The Forge engine and all card scripts live in the `forge` submodule, so
 clone with `--recurse-submodules`:
 
 ```bash
@@ -183,7 +211,7 @@ variables in your shell; nothing in the build requires direnv.
 
 Do this only when you intentionally want **newer** Forge — not to fix an
 out-of-sync checkout (for that, use the sync command above). The `forge`
-submodule is the whole Forge tree — the Java reference engine plus card scripts,
+submodule is the whole Forge tree — the engine plus card scripts,
 editions, and token data. Advance it to the latest commit (it tracks the
 `manabrew` branch — see `.gitmodules`) with:
 
@@ -267,45 +295,38 @@ yarn lint:all
 ## Architecture
 
 ```text
-React UI                    src/
+React UI                     src/
 Tauri desktop shell          src-tauri/
-Web/WASM engine bridge       manabrew-rs/crates/wasm/
-Headless runtime             manabrew-rs/crates/self-hosted-node/
+Forge source (submodule)     forge/
+Forge host                   forge-harness/
+Forge WASM package           packages/forge-wasm/
+Headless game node           manabrew-rs/crates/self-hosted-node/
 Relay / lobby server         manabrew-rs/crates/manabrew-server/
-Agent protocol DTOs          manabrew-rs/crates/manabrew-agent-interface/
-Rust rules engine            manabrew-rs/crates/manabrew-engine/
-Card database + script IR    manabrew-rs/crates/forge-carddb/
-Forge Java reference         forge/
-Parity harness               manabrew-rs/crates/parity/
+Deck Hub and accounts        manabrew-rs/crates/manabrew-hub/
+Game protocol                manabrew-rs/crates/manabrew-protocol/
+ManaBot                      manabrew-rs/crates/manabot/
+Rust WASM bindings           manabrew-rs/crates/wasm/
+Card database                manabrew-rs/crates/forge-carddb/
 ```
 
 See the [Rust workspace map](./manabrew-rs/README.md).
 
-## Parity Harness
+## Deprecated Rust engine
 
-The deprecated harness compared the Rust rules engine with Java Forge. It is
-not functioning and is not part of current gameplay verification.
+Before Forge ran in a browser, we ported its rules engine to Rust, one to one,
+and compared the two with a parity harness. The port never reached Forge's card
+coverage. Now that Forge itself compiles to WebAssembly, we have stopped work on
+the port.
 
-Historical references:
+The code is still in the repository, but the app does not play games on it and
+the parity harness does not work:
 
-- [Parity Testing Guide](./docs/PARITY_TESTING.md)
-- [Engine Bugfix Workflow](./docs/agents/ENGINE_BUGFIX_WORKFLOW.md)
-- [Parity Philosophy](./docs/agents/PARITY_PHILOSOPHY.md)
+- `manabrew-rs/crates/manabrew-engine/`
+- `manabrew-rs/crates/parity/` and `manabrew-rs/crates/parity-debugger/`
 
-## Engine Notes
-
-Forge card scripts are the compatibility contract. The Rust engine mirrors Java
-Forge behavior, but it can use Rust-native data structures and typed internal
-representations when behavior stays the same.
-
-The main example is compiled IR for high-risk card-script semantics: produced
-mana, defined-object references, numeric expressions, selectors, costs, and
-similar domains. This is an implementation difference, not a game-behavior
-difference. SVar resolution remains late-bound and follows the current
-host-card state.
-
-See [Forge Parity and IR](./docs/PARITY_AND_IR.md) and the SVar semantics
-in [docs/forge-dsl-semantics.md](./docs/forge-dsl-semantics.md).
+You can read and reuse it under its license. Do not build a new project on it,
+and do not open PRs against it unless a maintainer asks. The other Rust crates
+are active. For the history, see [Forge Parity and IR](./docs/PARITY_AND_IR.md).
 
 ---
 
@@ -325,14 +346,9 @@ shape while preserving Forge compatibility.
 <details>
 <summary><strong>Why Rust?</strong></summary>
 
-Forge has years of rules knowledge and a very large card-script corpus. Rust
-lets this project target:
-
-- desktop app through Tauri;
-- web/WASM builds for browser-based play;
-- headless engine hosts for self-hosted multiplayer;
-- deterministic traces for debugging, regression testing, and AI work;
-- typed internal representations for hot or high-risk card-script semantics.
+Forge provides the rules engine. Rust is what we use around it: the Tauri desktop
+app, the relay, the Hub, the headless game node, ManaBot, Limited drafts, and the
+shared protocol types.
 
 </details>
 
@@ -341,20 +357,16 @@ lets this project target:
 
 Forge is the foundation of this project.
 
-- The Java Forge source under `forge/` is the reference implementation.
-- The Rust engine mirrors Forge's rules structure and consumes Forge card
-  scripts.
-- The deprecated parity harness compared the two implementations.
-- The engine and bundled card data are derivative of Forge (GPL-3.0-or-later);
-  this project's own code is AGPL-3.0-or-later (a GPL-compatible license that
-  also covers network use). The vendored `forge/` tree stays GPL-3.0-or-later.
+- Regular games run on the Forge engine, built from the source under `forge/`.
+- `forge-harness/` connects Forge to the Manabrew protocol.
+- Forge and its card data are GPL-3.0-or-later, and so is the vendored `forge/`
+  tree. This project's own code is AGPL-3.0-or-later, a GPL-compatible license
+  that also covers network use. The deprecated Rust engine is derived from Forge.
 
 This is an independent fan project. Forge maintainers are not expected to review
 or support this work.
 
-See [Forge Parity and IR](./docs/PARITY_AND_IR.md) and
-[Third-Party Notices](./THIRD-PARTY-NOTICES.md). For related projects and
-ecosystem context, see [Ecosystem](./docs/ECOSYSTEM.md).
+See [Third-Party Notices](./THIRD-PARTY-NOTICES.md).
 
 </details>
 

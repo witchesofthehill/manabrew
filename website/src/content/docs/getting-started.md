@@ -6,8 +6,9 @@ description: Play Manabrew in the browser, install the desktop app, or build fro
 ## Play in the browser
 
 The fastest way to try Manabrew is the web client at
-[manabrew.app](https://play.manabrew.app). It runs the Manabrew engine compiled to
-WebAssembly - nothing to install.
+[manabrew.app](https://play.manabrew.app). It runs the
+[Forge](https://github.com/Card-Forge/forge) rules engine compiled to
+WebAssembly, so there is nothing to install.
 
 ## Desktop app
 
@@ -25,24 +26,24 @@ connection even in the desktop app.
 
 ## Build from source
 
-You need [Node.js](https://nodejs.org) 22+, [Yarn v1](https://classic.yarnpkg.com),
+You need [Node.js](https://nodejs.org) 24, [Yarn v1](https://classic.yarnpkg.com),
 and a [Rust](https://rustup.rs) toolchain. Desktop builds also need the
-[Tauri platform prerequisites](https://tauri.app/start/prerequisites/); Java
-(18+) and Maven are only required for Forge-backed games and parity runs.
+[Tauri platform prerequisites](https://tauri.app/start/prerequisites/); a JDK
+(18 to 21) and Maven build the Java Forge host.
 
 ```bash
 git clone --recurse-submodules https://github.com/witchesofthehill/manabrew.git
 cd manabrew
 yarn install
 
-# Web client Manabrew( engine compiled to WASM)
+# Web client
 yarn web
 
 # Desktop client (Tauri)
 yarn dev
 ```
 
-The `forge` submodule provides card scripts and the Java reference engine -
+The `forge` submodule provides the Forge engine and its card scripts, so
 the `--recurse-submodules` flag matters.
 
 ### Initialize the submodule
@@ -55,7 +56,7 @@ git submodule update --init --recursive
 
 ### Update the submodule
 
-The `forge` submodule is the whole Forge tree - the Java reference engine plus
+The `forge` submodule is the whole Forge tree - the engine plus
 card scripts, editions, and tokens (it tracks the `manabrew` branch). Pull the
 latest commit and rebuild, since the harness, the WASM engine, and the card
 archives all build from it:

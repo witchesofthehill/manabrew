@@ -1,11 +1,15 @@
 ---
 title: What is Manabrew ?
-description: An open-source Magic, The Gathering client and rules engine, built around Forge compatibility.
+description: An open-source Magic, The Gathering client that runs on the Forge rules engine.
 ---
 
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 
-Manabrew is an open-source **Magic: The Gathering** client and rules engine. It focuses on a modern gameplay experience, with a multiplayer first mindset. Currently supports most formats, including commander up to 4 players. Manabrew's engine, whilst experimental, was ported in rust from [forge](https://github.com/Card-Forge/forge) so it can run anywhere - including directly in your browser via WebAssembly.
+Manabrew is an open-source **Magic: The Gathering** client for the web and the
+desktop. It supports most formats, including Commander for up to four players.
+Games run on [Forge](https://github.com/Card-Forge/forge), an open-source rules
+engine with a very large card pool. We compile Forge to WebAssembly, so it also
+runs directly in your browser.
 
 <CardGrid>
   <Card title="Play in the browser" icon="rocket">
@@ -16,9 +20,9 @@ Manabrew is an open-source **Magic: The Gathering** client and rules engine. It 
     Cross platform application for [macOS](/download-macos/) and [Windows](/download-windows/)
     (experimental)
   </Card>
-  <Card title="Swappable engine" icon="setting">
-    Play with multiple engines developed by the community. We currently support Manabrew's official
-    engine, as well as [forge](https://github.com/Card-Forge/forge)
+  <Card title="Forge rules engine" icon="setting">
+    The full [Forge](https://github.com/Card-Forge/forge) engine and its card pool, in the browser,
+    on the desktop, and in hosted rooms.
   </Card>
   <Card title="Multiplayer" icon="seti:pipeline">
     Play with friends in multiplayer lobbies, up to 4 players.
@@ -33,15 +37,19 @@ not shipped by this project.
 
 ## Project status
 
-Manabrew is pre-release software, and its game engine is **swappable**. Two
-backends drive the same client today:
+Manabrew is pre-release software in active development. Offline games and
+multiplayer games both use Forge:
 
-- **Manabrew engine** - the Forge port that runs everywhere, including in your
-  browser. It plays a growing set of matchups, with card coverage expanding
-  through parity testing against Forge.
-- **Forge engine** - fully supported as a first-class way to play. Rooms
-  hosted on a [self-hosted node](/self-hosting/) run games on the
-  original, battle-tested Forge rules engine with its complete card coverage.
+- **Browser** - Forge compiled to WebAssembly. A browser that cannot run it uses
+  a hosted Forge room instead.
+- **Desktop** - Forge as a native library inside the app.
+- **Hosted rooms** - a [self-hosted node](/self-hosting/) runs Forge on a server.
+
+An earlier engine, a Rust port of Forge, is deprecated. The app no longer uses
+it for games.
+
+Developers can use the browser engine on its own: see
+[Forge WASM](/contributing/#use-forge-in-your-own-project).
 
 ## Next steps
 

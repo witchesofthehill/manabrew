@@ -1,0 +1,829 @@
+[
+  {
+    "method": "GAME_TARGET",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+            "name": "sim-171990",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 53,
+            "handCount": 5,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "68b77406-d417-4d23-8554-ea0fe5d55afd": {
+                "id": "68b77406-d417-4d23-8554-ea0fe5d55afd",
+                "name": "Forest",
+                "expansionSetCode": "IKO",
+                "cardNumber": "272",
+                "rules": ["{T}: Add {G}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["FOREST"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+                "tapped": true,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "778fc37a-91d0-4083-a11b-a4b33ccb572c": {
+                "id": "778fc37a-91d0-4083-a11b-a4b33ccb572c",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+            "name": "utarge17ing0m",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 52,
+            "handCount": 7,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "85217bee-d2c5-4c57-867f-1676d982779b": {
+                "id": "85217bee-d2c5-4c57-867f-1676d982779b",
+                "name": "Mountain",
+                "expansionSetCode": "LEA",
+                "cardNumber": "292",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "63116b2b-881d-4499-beaa-ce461c66b737": {
+                "id": "63116b2b-881d-4499-beaa-ce461c66b737",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "28bc367f-8d7d-4948-9f65-74cc05a7c371": {
+                "id": "28bc367f-8d7d-4948-9f65-74cc05a7c371",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          }
+        ],
+        "myPlayerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+        "myHand": {
+          "1fd6e5cb-e9c4-4e96-91bc-fd4bb004a2bb": {
+            "id": "1fd6e5cb-e9c4-4e96-91bc-fd4bb004a2bb",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "cc8f7452-4d61-4221-86c5-f2d46bb6e253": {
+            "id": "cc8f7452-4d61-4221-86c5-f2d46bb6e253",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "9e97a24e-6120-42ad-b925-8a44f4bb2d45": {
+            "id": "9e97a24e-6120-42ad-b925-8a44f4bb2d45",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "c64d4fb1-b68e-4154-a32f-84bb2edc595d": {
+            "id": "c64d4fb1-b68e-4154-a32f-84bb2edc595d",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "f4b4da32-2e59-47a3-b2e7-4fc717d70985": {
+            "id": "f4b4da32-2e59-47a3-b2e7-4fc717d70985",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "42862625-5310-4d88-b868-1c06d62e6e63": {
+            "id": "42862625-5310-4d88-b868-1c06d62e6e63",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "1f3736b5-8bf0-440e-9771-5ac829d62ce0": {
+            "id": "1f3736b5-8bf0-440e-9771-5ac829d62ce0",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          }
+        },
+        "stack": {
+          "58c07eab-29d5-43b1-a00b-2e156b3a8d1d": {
+            "id": "58c07eab-29d5-43b1-a00b-2e156b3a8d1d",
+            "name": "Arc Trail",
+            "expansionSetCode": "PC2",
+            "cardNumber": "39",
+            "rules": ["{this} deals 2 damage to any target and 1 damage to any other target."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["SORCERY"],
+            "color": { "red": true },
+            "manaCostLeftStr": ["{1}", "{R}"],
+            "manaValue": 2,
+            "isToken": false,
+            "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118"
+          }
+        },
+        "combat": [],
+        "canPlayObjects": {
+          "objects": {
+            "63116b2b-881d-4499-beaa-ce461c66b737": {
+              "basicManaAbilities": [
+                { "id": "3881b7ef-96a1-432c-8289-8bf777378fa9", "value": "{T}: Add {R}." }
+              ]
+            },
+            "28bc367f-8d7d-4948-9f65-74cc05a7c371": {
+              "basicManaAbilities": [
+                { "id": "d7045e4f-34d6-430a-be29-753157b0ced0", "value": "{T}: Add {R}." }
+              ]
+            },
+            "85217bee-d2c5-4c57-867f-1676d982779b": {
+              "basicManaAbilities": [
+                { "id": "abd9255b-51a3-49ec-aebb-cb726b293419", "value": "{T}: Add {R}." }
+              ]
+            }
+          }
+        },
+        "phase": "POSTCOMBAT_MAIN",
+        "step": "POSTCOMBAT_MAIN",
+        "activePlayerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+        "turn": 2,
+        "special": false
+      },
+      "message": "Select any target (to deal 2 damage)",
+      "flag": false,
+      "targets": [
+        "778fc37a-91d0-4083-a11b-a4b33ccb572c",
+        "59a38327-59ff-42ae-af7f-7b9b95b20371",
+        "0fa66ccd-7ae1-4105-80ad-4e72eb138118"
+      ],
+      "min": 0,
+      "max": 0,
+      "options": {
+        "chosenTargets": [],
+        "targetZone": "ALL",
+        "secondMessage": "<font color='#FF6347' object_id='57ed7392-8dc4-47eb-ba2c-82ac9c53cf48'>Arc Trail</font> [57e]",
+        "queryType": "PICK_TARGET"
+      }
+    }
+  },
+  {
+    "method": "GAME_TARGET",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+            "name": "sim-171990",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 53,
+            "handCount": 5,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "68b77406-d417-4d23-8554-ea0fe5d55afd": {
+                "id": "68b77406-d417-4d23-8554-ea0fe5d55afd",
+                "name": "Forest",
+                "expansionSetCode": "IKO",
+                "cardNumber": "272",
+                "rules": ["{T}: Add {G}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["FOREST"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+                "tapped": true,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "778fc37a-91d0-4083-a11b-a4b33ccb572c": {
+                "id": "778fc37a-91d0-4083-a11b-a4b33ccb572c",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+            "name": "utarge17ing0m",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 52,
+            "handCount": 7,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "85217bee-d2c5-4c57-867f-1676d982779b": {
+                "id": "85217bee-d2c5-4c57-867f-1676d982779b",
+                "name": "Mountain",
+                "expansionSetCode": "LEA",
+                "cardNumber": "292",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "63116b2b-881d-4499-beaa-ce461c66b737": {
+                "id": "63116b2b-881d-4499-beaa-ce461c66b737",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "28bc367f-8d7d-4948-9f65-74cc05a7c371": {
+                "id": "28bc367f-8d7d-4948-9f65-74cc05a7c371",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          }
+        ],
+        "myPlayerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+        "myHand": {
+          "1fd6e5cb-e9c4-4e96-91bc-fd4bb004a2bb": {
+            "id": "1fd6e5cb-e9c4-4e96-91bc-fd4bb004a2bb",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "cc8f7452-4d61-4221-86c5-f2d46bb6e253": {
+            "id": "cc8f7452-4d61-4221-86c5-f2d46bb6e253",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "9e97a24e-6120-42ad-b925-8a44f4bb2d45": {
+            "id": "9e97a24e-6120-42ad-b925-8a44f4bb2d45",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "c64d4fb1-b68e-4154-a32f-84bb2edc595d": {
+            "id": "c64d4fb1-b68e-4154-a32f-84bb2edc595d",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "f4b4da32-2e59-47a3-b2e7-4fc717d70985": {
+            "id": "f4b4da32-2e59-47a3-b2e7-4fc717d70985",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "42862625-5310-4d88-b868-1c06d62e6e63": {
+            "id": "42862625-5310-4d88-b868-1c06d62e6e63",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "1f3736b5-8bf0-440e-9771-5ac829d62ce0": {
+            "id": "1f3736b5-8bf0-440e-9771-5ac829d62ce0",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          }
+        },
+        "stack": {
+          "58c07eab-29d5-43b1-a00b-2e156b3a8d1d": {
+            "id": "58c07eab-29d5-43b1-a00b-2e156b3a8d1d",
+            "name": "Arc Trail",
+            "expansionSetCode": "PC2",
+            "cardNumber": "39",
+            "rules": ["{this} deals 2 damage to any target and 1 damage to any other target."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["SORCERY"],
+            "color": { "red": true },
+            "manaCostLeftStr": ["{1}", "{R}"],
+            "manaValue": 2,
+            "isToken": false,
+            "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+            "targets": ["778fc37a-91d0-4083-a11b-a4b33ccb572c"]
+          }
+        },
+        "combat": [],
+        "canPlayObjects": {
+          "objects": {
+            "63116b2b-881d-4499-beaa-ce461c66b737": {
+              "basicManaAbilities": [
+                { "id": "3881b7ef-96a1-432c-8289-8bf777378fa9", "value": "{T}: Add {R}." }
+              ]
+            },
+            "28bc367f-8d7d-4948-9f65-74cc05a7c371": {
+              "basicManaAbilities": [
+                { "id": "d7045e4f-34d6-430a-be29-753157b0ced0", "value": "{T}: Add {R}." }
+              ]
+            },
+            "85217bee-d2c5-4c57-867f-1676d982779b": {
+              "basicManaAbilities": [
+                { "id": "abd9255b-51a3-49ec-aebb-cb726b293419", "value": "{T}: Add {R}." }
+              ]
+            }
+          }
+        },
+        "phase": "POSTCOMBAT_MAIN",
+        "step": "POSTCOMBAT_MAIN",
+        "activePlayerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+        "turn": 2,
+        "special": false
+      },
+      "message": "Select any other target (to deal 1 damage)",
+      "flag": false,
+      "targets": ["59a38327-59ff-42ae-af7f-7b9b95b20371", "0fa66ccd-7ae1-4105-80ad-4e72eb138118"],
+      "min": 0,
+      "max": 0,
+      "options": {
+        "chosenTargets": [],
+        "targetZone": "ALL",
+        "secondMessage": "<font color='#FF6347' object_id='57ed7392-8dc4-47eb-ba2c-82ac9c53cf48'>Arc Trail</font> [57e]",
+        "queryType": "PICK_TARGET"
+      }
+    }
+  },
+  {
+    "method": "GAME_SELECT",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+            "name": "sim-171990",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 53,
+            "handCount": 5,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "68b77406-d417-4d23-8554-ea0fe5d55afd": {
+                "id": "68b77406-d417-4d23-8554-ea0fe5d55afd",
+                "name": "Forest",
+                "expansionSetCode": "IKO",
+                "cardNumber": "272",
+                "rules": ["{T}: Add {G}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["FOREST"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+                "tapped": true,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "778fc37a-91d0-4083-a11b-a4b33ccb572c": {
+                "id": "778fc37a-91d0-4083-a11b-a4b33ccb572c",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "59a38327-59ff-42ae-af7f-7b9b95b20371",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+            "name": "utarge17ing0m",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 52,
+            "handCount": 8,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "85217bee-d2c5-4c57-867f-1676d982779b": {
+                "id": "85217bee-d2c5-4c57-867f-1676d982779b",
+                "name": "Mountain",
+                "expansionSetCode": "LEA",
+                "cardNumber": "292",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "63116b2b-881d-4499-beaa-ce461c66b737": {
+                "id": "63116b2b-881d-4499-beaa-ce461c66b737",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "28bc367f-8d7d-4948-9f65-74cc05a7c371": {
+                "id": "28bc367f-8d7d-4948-9f65-74cc05a7c371",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          }
+        ],
+        "myPlayerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+        "myHand": {
+          "1fd6e5cb-e9c4-4e96-91bc-fd4bb004a2bb": {
+            "id": "1fd6e5cb-e9c4-4e96-91bc-fd4bb004a2bb",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "cc8f7452-4d61-4221-86c5-f2d46bb6e253": {
+            "id": "cc8f7452-4d61-4221-86c5-f2d46bb6e253",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "9e97a24e-6120-42ad-b925-8a44f4bb2d45": {
+            "id": "9e97a24e-6120-42ad-b925-8a44f4bb2d45",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "c64d4fb1-b68e-4154-a32f-84bb2edc595d": {
+            "id": "c64d4fb1-b68e-4154-a32f-84bb2edc595d",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "f4b4da32-2e59-47a3-b2e7-4fc717d70985": {
+            "id": "f4b4da32-2e59-47a3-b2e7-4fc717d70985",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "42862625-5310-4d88-b868-1c06d62e6e63": {
+            "id": "42862625-5310-4d88-b868-1c06d62e6e63",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "1f3736b5-8bf0-440e-9771-5ac829d62ce0": {
+            "id": "1f3736b5-8bf0-440e-9771-5ac829d62ce0",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "57ed7392-8dc4-47eb-ba2c-82ac9c53cf48": {
+            "id": "57ed7392-8dc4-47eb-ba2c-82ac9c53cf48",
+            "name": "Arc Trail",
+            "expansionSetCode": "PC2",
+            "cardNumber": "39",
+            "rules": ["{this} deals 2 damage to any target and 1 damage to any other target."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["SORCERY"],
+            "color": { "red": true },
+            "manaCostLeftStr": ["{1}", "{R}"],
+            "manaValue": 2,
+            "isToken": false
+          }
+        },
+        "stack": {},
+        "combat": [],
+        "canPlayObjects": {
+          "objects": {
+            "63116b2b-881d-4499-beaa-ce461c66b737": {
+              "basicManaAbilities": [
+                { "id": "3881b7ef-96a1-432c-8289-8bf777378fa9", "value": "{T}: Add {R}." }
+              ]
+            },
+            "28bc367f-8d7d-4948-9f65-74cc05a7c371": {
+              "basicManaAbilities": [
+                { "id": "d7045e4f-34d6-430a-be29-753157b0ced0", "value": "{T}: Add {R}." }
+              ]
+            },
+            "57ed7392-8dc4-47eb-ba2c-82ac9c53cf48": {
+              "basicCastAbilities": [
+                { "id": "58c07eab-29d5-43b1-a00b-2e156b3a8d1d", "value": "Cast Arc Trail" }
+              ]
+            },
+            "85217bee-d2c5-4c57-867f-1676d982779b": {
+              "basicManaAbilities": [
+                { "id": "abd9255b-51a3-49ec-aebb-cb726b293419", "value": "{T}: Add {R}." }
+              ]
+            }
+          }
+        },
+        "phase": "POSTCOMBAT_MAIN",
+        "step": "POSTCOMBAT_MAIN",
+        "activePlayerId": "0fa66ccd-7ae1-4105-80ad-4e72eb138118",
+        "turn": 2,
+        "special": false
+      },
+      "message": "Play spells and abilities",
+      "flag": false,
+      "min": 0,
+      "max": 0,
+      "options": { "queryType": "SELECT" }
+    }
+  }
+]

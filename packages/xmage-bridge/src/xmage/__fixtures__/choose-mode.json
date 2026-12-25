@@ -1,0 +1,224 @@
+[
+  {
+    "method": "GAME_CHOOSE_ABILITY",
+    "data": {
+      "choices": {
+        "3027b635-4334-40bd-a1f9-64778e03231e": "1. Boros Charm deals 4 damage to target player or planeswalker.",
+        "90390ef1-e703-4995-8875-ad558fe7e1f9": "2. Permanents you control gain indestructible until end of turn.",
+        "0125bd0c-5610-4eba-bc80-fc6d0a7b9de6": "Cancel"
+      },
+      "message": "Choose mode (selected 0 of 1, min 1)<br><font color='#DAA520' object_id='e92b23bd-7c91-4f45-93f2-3f72bb48f334'>Boros Charm</font> [e92]",
+      "gameView": {
+        "players": [
+          {
+            "playerId": "591ae80c-9f04-4476-9b64-cd70fcb61433",
+            "name": "umodal172v47s",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 53,
+            "handCount": 6,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "a589f85f-f435-43a9-a01f-bfad029c4db5": {
+                "id": "a589f85f-f435-43a9-a01f-bfad029c4db5",
+                "name": "Mountain",
+                "expansionSetCode": "LEA",
+                "cardNumber": "292",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "591ae80c-9f04-4476-9b64-cd70fcb61433",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "7261d6e4-8744-4732-9de4-31bfe46538d4": {
+                "id": "7261d6e4-8744-4732-9de4-31bfe46538d4",
+                "name": "Plains",
+                "expansionSetCode": "KTK",
+                "cardNumber": "250",
+                "rules": ["{T}: Add {W}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["PLAINS"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "591ae80c-9f04-4476-9b64-cd70fcb61433",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "f8bfde4e-cab7-45ee-b30c-01583b29fd9f": {
+                "id": "f8bfde4e-cab7-45ee-b30c-01583b29fd9f",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "591ae80c-9f04-4476-9b64-cd70fcb61433",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "231ffa47-5659-467d-9941-5b33d4c3fc78",
+            "name": "sim-171987",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 93,
+            "handCount": 7,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {}
+          }
+        ],
+        "myPlayerId": "591ae80c-9f04-4476-9b64-cd70fcb61433",
+        "myHand": {
+          "91fb3f2c-351d-4637-9b97-e2d4800e2b81": {
+            "id": "91fb3f2c-351d-4637-9b97-e2d4800e2b81",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "53b7cb77-6f56-4080-8f27-3ea0a4cf4f41": {
+            "id": "53b7cb77-6f56-4080-8f27-3ea0a4cf4f41",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "58d59051-3866-4f54-b294-eace99ce3070": {
+            "id": "58d59051-3866-4f54-b294-eace99ce3070",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "dd260b69-48d9-49ad-98d2-1b6be3c9f2a4": {
+            "id": "dd260b69-48d9-49ad-98d2-1b6be3c9f2a4",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "ca95bd4f-b356-4c19-bfe4-16b7892fa45c": {
+            "id": "ca95bd4f-b356-4c19-bfe4-16b7892fa45c",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "d876244a-e1ac-4a06-b526-aa1ebf3849ca": {
+            "id": "d876244a-e1ac-4a06-b526-aa1ebf3849ca",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          }
+        },
+        "stack": {
+          "af86a38a-a355-493c-a043-463325576eb6": {
+            "id": "af86a38a-a355-493c-a043-463325576eb6",
+            "name": "Boros Charm",
+            "expansionSetCode": "GTC",
+            "cardNumber": "148",
+            "rules": [
+              "Choose one &mdash;<br>&bull {this} deals 4 damage to target player or planeswalker.<br>&bull Permanents you control gain indestructible until end of turn.<br>&bull Target creature gains double strike until end of turn.<br>"
+            ],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["INSTANT"],
+            "color": { "white": true, "red": true },
+            "manaCostLeftStr": ["{R}", "{W}"],
+            "manaValue": 2,
+            "isToken": false,
+            "controllerId": "591ae80c-9f04-4476-9b64-cd70fcb61433"
+          }
+        },
+        "combat": [],
+        "canPlayObjects": {
+          "objects": {
+            "a589f85f-f435-43a9-a01f-bfad029c4db5": {
+              "basicManaAbilities": [
+                { "id": "ddd3c845-2a85-47b2-bd90-96509bc448ef", "value": "{T}: Add {R}." }
+              ]
+            },
+            "7261d6e4-8744-4732-9de4-31bfe46538d4": {
+              "basicManaAbilities": [
+                { "id": "5b84c443-dfef-4697-932d-ef744dbc4100", "value": "{T}: Add {W}." }
+              ]
+            },
+            "f8bfde4e-cab7-45ee-b30c-01583b29fd9f": {
+              "basicManaAbilities": [
+                { "id": "796d0d17-52d1-4dac-b498-4ae99203ef23", "value": "{T}: Add {R}." }
+              ]
+            }
+          }
+        },
+        "phase": "POSTCOMBAT_MAIN",
+        "step": "POSTCOMBAT_MAIN",
+        "activePlayerId": "591ae80c-9f04-4476-9b64-cd70fcb61433",
+        "turn": 1,
+        "special": false
+      }
+    }
+  }
+]

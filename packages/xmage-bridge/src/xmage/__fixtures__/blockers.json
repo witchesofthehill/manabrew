@@ -1,0 +1,273 @@
+[
+  {
+    "method": "GAME_SELECT",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+            "name": "sim-173264",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 52,
+            "handCount": 4,
+            "isActive": true,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "17c10366-a1f4-4cb4-90e0-e1868adf2530": {
+                "id": "17c10366-a1f4-4cb4-90e0-e1868adf2530",
+                "name": "Forest",
+                "expansionSetCode": "IKO",
+                "cardNumber": "272",
+                "rules": ["{T}: Add {G}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["FOREST"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+                "tapped": true,
+                "phasedIn": true
+              },
+              "a8780159-69c4-4650-af98-c77469d7a05c": {
+                "id": "a8780159-69c4-4650-af98-c77469d7a05c",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+                "tapped": true,
+                "phasedIn": true
+              },
+              "1958bc01-eeaa-4970-92b1-ecaa648932fe": {
+                "id": "1958bc01-eeaa-4970-92b1-ecaa648932fe",
+                "name": "Forest",
+                "expansionSetCode": "IKO",
+                "cardNumber": "272",
+                "rules": ["{T}: Add {G}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["FOREST"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "4d860d55-29b9-4923-aa22-f76d0daab4ad": {
+                "id": "4d860d55-29b9-4923-aa22-f76d0daab4ad",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "9945e44a-23db-491b-8479-e09dbe8ffe1a",
+            "name": "ublock1f61mc1",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 52,
+            "handCount": 6,
+            "isActive": false,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "9f76105f-3fd6-4c76-a304-b1a69195bf7c": {
+                "id": "9f76105f-3fd6-4c76-a304-b1a69195bf7c",
+                "name": "Forest",
+                "expansionSetCode": "IKO",
+                "cardNumber": "272",
+                "rules": ["{T}: Add {G}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["FOREST"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "9945e44a-23db-491b-8479-e09dbe8ffe1a",
+                "tapped": true,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "c7bc1c68-6ff6-41ab-9e7d-49ed9b13168e": {
+                "id": "c7bc1c68-6ff6-41ab-9e7d-49ed9b13168e",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "9945e44a-23db-491b-8479-e09dbe8ffe1a",
+                "tapped": false,
+                "summoningSickness": true,
+                "phasedIn": true
+              }
+            }
+          }
+        ],
+        "myPlayerId": "9945e44a-23db-491b-8479-e09dbe8ffe1a",
+        "myHand": {
+          "1ae18c7f-41fa-4f62-8a03-b153da38918c": {
+            "id": "1ae18c7f-41fa-4f62-8a03-b153da38918c",
+            "name": "Forest",
+            "expansionSetCode": "IKO",
+            "cardNumber": "272",
+            "rules": ["{T}: Add {G}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["FOREST"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "e9b0307b-b93a-4463-97e6-76fff76043ee": {
+            "id": "e9b0307b-b93a-4463-97e6-76fff76043ee",
+            "name": "Forest",
+            "expansionSetCode": "IKO",
+            "cardNumber": "272",
+            "rules": ["{T}: Add {G}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["FOREST"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "d8b2f261-375e-4673-a3c0-c9c9dc5d99ce": {
+            "id": "d8b2f261-375e-4673-a3c0-c9c9dc5d99ce",
+            "name": "Forest",
+            "expansionSetCode": "IKO",
+            "cardNumber": "272",
+            "rules": ["{T}: Add {G}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["FOREST"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "f2981346-cd95-4ff0-a04b-39e7957a1242": {
+            "id": "f2981346-cd95-4ff0-a04b-39e7957a1242",
+            "name": "Forest",
+            "expansionSetCode": "IKO",
+            "cardNumber": "272",
+            "rules": ["{T}: Add {G}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["FOREST"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "4cec0c95-9158-4659-98f5-b4d54726cbf4": {
+            "id": "4cec0c95-9158-4659-98f5-b4d54726cbf4",
+            "name": "Forest",
+            "expansionSetCode": "IKO",
+            "cardNumber": "272",
+            "rules": ["{T}: Add {G}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["FOREST"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "92e80c03-e3ec-41f2-9e04-600b7afd9c78": {
+            "id": "92e80c03-e3ec-41f2-9e04-600b7afd9c78",
+            "name": "Forest",
+            "expansionSetCode": "IKO",
+            "cardNumber": "272",
+            "rules": ["{T}: Add {G}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["FOREST"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          }
+        },
+        "stack": {},
+        "combat": [
+          {
+            "attackers": {
+              "a8780159-69c4-4650-af98-c77469d7a05c": {
+                "id": "a8780159-69c4-4650-af98-c77469d7a05c",
+                "name": "Elvish Mystic",
+                "expansionSetCode": "M14",
+                "cardNumber": "169",
+                "rules": ["{T}: Add {G}."],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["ELF", "DRUID"],
+                "color": { "green": true },
+                "manaCostLeftStr": ["{G}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+                "tapped": true,
+                "phasedIn": true
+              }
+            },
+            "blockers": {},
+            "defenderId": "9945e44a-23db-491b-8479-e09dbe8ffe1a"
+          }
+        ],
+        "canPlayObjects": { "objects": {} },
+        "phase": "COMBAT",
+        "step": "DECLARE_BLOCKERS",
+        "activePlayerId": "d5a413b5-6216-4bc8-8b50-3b69a2beb07c",
+        "turn": 3,
+        "special": false
+      },
+      "message": "Select blockers",
+      "flag": false,
+      "min": 0,
+      "max": 0,
+      "options": {
+        "possibleBlockers": ["c7bc1c68-6ff6-41ab-9e7d-49ed9b13168e"],
+        "queryType": "SELECT"
+      }
+    }
+  }
+]

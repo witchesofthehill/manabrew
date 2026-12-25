@@ -128,7 +128,11 @@ function PlayFreeTile({
   return (
     <div
       className="pointer-events-none absolute select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      style={{ left: position.x, top: position.y, ...freeTileSize(bounds, position.scale) }}
+      style={{
+        left: position.x,
+        top: position.y,
+        ...freeTileSize(bounds, position.scale, position.rotation),
+      }}
       data-companion-seat-id={player.id}
       role="group"
       aria-label={`${player.name} tile. Use arrow keys or plus and minus to adjust life.`}
@@ -272,7 +276,11 @@ function ArrangeFreeTile({
   return (
     <div
       className={cn("pointer-events-none absolute select-none", draft && "z-10")}
-      style={{ left: current.x, top: current.y, ...freeTileSize(bounds, current.scale) }}
+      style={{
+        left: current.x,
+        top: current.y,
+        ...freeTileSize(bounds, current.scale, current.rotation),
+      }}
       data-companion-seat-id={player.id}
     >
       <div className="size-full" inert>

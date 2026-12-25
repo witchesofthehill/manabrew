@@ -19,9 +19,9 @@ const MAX_VERSION_CHARS: usize = 32;
 /// updating for the rest of the game.
 const MIN_STATE_PATCH_VERSION: Version = Version(3, 17, 0);
 
-/// First release that knows `EngineKind::Xmage`. Older clients never see those
-/// rooms in `RoomList`.
-const MIN_XMAGE_ROOM_VERSION: Version = Version(3, 107, 0);
+/// First release that knows the bridged engine kinds (`Xmage`, `ForgeWeb`).
+/// Older clients never see those rooms in `RoomList`.
+const MIN_BRIDGED_ROOM_VERSION: Version = Version(3, 108, 0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Version(u32, u32, u32);
@@ -83,9 +83,9 @@ impl ClientBuild {
             .is_some_and(|version| version >= MIN_STATE_PATCH_VERSION)
     }
 
-    pub fn knows_xmage_rooms(&self) -> bool {
+    pub fn knows_bridged_rooms(&self) -> bool {
         self.version
-            .is_some_and(|version| version >= MIN_XMAGE_ROOM_VERSION)
+            .is_some_and(|version| version >= MIN_BRIDGED_ROOM_VERSION)
     }
 }
 

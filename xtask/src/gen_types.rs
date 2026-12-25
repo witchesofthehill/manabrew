@@ -16,9 +16,10 @@ use manabrew_hub::dto::{
     DeckHubFacets, DeckHubTag, DeckPlayReportRequest, DeckVersionDetail, DeckVersionSummary,
     EmailVerifyRequest, ExchangeCodeRequest, FavoriteResponse, GuestTokenRequest, HubCapabilities,
     MagicLinkRequest, MeResponse, MissingCapabilityError, OAuthStartRequest, OAuthStartResponse,
-    PublishDeckHubEntryRequest, RevocationRequest, SaveDeckVersionRequest, SetAccountAvatarRequest,
-    TokenRequest, TopDeckBucket, TopDeckSnapshot, UpdateDeckHubEntryRequest, UpdateHandleRequest,
-    VerifyCardPrintingsRequest, VerifyCardPrintingsResponse,
+    PaperChange, PublishDeckHubEntryRequest, RevocationRequest, SaveDeckVersionRequest,
+    SetAccountAvatarRequest, TokenRequest, TopDeckBucket, TopDeckSnapshot,
+    UpdateDeckHubEntryRequest, UpdateHandleRequest, VerifyCardPrintingsRequest,
+    VerifyCardPrintingsResponse,
 };
 use ts_rs::TS;
 
@@ -50,6 +51,7 @@ pub fn generate(root: &Path) -> Result<()> {
     Capability::export_all_to(&out).context("export Capability")?;
     MissingCapabilityError::export_all_to(&out).context("export MissingCapabilityError")?;
     CardCollection::export_all_to(&out).context("export CardCollection")?;
+    PaperChange::export_all_to(&out).context("export PaperChange")?;
     VerifyCardPrintingsRequest::export_all_to(&out).context("export VerifyCardPrintingsRequest")?;
     VerifyCardPrintingsResponse::export_all_to(&out)
         .context("export VerifyCardPrintingsResponse")?;

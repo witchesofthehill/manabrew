@@ -7,9 +7,8 @@ import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 A **self-hosted node** is a headless room host. It connects to a relay server,
 opens a lobby room, and runs the games for everyone who joins - players only
-need the web or desktop client. With the `forge` backend the node spawns
-one Forge process per game, so games are played on the original Forge
-rules engine rather than the Rust port.
+need the web or desktop client. Games run on the
+Forge rules engine. The published image runs Forge inside the node process.
 
 The node authenticates to the relay with the relay's server key. Set it via
 `SELF_HOSTED_NODE_SERVER_KEY` - never commit it anywhere.
@@ -156,18 +155,18 @@ under "From source" - but the published image no longer ships a JVM.
 
 All settings are environment variables:
 
-| Variable                          | Default               | Purpose                                                          |
-| --------------------------------- | --------------------- | ---------------------------------------------------------------- |
-| `SELF_HOSTED_NODE_RELAY_URL`      | `ws://127.0.0.1:9443` | Relay server to connect to                                       |
-| `SELF_HOSTED_NODE_SERVER_KEY`     | -                     | Relay server key (must match the relay's)                        |
-| `SELF_HOSTED_NODE_ROOM_NAME`      | `Self-Hosted Node`    | Lobby name shown to players                                      |
-| `SELF_HOSTED_NODE_ROOM_PASSWORD`  | none                  | Require a password to join                                       |
-| `SELF_HOSTED_NODE_FORMAT`         | `any`                 | Game format (e.g. `commander`)                                   |
-| `SELF_HOSTED_NODE_MAX_PLAYERS`    | `4`                   | Seats in the room                                                |
-| `SELF_HOSTED_NODE_MAX_GAMES`      | `1`                   | Rooms the node hosts (one concurrent game each)                  |
-| `SELF_HOSTED_NODE_ENGINE_BACKEND` | `manabrew`            | `forge` for the Forge engine, `manabrew` for the ManaBrew engine |
-| `SELF_HOSTED_NODE_BOT_ENABLED`    | `false`               | Seat an AI bot in the room                                       |
-| `SELF_HOSTED_NODE_AUTO_START`     | `false`               | Start as soon as the room fills                                  |
+| Variable                          | Default               | Purpose                                                                                          |
+| --------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------ |
+| `SELF_HOSTED_NODE_RELAY_URL`      | `ws://127.0.0.1:9443` | Relay server to connect to                                                                       |
+| `SELF_HOSTED_NODE_SERVER_KEY`     | -                     | Relay server key (must match the relay's)                                                        |
+| `SELF_HOSTED_NODE_ROOM_NAME`      | `Self-Hosted Node`    | Lobby name shown to players                                                                      |
+| `SELF_HOSTED_NODE_ROOM_PASSWORD`  | none                  | Require a password to join                                                                       |
+| `SELF_HOSTED_NODE_FORMAT`         | `any`                 | Game format (e.g. `commander`)                                                                   |
+| `SELF_HOSTED_NODE_MAX_PLAYERS`    | `4`                   | Seats in the room                                                                                |
+| `SELF_HOSTED_NODE_MAX_GAMES`      | `1`                   | Rooms the node hosts (one concurrent game each)                                                  |
+| `SELF_HOSTED_NODE_ENGINE_BACKEND` | `manabrew`            | Set to `forge`. The default is the deprecated Rust engine. The Docker image sets `forge` for you |
+| `SELF_HOSTED_NODE_BOT_ENABLED`    | `false`               | Seat an AI bot in the room                                                                       |
+| `SELF_HOSTED_NODE_AUTO_START`     | `false`               | Start as soon as the room fills                                                                  |
 
 ## Shutdown and draining
 

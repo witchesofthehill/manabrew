@@ -98,7 +98,7 @@ pub fn create_room_sync(
         Some(key) => official_key.as_deref() == Some(key.as_str()),
         None => false,
     };
-    if engine == EngineKind::Xmage && (!hosted || official) {
+    if engine.is_bridged() && (!hosted || official) {
         return Err(ServerError::EngineNotAllowed);
     }
 
@@ -727,7 +727,7 @@ pub fn set_format_sync(
             .get_mut(&room_id)
             .ok_or_else(|| ServerError::RoomNotFound(room_id.clone()))?;
 
-        if !room.is_controller(player_id) {
+        if !room.is_controller(player_id) || room.engine.is_bridged() {
             return Err(ServerError::NotHost);
         }
 
@@ -765,7 +765,7 @@ pub fn set_max_players_sync(
             .get_mut(&room_id)
             .ok_or_else(|| ServerError::RoomNotFound(room_id.clone()))?;
 
-        if !room.is_controller(player_id) {
+        if !room.is_controller(player_id) || room.engine.is_bridged() {
             return Err(ServerError::NotHost);
         }
 

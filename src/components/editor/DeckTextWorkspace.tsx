@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,6 @@ import { GAME_FORMATS } from "@/lib/formats";
 import { cn } from "@/lib/utils";
 import {
   deckImportEntryZone,
-  isDetectedCommander,
   parseDeckListText,
   parseDeckListTextReview,
   suggestedDeckName,
@@ -32,6 +31,14 @@ interface DeckTextWorkspaceProps {
   onOpenChange: (open: boolean) => void;
   mode?: "create" | "add" | "edit";
   initialText?: string;
+  collection?: {
+    sources: ReactNode;
+    onPasteSpreadsheet: (text: string) => boolean;
+    review: ReactNode;
+    notice: (text: string) => ReactNode;
+    replace: boolean;
+    disabled: boolean;
+  };
   onPreviewCard?: (card: CardDto | null) => void;
   onTextDirtyChange?: (dirty: boolean) => void;
   onImport: (
@@ -59,6 +66,13 @@ function deckListChanges(before: ParsedDeckEntry[], after: ParsedDeckEntry[]): D
   for (const entry of after) tally(entry, entry.count);
   return [...rows.values()].filter((row) => row.delta !== 0);
 }
+const ZONE_LABELS = {
+  commander: "Command zone",
+  companion: "Companion",
+  side: "Sideboard",
+  maybe: "Maybeboard",
+  main: "Main deck",
+};
 const GUIDE_STEPS = [
   `Open your deck on Moxfield.`,
   `Click the ••• menu, then Export.`,
@@ -74,6 +88,7 @@ export function DeckTextWorkspace({
   onImport,
   mode = "create",
   initialText = "",
+  collection,
   onPreviewCard,
   onTextDirtyChange,
 }: DeckTextWorkspaceProps) {
@@ -100,19 +115,12 @@ export function DeckTextWorkspace({
   const parsed = useMemo(() => parseDeckListTextReview(text, open), [open, text]);
   const { entries, unrecognizedLines } = parsed;
   const name = customName ?? suggestedDeckName(entries);
-  const mainCount = entries.reduce(
-    (s, e) => (e.side || e.maybe || isDetectedCommander(e) ? s : s + e.count),
-    0,
-  );
-  const sideCount = entries.reduce(
-    (s, e) => (e.side && !isDetectedCommander(e) ? s + e.count : s),
-    0,
-  );
-  const maybeCount = entries.reduce(
-    (s, e) => (e.maybe && !isDetectedCommander(e) ? s + e.count : s),
-    0,
-  );
-  const commanderCount = entries.reduce((s, e) => (isDetectedCommander(e) ? s + e.count : s), 0);
+  const counts = { main: 0, side: 0, maybe: 0, commander: 0, companion: 0 };
+  let totalCount = 0;
+  for (const entry of entries) {
+    counts[deckImportEntryZone(entry)] += entry.count;
+    totalCount += entry.count;
+  }
   const dirty = text.trim().length > 0;
   const valid =
     mode === "edit"
@@ -152,8 +160,9 @@ export function DeckTextWorkspace({
       toast.error(`Couldn't read the clipboard. Paste manually instead.`);
     }
   }, [recordClipboard]);
+  const confirmDisabled = !valid || reviewRows.length === 0 || collection?.disabled;
   const handleImportClick = useCallback(async () => {
-    if (!valid || importing || (mode === "edit" && reviewRows.length === 0)) return;
+    if (confirmDisabled || importing) return;
     setImporting(true);
     setProgress(0);
     try {
@@ -171,43 +180,40 @@ export function DeckTextWorkspace({
       toast.error(e instanceof Error ? e.message : `Import failed`);
       setImporting(false);
     }
-  }, [
-    valid,
-    importing,
-    mode,
-    reviewRows.length,
-    entries,
-    name,
-    formatId,
-    onImport,
-    close,
-    source,
-    text,
-  ]);
-  const copy = {
-    create: {
-      title: `Import a deck`,
-      busy: `Building "${name.trim() || DEFAULT_IMPORT_NAME}"…`,
-      hint: null,
-      review: `Review import`,
-      confirm: `Confirm import`,
-    },
-    add: {
-      title: `Add cards from a list`,
-      busy: `Adding cards to this deck\u2026`,
-      hint: `Paste a deck list to merge its cards into this deck.`,
-      review: `Review addition`,
-      confirm: `Confirm addition`,
-    },
-    edit: {
-      title: `Edit deck as text`,
-      busy: `Updating this deck\u2026`,
-      hint: null,
-      review: `Review changes`,
-      confirm: `Apply changes`,
-    },
-  }[mode];
+  }, [confirmDisabled, importing, entries, name, formatId, onImport, close, source, text]);
+  const copy = collection
+    ? {
+        title: "Import collection",
+        busy: "Importing cards…",
+        hint: "Paste a card list or spreadsheet rows, or choose a CSV or TSV file.",
+        review: "Review import",
+        confirm: collection.replace ? "Replace collection" : "Confirm import",
+      }
+    : {
+        create: {
+          title: `Import a deck`,
+          busy: `Building "${name.trim() || DEFAULT_IMPORT_NAME}"…`,
+          hint: null,
+          review: `Review import`,
+          confirm: `Confirm import`,
+        },
+        add: {
+          title: `Add cards from a list`,
+          busy: `Adding cards to this deck\u2026`,
+          hint: `Paste a deck list to merge its cards into this deck.`,
+          review: `Review addition`,
+          confirm: `Confirm addition`,
+        },
+        edit: {
+          title: `Edit deck as text`,
+          busy: `Updating this deck\u2026`,
+          hint: null,
+          review: `Review changes`,
+          confirm: `Apply changes`,
+        },
+      }[mode];
   const description = importing ? copy.busy : copy.hint;
+  const notice = importing ? null : collection?.notice(text);
   const content = (
     <>
       {importing ? (
@@ -241,7 +247,7 @@ export function DeckTextWorkspace({
               <span className="text-ui-meta text-muted-foreground">
                 {mode === "edit"
                   ? `${addedCount} added · ${removedCount} removed`
-                  : `${mainCount + sideCount + maybeCount + commanderCount} cards · ${entries.length} entries`}
+                  : `${totalCount} cards · ${entries.length} entries`}
               </span>
             </div>
             {mode === "edit" && entries.length === 0 && removedCount > 0 && (
@@ -263,7 +269,7 @@ export function DeckTextWorkspace({
                         {mode === "edit" ? `Change` : `Qty`}
                       </th>
                       <th className="px-3 py-2 font-medium">Card</th>
-                      <th className="px-3 py-2 font-medium">Destination</th>
+                      {!collection && <th className="px-3 py-2 font-medium">Destination</th>}
                       <th className="px-3 py-2 font-medium">Printing</th>
                     </tr>
                   </thead>
@@ -282,15 +288,11 @@ export function DeckTextWorkspace({
                           {mode === "edit" ? (delta > 0 ? `+${delta}` : `\u2212${-delta}`) : delta}
                         </td>
                         <td className="px-3 py-2 font-medium">{entry.name}</td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {isDetectedCommander(entry)
-                            ? `Command zone`
-                            : entry.side
-                              ? `Sideboard`
-                              : entry.maybe
-                                ? `Maybeboard`
-                                : `Main deck`}
-                        </td>
+                        {!collection && (
+                          <td className="px-3 py-2 text-muted-foreground">
+                            {ZONE_LABELS[deckImportEntryZone(entry)]}
+                          </td>
+                        )}
                         <td className="px-3 py-2 text-muted-foreground">
                           {entry.setCode
                             ? `${entry.setCode.toUpperCase()}${entry.collectorNumber ? ` #${entry.collectorNumber}` : ""}${entry.foil ? ` · foil` : ""}`
@@ -316,17 +318,19 @@ export function DeckTextWorkspace({
                 ? `Cards and requested printings must all resolve before changes are applied. Unchanged copies keep their printing, finish, and custom appearance.`
                 : `Exact set, collector number, and foil finish are preserved when supplied. Unavailable printings are reported after verification.`}
             </p>
+            {collection?.review}
+            {notice}
           </div>
           <div className="flex shrink-0 items-center justify-end gap-2 border-t pt-2">
             <Button variant="ghost" size="sm" onClick={close}>
               Cancel
             </Button>
             <Button
-              variant="primary"
+              variant={collection?.replace ? "destructive" : "primary"}
               size="sm"
               className="touch:min-w-11 touch:min-h-11 gap-1"
               onClick={() => void handleImportClick()}
-              disabled={!valid || reviewRows.length === 0}
+              disabled={confirmDisabled}
             >
               <Download className="h-3.5 w-3.5" />
               {copy.confirm}
@@ -347,7 +351,8 @@ export function DeckTextWorkspace({
               mode === "edit" ? "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden" : "space-y-4",
             )}
           >
-            {mode === "create" && (
+            {collection?.sources}
+            {!collection && mode === "create" && (
               <details className="text-ui-meta text-muted-foreground">
                 <summary className="cursor-pointer">How to export from Moxfield</summary>
                 <ol className="mt-2 list-decimal space-y-1 pl-5">
@@ -358,7 +363,7 @@ export function DeckTextWorkspace({
               </details>
             )}
 
-            {mode === "create" && (
+            {!collection && mode === "create" && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
                 <div className="space-y-1.5">
                   <label className="touch:min-h-11 text-ui-label font-medium">Deck name</label>
@@ -393,31 +398,35 @@ export function DeckTextWorkspace({
               previewActive={!reviewing && !importing}
               onChange={updateText}
               onNativePaste={recordClipboard}
-              onPaste={pasteFromClipboard}
+              onPaste={collection ? undefined : pasteFromClipboard}
             />
 
             {valid ? (
               <p className="text-ui-meta text-muted-foreground">
                 {mode === "edit" && entries.length === 0 ? (
                   "Empty list"
+                ) : collection ? (
+                  `${totalCount} cards`
                 ) : (
                   <>
-                    {commanderCount > 0 ? `${commanderCount} command zone · ` : ""}
-                    {mainCount} main
-                    {mode === "edit" || sideCount > 0 ? ` · ${sideCount} sideboard` : ""}
-                    {mode === "edit" || maybeCount > 0 ? ` · ${maybeCount} maybeboard` : ""}
+                    {counts.commander > 0 ? `${counts.commander} command zone · ` : ""}
+                    {counts.companion > 0 ? `${counts.companion} companion · ` : ""}
+                    {counts.main} main
+                    {mode === "edit" || counts.side > 0 ? ` · ${counts.side} sideboard` : ""}
+                    {mode === "edit" || counts.maybe > 0 ? ` · ${counts.maybe} maybeboard` : ""}
                   </>
                 )}
               </p>
             ) : dirty && unrecognizedLines.length === 0 ? (
               <p className="text-ui-meta text-muted-foreground">No recognizable card entries yet</p>
             ) : null}
-            {mode === "add" && commanderCount > 0 && (
+            {mode === "add" && counts.commander > 0 && (
               <p className="text-ui-body text-muted-foreground">
                 Commander entries fill an empty command zone. If it already has a commander, they
                 are added to the main deck instead.
               </p>
             )}
+            {!reviewing && notice}
           </div>
 
           <div className="flex shrink-0 items-center justify-end gap-2 pt-2 border-t">
@@ -436,9 +445,7 @@ export function DeckTextWorkspace({
             >
               <Download className="h-3.5 w-3.5" />
               {copy.review}
-              {valid && mode !== "edit"
-                ? ` ${mainCount + sideCount + maybeCount + commanderCount} cards`
-                : ""}
+              {valid && mode !== "edit" ? ` ${totalCount} cards` : ""}
             </Button>
           </div>
         </div>
@@ -474,8 +481,14 @@ export function DeckTextWorkspace({
       }}
     >
       <DialogContent
-        className="grid-cols-[minmax(0,1fr)] max-w-2xl"
+        className={cn("grid-cols-[minmax(0,1fr)] max-w-2xl", collection && "@container")}
         {...(!description && { "aria-describedby": undefined })}
+        onPasteCapture={(event) => {
+          if (!collection || reviewing || importing) return;
+          if (!collection.onPasteSpreadsheet(event.clipboardData.getData("text/plain"))) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onEscapeKeyDown={(event) => {
           if (event.isComposing || event.repeat || editor.current?.dismissCompletion()) {
             event.preventDefault();

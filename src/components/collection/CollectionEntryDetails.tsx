@@ -34,7 +34,7 @@ export function CollectionEntryDetails({
     <>
       <div className="flex flex-col gap-2 @lg/collection:flex-row @lg/collection:items-end">
         <AppSelect
-          prefix="Finish"
+          label="Finish"
           value={foil === undefined ? "" : foil ? "foil" : "nonfoil"}
           disabled={disabled || !printing}
           onValueChange={(value) =>
@@ -50,7 +50,7 @@ export function CollectionEntryDetails({
           </AppSelectOption>
         </AppSelect>
         <AppSelect
-          prefix="Condition"
+          label="Condition"
           value={condition ?? ""}
           disabled={disabled}
           onValueChange={(value) =>

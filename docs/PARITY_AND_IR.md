@@ -1,5 +1,9 @@
 # Forge Parity and Compiled IR
 
+> Historical reference. The Rust engine and the parity harness are deprecated,
+> and the commands here do not work. Regular games run on Forge. See
+> [Deprecated Rust engine](../README.md#deprecated-rust-engine).
+
 This document explains how `manabrew` relates to Forge, what the parity harness
 does, and how the Rust engine is starting to diverge internally through typed
 compiled IR while preserving Forge behavior.

@@ -19,12 +19,16 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
 interface DeckActionsMenuProps {
+  paper: boolean;
+  paperDisabledReason?: string;
+  onPaperChange?: (enabled: boolean) => void;
   hasCards: boolean;
   canPublish: boolean;
   onEditText: () => void;
@@ -46,6 +50,9 @@ interface DeckActionsMenuProps {
 }
 
 export function DeckActionsMenu({
+  paper,
+  paperDisabledReason,
+  onPaperChange,
   hasCards,
   canPublish,
   onEditText,
@@ -105,6 +112,20 @@ export function DeckActionsMenu({
           <Sparkles /> Optimize deck printings
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        {onPaperChange && (
+          <DropdownMenuCheckboxItem
+            checked={paper}
+            disabled={!!paperDisabledReason}
+            onCheckedChange={onPaperChange}
+          >
+            <span>
+              Paper deck
+              {paperDisabledReason && (
+                <span className="block text-ui-meta">{paperDisabledReason}</span>
+              )}
+            </span>
+          </DropdownMenuCheckboxItem>
+        )}
         <DropdownMenuItem onSelect={onDraft}>
           <FileBox /> Save as draft
         </DropdownMenuItem>

@@ -181,7 +181,7 @@ export function CollectionScannerInspect({
             </div>
             {row.card.foil && row.card.nonfoil ? (
               <AppSelect
-                prefix="Finish"
+                label="Finish"
                 value={row.foil ? "foil" : "nonfoil"}
                 onValueChange={(finish) => onEdit(row.id, { foil: finish === "foil" })}
               >
@@ -199,7 +199,7 @@ export function CollectionScannerInspect({
               </div>
             )}
             <AppSelect
-              prefix="Condition"
+              label="Condition"
               value={row.condition ?? ""}
               onValueChange={(value) =>
                 onEdit(row.id, { condition: parseCollectionCondition(value) })

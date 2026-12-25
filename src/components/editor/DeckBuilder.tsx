@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAccountDecksStore } from "@/stores/useAccountDecksStore";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { fetchAccountDeck, HubRequestError } from "@/api/hub";
+import { scryfallCardKey } from "@/api/scryfall";
 import { useGameDevStore } from "@/stores/useGameDevStore";
 import { PublishDeckDialog } from "@/components/deck/PublishDeckDialog";
 import { useKeybindings } from "@/hooks/useKeybindings";
@@ -48,6 +49,7 @@ import {
 } from "@/lib/formats";
 import { commanderSlotFor } from "./deckEditor.utils";
 import { CardContextMenu, CardMenuButton, DeckListView } from "./DeckListView";
+import { CollectionOwnershipTooltip } from "./CollectionOwnershipTooltip";
 import { DeckHero } from "./DeckHero";
 import type { CardPreviewController } from "@/hooks/useCardPreview";
 import { CardDetailModal } from "./CardDetailModal";
@@ -113,19 +115,26 @@ import {
 import { DeckSelectionTray } from "./DeckSelectionTray";
 import { DeckCheckpointsDialog } from "./DeckCheckpointsDialog";
 import { SideboardPlansDialog } from "./SideboardPlansDialog";
-import { useCardCollection } from "@/hooks/useCardCollection";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   collectionQuantityForName,
   deckOwnershipByName,
   type DeckOwnershipStatus,
 } from "@/lib/collection";
-import { useCollectionStore } from "@/stores/useCollectionStore";
+import { paperReady, useCollectionStore } from "@/stores/useCollectionStore";
 import { normalizeCardName } from "@/lib/gameChangers";
 import { useDeckAnalysisStore } from "@/stores/useDeckAnalysisStore";
 import { DeckInsightsPanel } from "./DeckInsightsPanel";
 import { DeckEditorWelcome } from "./DeckEditorWelcome";
 import { openDeckEditorWelcome } from "./deckEditorWelcome.actions";
-import { CardCollectionOwnershipScope } from "./useCardCollectionOwnership";
+import { EditorCollectionScope } from "./EditorCollectionScope";
 import { DeckSaveConflictDialog } from "./DeckSaveConflictDialog";
 import { DeckStatusSummary } from "./DeckStatusSummary";
 import { PrintingOptimizerDialog } from "./PrintingOptimizerDialog";
@@ -476,8 +485,34 @@ export function DeckBuilder({
   }, [hasUnsavedChanges, textDraftDirty]);
   useDeckAnalysis();
   useDeckRoles();
-  useCardCollection();
   const collectionQuantities = useCollectionStore((state) => state.quantities);
+  const collectionVersion = useCollectionStore((state) => state.version);
+  const canChangePaper = useCollectionStore(paperReady);
+  const accountDeckId = isReadOnly ? undefined : accountSavedDeck?.accountDeckId;
+  const paperDeckId = useCollectionStore((state) =>
+    accountDeckId && state.paperDeckIds.includes(accountDeckId) ? accountDeckId : undefined,
+  );
+  const assignedCopies = useCollectionStore((state) =>
+    paperDeckId
+      ? state.assignments.reduce((n, row) => (row.deckId === paperDeckId ? n + row.quantity : n), 0)
+      : 0,
+  );
+  const [disablingPaper, setDisablingPaper] = useState<{ id: string; version: number }>();
+  async function changePaperDeck(enabled: boolean, version: number) {
+    if (!accountDeckId) return;
+    try {
+      await useCollectionStore.getState().setPaperDeck(accountDeckId, enabled, version);
+      toast.success(
+        enabled
+          ? "Paper deck enabled. Assign copies in Collection."
+          : "Paper tracking off. All copies are available.",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not change paper tracking.");
+    } finally {
+      setDisablingPaper(undefined);
+    }
+  }
   const scryfallLocale = useScryfallStore((state) => state.locale);
   const localizedCards = useMemo(() => {
     const cards = [
@@ -521,8 +556,16 @@ export function DeckBuilder({
         ...currentDeck.cards,
         ...(currentDeck.commanders ?? []),
         ...currentDeck.sideboard,
+        ...(paperDeckId && currentDeck.companion ? [currentDeck.companion] : []),
       ]),
-    [collectionQuantities, currentDeck.cards, currentDeck.commanders, currentDeck.sideboard],
+    [
+      collectionQuantities,
+      currentDeck.cards,
+      currentDeck.commanders,
+      currentDeck.sideboard,
+      currentDeck.companion,
+      paperDeckId,
+    ],
   );
   useEffect(() => {
     let cancelled = false;
@@ -594,7 +637,7 @@ export function DeckBuilder({
     const uniqueCards = [
       ...new Map(
         toFetch.map((card) => [
-          `${card.name.toLowerCase()}::${card.setCode.toLowerCase()}::${card.collectorNumber.toLowerCase()}`,
+          scryfallCardKey(card.name, card.setCode, card.collectorNumber),
           card,
         ]),
       ).values(),
@@ -608,10 +651,20 @@ export function DeckBuilder({
       .fetchCardCollection(uniqueCards)
       .then((scryfallMap) => {
         const updates = new Map<string, Partial<DeckCard>>();
-        for (const [key, sc] of scryfallMap) {
+        for (const { name, setCode, collectorNumber } of uniqueCards) {
+          const key = scryfallCardKey(name, setCode, collectorNumber);
+          const sc = scryfallMap.get(key);
+          if (
+            !sc ||
+            (setCode &&
+              collectorNumber &&
+              scryfallCardKey(name, sc.set, sc.collector_number) !== key)
+          )
+            continue;
           const { identity: _identity, ...update } = scryfallToDeckCard(sc);
           updates.set(key, update);
         }
+        if (!updates.size) return;
         const before = useDeckStore.getState().currentDeck;
         enrichDeckCards(updates);
         rebaseDeckHistory(before, useDeckStore.getState().currentDeck);
@@ -1265,7 +1318,12 @@ export function DeckBuilder({
     setIsDeleting(true);
     try {
       if (saved?.accountDeckId) {
-        await useAccountDecksStore.getState().remove(saved.accountDeckId);
+        await useAccountDecksStore
+          .getState()
+          .remove(
+            saved.accountDeckId,
+            paperDeckId === saved.accountDeckId ? collectionVersion : undefined,
+          );
       }
       if (deckId) deleteSavedDeck(deckId);
       clearDeck();
@@ -1829,6 +1887,7 @@ export function DeckBuilder({
             deckStatus={
               editingText ? null : (
                 <DeckStatusSummary
+                  paper={!!paperDeckId}
                   legalityErrors={deckValidation.errors.length}
                   unsupportedCards={unsupportedNames.size}
                   collectionGaps={collectionGapCount}
@@ -1857,6 +1916,23 @@ export function DeckBuilder({
                     Save
                   </Button>
                   <DeckActionsMenu
+                    paper={!!paperDeckId}
+                    paperDisabledReason={
+                      !accountDeckId
+                        ? "Save to your account first"
+                        : !canChangePaper
+                          ? "Sync your collection first"
+                          : undefined
+                    }
+                    onPaperChange={
+                      accountsEnabled
+                        ? (enabled) => {
+                            if (!enabled && paperDeckId && assignedCopies)
+                              setDisablingPaper({ id: paperDeckId, version: collectionVersion });
+                            else void changePaperDeck(enabled, collectionVersion);
+                          }
+                        : undefined
+                    }
                     hasCards={hasDeckCards}
                     canPublish={currentDeck.cards.length > 0 || !!currentDeck.commanders?.length}
                     onEditText={openEditList}
@@ -1988,8 +2064,10 @@ export function DeckBuilder({
               }}
             />
           )}
-          <CardCollectionOwnershipScope
-            disabled={isReadOnly}
+          <EditorCollectionScope
+            deckId={paperDeckId}
+            preview={preview}
+            disabled={isReadOnly || editingText}
             quantities={collectionQuantities}
             deckOwnership={ownershipByName}
           >
@@ -2041,6 +2119,9 @@ export function DeckBuilder({
                         >
                           {currentDeck.companion.identity.name}
                         </button>
+                        {paperDeckId && (
+                          <CollectionOwnershipTooltip card={currentDeck.companion} surface="text" />
+                        )}
                         <CardMenuButton />
                       </div>
                     </CardContextMenu>
@@ -2220,7 +2301,7 @@ export function DeckBuilder({
                 />
               </section>
             </div>
-          </CardCollectionOwnershipScope>
+          </EditorCollectionScope>
         </div>
 
         <DeckCheckpointsDialog
@@ -2363,6 +2444,7 @@ export function DeckBuilder({
           cardNames={batchPrintingSelectionOnly ? selectedCards : undefined}
         />
         <PrintingOptimizerDialog
+          paperDeckId={paperDeckId}
           open={printingOptimizerOpen}
           onOpenChange={setPrintingOptimizerOpen}
         />
@@ -2398,6 +2480,36 @@ export function DeckBuilder({
           }}
         />
 
+        {disablingPaper && disablingPaper.id === paperDeckId && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setDisablingPaper(undefined);
+            }}
+          >
+            <DialogContent className="max-w-sm overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Turn off paper tracking?</DialogTitle>
+                <DialogDescription>
+                  Return all {assignedCopies} assigned {assignedCopies === 1 ? "copy" : "copies"}{" "}
+                  from “{currentDeck.name}” to your collection. The deck list stays unchanged.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setDisablingPaper(undefined)}>
+                  Keep tracking
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!canChangePaper}
+                  onClick={() => void changePaperDeck(false, disablingPaper.version)}
+                >
+                  Return copies and turn off
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
         {confirmClear && (
           <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-overlay/50 backdrop-blur-sm">
             <div className="bg-card border rounded-xl shadow-xl p-6 max-w-sm space-y-4">
@@ -2405,6 +2517,7 @@ export function DeckBuilder({
               <p className="text-ui-body text-muted-foreground">
                 Are you sure you want to clear &quot;{currentDeck.name}&quot;? This will remove all
                 cards and delete the saved deck.
+                {paperDeckId && " This also returns all assigned copies to your collection."}
               </p>
               <div className="flex justify-end gap-2">
                 <Button
@@ -2418,7 +2531,7 @@ export function DeckBuilder({
                 <Button
                   variant="destructive"
                   size="sm"
-                  disabled={isDeleting}
+                  disabled={isDeleting || (!!paperDeckId && !canChangePaper)}
                   onClick={() => void handleDeleteCurrentDeck()}
                 >
                   {isDeleting ? `Deleting\u2026` : `Delete`}

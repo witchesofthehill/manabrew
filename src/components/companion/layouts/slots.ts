@@ -10,6 +10,8 @@ interface LayoutSpec {
   slots: CompanionSlot[];
 }
 
+const FIVE_SEAT_TEMPLATE = `"top top" 1fr "ml mr" 1fr "bl br" 1fr / 1fr 1fr`;
+
 const LAYOUT_SPECS: Record<
   Exclude<CompanionLayout, "free" | "landscape-row" | "vertical-stack">,
   LayoutSpec
@@ -78,13 +80,23 @@ const LAYOUT_SPECS: Record<
     ],
   },
   "five-radial": {
-    template: `"top top" 1fr "ml mr" 1fr "bl br" 1fr / 1fr 1fr`,
+    template: FIVE_SEAT_TEMPLATE,
     slots: [
       { gridArea: "top", rotation: 180 },
       { gridArea: "ml", rotation: 90 },
       { gridArea: "mr", rotation: -90 },
       { gridArea: "bl", rotation: 90 },
       { gridArea: "br", rotation: -90 },
+    ],
+  },
+  "five-pentagon": {
+    template: FIVE_SEAT_TEMPLATE,
+    slots: [
+      { gridArea: "top", rotation: 180 },
+      { gridArea: "ml", rotation: 90 },
+      { gridArea: "mr", rotation: -90 },
+      { gridArea: "bl", rotation: 0 },
+      { gridArea: "br", rotation: 0 },
     ],
   },
   "five-rows": {

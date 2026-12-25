@@ -24,6 +24,7 @@ const CHECK_TONE = {
 } as const;
 
 interface DeckStatusSummaryProps {
+  paper: boolean;
   legalityErrors: number;
   unsupportedCards: number;
   collectionGaps: number;
@@ -31,6 +32,7 @@ interface DeckStatusSummaryProps {
   onNavigate: (target: "validation" | "unsupported" | "collection" | "budget") => void;
 }
 export function DeckStatusSummary({
+  paper,
   legalityErrors,
   unsupportedCards,
   collectionGaps,
@@ -47,6 +49,7 @@ export function DeckStatusSummary({
         <Button variant="ghost" size="sm" className="shrink-0" title="Deck checks">
           <span className={cn("inline-flex items-center gap-1.5", CHECK_TONE[severity])}>
             <StatusIcon className="size-3.5" aria-hidden="true" />
+            {paper && <span className="text-ui-meta text-foreground">Paper</span>}
           </span>
         </Button>
       </DropdownMenuTrigger>
@@ -76,6 +79,15 @@ export function DeckStatusSummary({
           tone={collectionGaps > 0 ? "warning" : "healthy"}
           onSelect={() => onNavigate("collection")}
         />
+        {paper && (
+          <StatusItem
+            icon={<LibraryBig className="h-3.5 w-3.5" />}
+            label="Paper copies"
+            value="Review assignments"
+            tone="neutral"
+            onSelect={() => onNavigate("collection")}
+          />
+        )}
         <StatusItem
           icon={<CircleDollarSign className="h-3.5 w-3.5" />}
           label="Budget"

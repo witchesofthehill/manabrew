@@ -114,7 +114,7 @@ export const COMPANION_LAYOUT_OPTIONS: Record<number, CompanionLayout[]> = {
   2: ["1v1", "two-side", "two-across", "landscape-row", "vertical-stack", "free"],
   3: ["three-wedge", "three-sides", "pinwheel-3", "landscape-row", "vertical-stack", "free"],
   4: ["quad", "four-sides", "landscape-row", "vertical-stack", "free"],
-  5: ["five-radial", "five-rows", "landscape-row", "vertical-stack", "free"],
+  5: ["five-radial", "five-pentagon", "five-rows", "landscape-row", "vertical-stack", "free"],
   6: ["six-grid", "six-sides", "pinwheel-6", "landscape-row", "vertical-stack", "free"],
 };
 export const COMPANION_LAYOUT_LABELS: Record<CompanionLayout, string> = {
@@ -142,6 +142,9 @@ export const COMPANION_LAYOUT_LABELS: Record<CompanionLayout, string> = {
   },
   get "five-radial"() {
     return `Five radial`;
+  },
+  get "five-pentagon"() {
+    return `Pentagon`;
   },
   get "five-rows"() {
     return `Five rows`;

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { GameIcon } from "./GameIcon";
 import { cn } from "@/lib/utils";
 import {
@@ -34,14 +33,13 @@ function CommanderDamageButton({
   target: CompanionPlayer;
   source: CompanionPlayer;
 }) {
-  const [open, setOpen] = useState(false);
   const damagePair = target.commanderDamage[source.id] ?? [0, 0];
   const totalDamage = damagePair.reduce<number>((total, damage) => total + (damage ?? 0), 0);
   const lethal = damagePair.some((d) => (d ?? 0) >= COMPANION_LETHAL_COMMANDER_DAMAGE);
   const accentColor = COMPANION_ACCENT_COLORS[source.accentKey];
 
   return (
-    <>
+    <CommanderDamageDialog player={target} opponent={source}>
       <button
         type="button"
         className="group relative size-8 shrink-0 rounded-full transition active:scale-95 @md:size-10 touch:min-h-11 touch:min-w-11"
@@ -49,7 +47,6 @@ function CommanderDamageButton({
           backgroundColor: accentColor,
           boxShadow: `0 0 0 2.5px ${accentColor}, 0 0 0 4px rgba(0,0,0,0.5)`,
         }}
-        onClick={() => setOpen(true)}
         aria-label={`Commander damage from ${source.name}: ${totalDamage}`}
       >
         {source.commanders[0]?.imageUrl ? (
@@ -74,8 +71,7 @@ function CommanderDamageButton({
           </span>
         )}
       </button>
-      <CommanderDamageDialog target={target} source={source} open={open} onOpenChange={setOpen} />
-    </>
+    </CommanderDamageDialog>
   );
 }
 

@@ -22,7 +22,19 @@ function summarizeCollection(rows: readonly SummaryRow[]) {
   return { cards, names: names.size, sets: sets.size, foilCards, nonfoilCards };
 }
 
-export function CollectionSummary({ rows }: { rows: readonly SummaryRow[] }) {
+export function CollectionSummary({
+  rows,
+  assigned,
+  paperDeckCount,
+  needsReview,
+  ready,
+}: {
+  rows: readonly SummaryRow[];
+  assigned: number;
+  paperDeckCount: number;
+  needsReview: number | null;
+  ready: boolean;
+}) {
   const titleId = useId();
   const { cards, names, sets, foilCards, nonfoilCards } = useMemo(
     () => summarizeCollection(rows),
@@ -36,6 +48,14 @@ export function CollectionSummary({ rows }: { rows: readonly SummaryRow[] }) {
     ["Non-foil copies", nonfoilCards],
   ];
   if (unknownFinish > 0) breakdown.push(["Finish not recorded", unknownFinish]);
+  if (ready) {
+    breakdown.push(
+      ["Available copies", cards - assigned],
+      ["Copies in paper decks", assigned],
+      ["Paper decks", paperDeckCount],
+    );
+    if (needsReview !== null) breakdown.push(["Entries needing review", needsReview]);
+  }
 
   return (
     <Popover.Root>
@@ -65,6 +85,13 @@ export function CollectionSummary({ rows }: { rows: readonly SummaryRow[] }) {
               </Fragment>
             ))}
           </dl>
+          {(!ready || needsReview === null) && (
+            <p className="mt-2 text-ui-meta text-muted-foreground">
+              {!ready
+                ? "Sync your collection to see paper availability."
+                : "Load paper deck details to check entries needing review."}
+            </p>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

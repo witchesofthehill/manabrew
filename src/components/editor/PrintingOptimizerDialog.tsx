@@ -46,9 +46,11 @@ interface PrintingSkip {
 }
 export function PrintingOptimizerDialog({
   open,
+  paperDeckId,
   onOpenChange,
 }: {
   open: boolean;
+  paperDeckId?: string;
   onOpenChange: (open: boolean) => void;
 }) {
   const [loading, setLoading] = useState<OptimizerPolicy | null>(null);
@@ -132,7 +134,13 @@ export function PrintingOptimizerDialog({
           }
         }
       } else if (policy === "owned") {
-        const assignments = allocateOwnedPrintings(allCards, quantities);
+        const usable = paperDeckId ? { ...quantities } : quantities;
+        if (paperDeckId) {
+          for (const row of useCollectionStore.getState().assignments) {
+            if (row.deckId !== paperDeckId) usable[row.cardKey] -= row.quantity;
+          }
+        }
+        const assignments = allocateOwnedPrintings(allCards, usable);
         const cards = await useScryfallStore
           .getState()
           .fetchCardCollection(assignments, abortController.signal);
@@ -274,7 +282,11 @@ export function PrintingOptimizerDialog({
           <PolicyButton
             icon={WalletCards}
             label={`Owned printings`}
-            detail="Match the exact copies and finishes you own"
+            detail={
+              paperDeckId
+                ? "Use available copies or copies in this deck. Only artwork changes."
+                : "Match the exact copies and finishes you own"
+            }
             selected={selectedPolicy === "owned"}
             busy={loading === "owned"}
             disabled={loading !== null}

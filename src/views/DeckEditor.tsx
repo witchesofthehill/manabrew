@@ -12,6 +12,8 @@ import { useDeckEditorPane } from "@/components/editor/useDeckEditorPane";
 import { useTopBarOverride } from "@/components/layout/TopBarOverride";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { useCardPreview } from "@/hooks/useCardPreview";
+import { useCardCollection } from "@/hooks/useCardCollection";
+import { paperReady, useCollectionStore } from "@/stores/useCollectionStore";
 import { useIsShortScreen, useIsTouch } from "@/hooks/useBreakpoints";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
@@ -146,6 +148,10 @@ function DragTrayTarget({
   );
 }
 export default function DeckEditor() {
+  useCardCollection();
+  const paperDeckIds = useCollectionStore((state) => state.paperDeckIds);
+  const collectionVersion = useCollectionStore((state) => state.version);
+  const canChangePaper = useCollectionStore(paperReady);
   const previewController = useCardPreview([], { subscribe: false });
   const shortScreen = useIsShortScreen();
   const isTouch = useIsTouch();
@@ -455,6 +461,9 @@ export default function DeckEditor() {
   const setView = setStateView;
   const [showBackConfirm, setShowBackConfirm] = useState(false);
   const [deletingAccountDeck, setDeletingAccountDeck] = useState<SavedDeck | null>(null);
+  const deletingPaper =
+    !!deletingAccountDeck?.accountDeckId &&
+    paperDeckIds.includes(deletingAccountDeck.accountDeckId);
   const [deletingAccountBusy, setDeletingAccountBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [formatFilter, setFormatFilter] = useState("");
@@ -608,7 +617,9 @@ export default function DeckEditor() {
     if (!saved?.accountDeckId || deletingAccountBusy) return;
     setDeletingAccountBusy(true);
     try {
-      await useAccountDecksStore.getState().remove(saved.accountDeckId);
+      await useAccountDecksStore
+        .getState()
+        .remove(saved.accountDeckId, deletingPaper ? collectionVersion : undefined);
       deleteSavedDeck(saved.id);
       toast.success(`"${saved.deck.name}" removed from your account`);
       setDeletingAccountDeck(null);
@@ -691,11 +702,15 @@ export default function DeckEditor() {
               }
         }
         badge={
-          presetKey
-            ? "Preset copy"
-            : accountDecksSignedIn && !accountDeck
-              ? "Sync pending"
-              : undefined
+          accountDeckId && paperDeckIds.includes(accountDeckId)
+            ? presetKey
+              ? "Paper · Preset copy"
+              : "Paper"
+            : presetKey
+              ? "Preset copy"
+              : accountDecksSignedIn && !accountDeck
+                ? "Sync pending"
+                : undefined
         }
       />
     );
@@ -1252,6 +1267,7 @@ export default function DeckEditor() {
               <DialogDescription>
                 “{deletingAccountDeck?.deck.name}” and all its versions will be permanently removed
                 from your account on every device. Publications of it in Community stay online.
+                {deletingPaper && " This also returns all assigned copies to your collection."}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter className="gap-2">
@@ -1266,7 +1282,7 @@ export default function DeckEditor() {
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={deletingAccountBusy}
+                disabled={deletingAccountBusy || (deletingPaper && !canChangePaper)}
                 onClick={() => void confirmDeleteAccountDeck()}
               >
                 {deletingAccountBusy ? `Removing\u2026` : `Remove deck`}

@@ -1,48 +1,104 @@
+import { cn } from "@/lib/utils";
 import { useCompanionStore } from "@/stores/useCompanionStore";
 import type { CompanionPlayer } from "@/stores/useCompanionStore.types";
-import { GameIcon } from "./GameIcon";
+import { GameIcon, type GameIconKey } from "./GameIcon";
+
 interface StatusChipsProps {
   player: CompanionPlayer;
+  compact?: boolean;
 }
-export function StatusChips({ player }: StatusChipsProps) {
+
+export function StatusChips({ player, compact }: StatusChipsProps) {
   const isFirstPlayer = useCompanionStore((s) => s.session?.lastFirstPlayerId === player.id);
   return (
     <>
       {isFirstPlayer && (
-        <span className="flex max-w-full flex-wrap items-center gap-1 break-words rounded-full bg-emerald-500/90 px-1 py-0.5 text-ui-meta font-semibold text-white @sm:px-1.5">
-          <span className="grid min-h-4 min-w-4 place-items-center rounded-full bg-white/25 text-ui-meta font-bold tabular-nums">
-            1
-          </span>
-          <span>Goes first</span>
-        </span>
+        <StatusBadge
+          label="Goes first"
+          tone="[--companion-badge-tone:var(--success)]"
+          compact={compact}
+        />
       )}
       {player.isMonarch && (
-        <span className="flex max-w-full flex-wrap items-center gap-1 break-words rounded-full bg-amber-400/90 px-1 py-0.5 text-ui-meta font-semibold text-amber-950 @sm:px-1.5">
-          <GameIcon icon="crown" className="size-3.5 shrink-0" /> <span>Monarch</span>
-        </span>
+        <StatusBadge
+          label="Monarch"
+          icon="crown"
+          tone="[--companion-badge-tone:var(--badges-monarch)]"
+          compact={compact}
+        />
       )}
       {player.hasInitiative && (
-        <span className="flex max-w-full flex-wrap items-center gap-1 break-words rounded-full bg-violet-500/90 px-1 py-0.5 text-ui-meta font-semibold text-white @sm:px-1.5">
-          <GameIcon icon="checkered-flag" className="size-3.5 shrink-0" /> <span>Initiative</span>
-        </span>
+        <StatusBadge
+          label="Initiative"
+          icon="checkered-flag"
+          tone="[--companion-badge-tone:var(--badges-initiative)]"
+          compact={compact}
+        />
       )}
       {player.hasCityBlessing && (
-        <span className="flex max-w-full flex-wrap items-center gap-1 break-words rounded-full bg-sky-500/90 px-1 py-0.5 text-ui-meta font-semibold text-white @sm:px-1.5">
-          <GameIcon icon="fairy-wand" className="size-3.5 shrink-0" /> <span>Ascend</span>
-        </span>
+        <StatusBadge
+          label="Ascend"
+          icon="fairy-wand"
+          tone="[--companion-badge-tone:var(--badges-city-blessing)]"
+          compact={compact}
+        />
       )}
       {(player.ringLevel ?? 0) > 0 && (
-        <span className="flex max-w-full flex-wrap items-center gap-1 break-words rounded-full bg-yellow-600/90 px-1 py-0.5 text-ui-meta font-semibold text-yellow-50 @sm:px-1.5">
-          <GameIcon icon="magic-portal" className="size-3.5 shrink-0" /> <span>Ring</span>
-          <span className="tabular-nums">{player.ringLevel}/4</span>
-        </span>
+        <StatusBadge
+          label="Ring"
+          icon="magic-portal"
+          tone="[--companion-badge-tone:var(--badges-ring)]"
+          value={player.ringLevel}
+          compact={compact}
+        />
       )}
       {(player.speed ?? 0) > 0 && (
-        <span className="flex max-w-full flex-wrap items-center gap-1 break-words rounded-full bg-orange-600/90 px-1 py-0.5 text-ui-meta font-semibold text-orange-50 @sm:px-1.5">
-          <GameIcon icon="lightning-trio" className="size-3.5 shrink-0" /> <span>Speed</span>
-          <span className="tabular-nums">{player.speed}/4</span>
-        </span>
+        <StatusBadge
+          label="Speed"
+          icon="lightning-trio"
+          tone="[--companion-badge-tone:var(--badges-speed)]"
+          value={player.speed}
+          compact={compact}
+        />
       )}
     </>
+  );
+}
+
+function StatusBadge({
+  label,
+  icon,
+  tone,
+  value,
+  compact,
+}: {
+  label: string;
+  icon?: GameIconKey;
+  tone: string;
+  value?: number;
+  compact?: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        "companion-badge flex max-w-full items-center gap-1 rounded-full px-1 text-ui-meta font-semibold",
+        compact ? "h-5" : "flex-wrap py-0.5 @sm:px-1.5",
+        tone,
+      )}
+      title={compact ? label : undefined}
+    >
+      {icon ? (
+        <GameIcon
+          icon={icon}
+          className={cn("companion-badge-icon shrink-0", compact ? "size-3" : "size-3.5")}
+        />
+      ) : (
+        <span aria-hidden className="companion-badge-icon tabular-nums">
+          1
+        </span>
+      )}
+      <span className={cn(compact && "sr-only")}>{label}</span>
+      {value !== undefined && <span className="tabular-nums">{value}/4</span>}
+    </span>
   );
 }

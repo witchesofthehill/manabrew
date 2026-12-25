@@ -65,6 +65,7 @@ interface CompanionState {
   resetGame: () => void;
 
   setLayout: (layout: CompanionLayout) => void;
+  setFitSeats: (fitSeats: boolean) => void;
   setStartingLife: (life: number) => void;
   setCommanderRules: (enabled: boolean) => void;
   setPlayerCount: (count: number) => void;
@@ -473,6 +474,9 @@ export const useCompanionStore = create<CompanionState>()(
 
         setLayout: (layout) =>
           set((state) => withSession(state, (session) => ({ ...session, layout }))),
+
+        setFitSeats: (fitSeats) =>
+          set((state) => withSession(state, (session) => ({ ...session, fitSeats }))),
 
         setStartingLife: (life) =>
           set((state) =>

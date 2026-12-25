@@ -253,6 +253,54 @@ pub struct CardCollection {
     #[ts(optional)]
     pub version: Option<u32>,
     pub cards: Vec<CardCollectionEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paper_deck_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub assignments: Option<Vec<PaperAssignment>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "hubTypes.ts")]
+pub enum PaperZone {
+    Main,
+    Sideboard,
+    Commander,
+    Companion,
+}
+
+impl PaperZone {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Main => "main",
+            Self::Sideboard => "sideboard",
+            Self::Commander => "commander",
+            Self::Companion => "companion",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "hubTypes.ts")]
+pub struct PaperAssignment {
+    pub deck_id: String,
+    pub card_key: String,
+    pub zone: PaperZone,
+    pub quantity: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "hubTypes.ts")]
+pub struct PaperChange {
+    pub version: u32,
+    pub assignments: Vec<PaperAssignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cards: Option<Vec<CardCollectionEntry>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -674,6 +722,7 @@ pub struct AccountExport {
     pub decks: Vec<AccountExportDeck>,
     pub publications: Vec<AccountExportPublication>,
     pub favorites: Vec<AccountExportFavorite>,
+    pub collection: CardCollection,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

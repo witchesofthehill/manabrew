@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useState, type ComponentProps, type RefObject } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type RefObject,
+} from "react";
 
 import { DialogCardBrowser } from "@/components/game/modals/DialogCardBrowser";
 import { Modal } from "@/components/game/modals/Modal";
@@ -194,7 +201,16 @@ export function MobileGameScene({
     promptSpec,
     promptType,
   ]);
-  const mulliganAction = promptType === "mulligan" ? mobilePromptSpec?.action : null;
+  const mulliganAction =
+    mobileHandOpen && promptType === "mulligan" ? mobilePromptSpec?.action : null;
+  const showPhases = !gameOver && !mobileHandOpen && mobilePanel === "phases";
+  const closeChat = useGameUIStore(
+    (s) =>
+      (showPhases || !!mulliganAction) && !s.isActionPanelCollapsed && s.rightPanelTab === "chat",
+  );
+  useLayoutEffect(() => {
+    if (closeChat) useGameUIStore.getState().setActionPanelCollapsed(true);
+  }, [closeChat]);
 
   return (
     <>
@@ -222,7 +238,7 @@ export function MobileGameScene({
             onBoundsChange={setMobileHandControlBounds}
           />
         )}
-        {promptType === "mulligan" && mobileHandOpen && mulliganAction && (
+        {mulliganAction && (
           <div className="absolute left-1/2 top-2 z-[5] flex -translate-x-1/2 items-center gap-2">
             {mulliganAction.mulliganCount ? (
               <span className="rounded-full bg-primary px-2 py-0.5 text-ui-meta font-semibold text-primary-foreground">
@@ -266,11 +282,7 @@ export function MobileGameScene({
       </div>
       <div className="pointer-events-none absolute inset-0 z-[9000]">
         <MobileBoardOverlayCanvas {...overlay} scene={scene} promptSpec={mobilePromptSpec} />
-        <MobilePhaseStops
-          {...phaseStops}
-          open={!gameOver && !mobileHandOpen && mobilePanel === "phases"}
-          onClose={() => setMobilePanel(null)}
-        />
+        <MobilePhaseStops {...phaseStops} open={showPhases} onClose={() => setMobilePanel(null)} />
       </div>
     </>
   );

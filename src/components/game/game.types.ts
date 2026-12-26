@@ -36,6 +36,7 @@ export const OPPONENT_SEATS: readonly Exclude<PlayerSeat, "self">[] = [
 
 export interface RightActionPanelProps {
   showChat?: boolean;
+  onLeaveSpectator?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onLeftEdgeChange?: (left: number | undefined) => void;

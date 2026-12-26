@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useGameUIStore } from "@/stores/useGameUIStore";
 import { useIsMobileGame } from "@/hooks/useBreakpoints";
-import { History, PanelRightClose } from "lucide-react";
+import { Eye, History, PanelRightClose } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { RightActionPanelProps } from "../game.types";
 import { TAB_BUTTON_BASE, TAB_ACTIVE, TAB_INACTIVE } from "../game.styles";
@@ -14,6 +14,7 @@ import { RELAY_FEATURE } from "@/types/server";
 import { GameDevPanel } from "@/components/dev/GameDevPanel";
 export function RightActionPanel({
   showChat = false,
+  onLeaveSpectator,
   collapsed,
   onToggleCollapse: rawToggle,
   resolvePlayerName,
@@ -45,11 +46,29 @@ export function RightActionPanel({
       }}
     />
   ) : null;
+  const watching = onLeaveSpectator && (
+    <div className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-card pl-3 pr-1 text-ui-meta text-foreground">
+      <span className="flex items-center gap-1.5" title="Watching · Public board only">
+        <Eye className="size-4 text-primary" aria-hidden="true" />
+        <span className={cn(collapsed ? "max-sm:sr-only" : "sr-only")}>Watching</span>
+        <span className="sr-only">Public board only</span>
+      </span>
+      <Button variant="ghost" size="sm" className="rounded-full px-2" onClick={onLeaveSpectator}>
+        Leave
+      </Button>
+    </div>
+  );
   const panelRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel || !onLeftEdgeChange) return;
-    const measure = () => onLeftEdgeChange(panel.getBoundingClientRect().left);
+    let lastLeft: number | undefined;
+    const measure = () => {
+      const left = panel.getBoundingClientRect().left;
+      if (left === lastLeft) return;
+      lastLeft = left;
+      onLeftEdgeChange(left);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
@@ -64,8 +83,9 @@ export function RightActionPanel({
 
   if (collapsed) {
     return (
-      <div className="absolute right-[calc(0.75rem+var(--safe-area-inset-right))] top-[calc(0.75rem+var(--safe-area-inset-top))] z-50 flex items-center gap-2">
+      <div className="absolute right-[calc(0.75rem+var(--safe-area-inset-right))] top-[calc(0.75rem+var(--safe-area-inset-top))] z-50 flex max-w-[calc(100%_-_1.5rem_-_var(--safe-area-inset-left)_-_var(--safe-area-inset-right))] flex-wrap items-center justify-end gap-2">
         <MatchmakingStatus />
+        {watching}
         {chatButton}
         {!mobile && checkpoints.length > 0 && (
           <button
@@ -95,7 +115,10 @@ export function RightActionPanel({
         activeTab === "chat" ? "Chat" : activeTab === "journal" ? "Journal" : "Developer tools"
       }
       className={cn(
-        "absolute right-[calc(0.375rem+var(--safe-area-inset-right))] top-[calc(0.375rem+var(--safe-area-inset-top))] bottom-[calc(0.375rem+var(--safe-area-inset-bottom))] z-[9001] rounded-lg bg-card/95 backdrop-blur-sm transition-[width,background-color,border-color] overflow-visible border border-border/70 shadow-[0_20px_60px_rgba(0,0,0,0.45)]",
+        "absolute right-[calc(0.375rem+var(--safe-area-inset-right))] z-[9001] rounded-lg bg-card transition-[width,background-color,border-color] border border-border shadow-xl",
+        activeTab === "chat"
+          ? "top-[calc(0.375rem+max(var(--safe-area-inset-top),var(--visual-viewport-top)))] bottom-[calc(0.5rem+max(var(--safe-area-inset-bottom),100%_-_var(--game-prompt-top,100%),100%_-_var(--visual-viewport-top)_-_var(--visual-viewport-height)))] max-h-[32rem] max-w-80 overflow-hidden"
+          : "top-[calc(0.375rem+var(--safe-area-inset-top))] bottom-[calc(0.375rem+var(--safe-area-inset-bottom))]",
         mobile
           ? "w-[calc(100vw_-_0.75rem_-_var(--safe-area-inset-left)_-_var(--safe-area-inset-right))]"
           : activeTab === "dev"
@@ -103,14 +126,21 @@ export function RightActionPanel({
             : "w-80",
       )}
     >
-      <div className="h-full min-h-0 p-3 flex flex-col gap-3 overflow-y-auto">
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div
+        className={cn(
+          "flex h-full min-h-0 flex-col",
+          activeTab === "chat" ? "gap-1 p-2" : "gap-3 overflow-y-auto p-3",
+        )}
+      >
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1">
+          {watching}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <button
               className={cn(TAB_BUTTON_BASE, activeTab === "journal" ? TAB_ACTIVE : TAB_INACTIVE)}
               onClick={() => setActiveTab("journal")}
             >
-              Journal ({checkpoints.length})
+              {watching && <History aria-hidden="true" className="mx-auto size-4" />}
+              <span className={cn(watching && "sr-only")}>Journal ({checkpoints.length})</span>
             </button>
             {import.meta.env.DEV ? (
               <button

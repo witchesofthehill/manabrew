@@ -113,6 +113,7 @@ export interface BoardOverlayCanvasProps {
   onToggleStack: () => void;
   promptSpec: PromptOverlaySpec | null;
   promptViewportRight?: number;
+  onPromptTopChange?: (top: number | null) => void;
   ambientColor?: number | null;
   className?: string;
   externalPreviewActive?: boolean;
@@ -148,22 +149,18 @@ function syncPromptViewport(
   width: number,
   height: number,
   viewportRight: number | undefined,
-): void {
+): number {
+  const rect = canvas.getBoundingClientRect();
   const visualViewport = window.visualViewport;
   const visibleHeight = visualViewport
-    ? Math.max(
-        1,
-        Math.min(
-          height,
-          visualViewport.offsetTop + visualViewport.height - canvas.getBoundingClientRect().top,
-        ),
-      )
+    ? Math.max(1, Math.min(height, visualViewport.offsetTop + visualViewport.height - rect.top))
     : height;
   prompt.setViewport(
     width,
     visibleHeight,
-    viewportRight == null ? null : viewportRight - canvas.getBoundingClientRect().left,
+    viewportRight == null ? null : viewportRight - rect.left,
   );
+  return rect.top;
 }
 
 function toRulesPreviewSpec(
@@ -286,6 +283,7 @@ export function BoardOverlayCanvasSurface({
   onToggleStack,
   promptSpec,
   promptViewportRight,
+  onPromptTopChange,
   ambientColor = null,
   className,
   externalPreviewActive = false,
@@ -342,6 +340,7 @@ export function BoardOverlayCanvasSurface({
   });
   const promptSpecRef = useRef(promptSpec);
   const promptViewportRightRef = useRef(promptViewportRight);
+  const canvasTopRef = useRef(0);
   useEffect(() => {
     cbRef.current = {
       onTargetSpell,
@@ -379,7 +378,7 @@ export function BoardOverlayCanvasSurface({
     const canvas = canvasRef.current;
     const parent = canvas?.parentElement;
     if (!prompt || !canvas || !parent) return;
-    syncPromptViewport(
+    canvasTopRef.current = syncPromptViewport(
       prompt,
       canvas,
       parent.clientWidth,
@@ -453,6 +452,7 @@ export function BoardOverlayCanvasSurface({
       if (previewBackdropRef.current === previewBackdrop) previewBackdropRef.current = null;
       if (appRef.current === app) appRef.current = null;
       scheduler?.dispose();
+      onPromptTopChange?.(null);
       registeredScene?.setStackAnchorProvider(null);
       registeredScene?.setOverlayInvalidation(null);
       registeredScene?.setOverlayHitTest(null);
@@ -575,7 +575,13 @@ export function BoardOverlayCanvasSurface({
         prompt = promptLayer ?? null;
         promptRef.current = promptLayer ?? null;
         if (promptLayer) {
-          syncPromptViewport(promptLayer, canvas, width, height, promptViewportRightRef.current);
+          canvasTopRef.current = syncPromptViewport(
+            promptLayer,
+            canvas,
+            width,
+            height,
+            promptViewportRightRef.current,
+          );
           promptLayer.setSpec(promptSpecRef.current ?? null);
         }
 
@@ -644,6 +650,7 @@ export function BoardOverlayCanvasSurface({
             : null,
         );
 
+        let lastPromptTop: number | undefined;
         scheduler = new OverlayRenderScheduler(app, (deltaMs) => {
           const currentScene = sceneRef.current;
           if (currentScene !== registeredScene) {
@@ -673,6 +680,13 @@ export function BoardOverlayCanvasSurface({
 
           promptLayer?.update(deltaMs);
           currentScene?.setActionPanelBounds(promptLayer?.getActionPanelBounds() ?? null);
+          if (onPromptTopChange && promptLayer) {
+            const top = Math.floor(canvasTopRef.current + promptLayer.getControlTop());
+            if (top !== lastPromptTop) {
+              lastPromptTop = top;
+              onPromptTopChange(top);
+            }
+          }
 
           const definitions = currentScene?.getArrowDefs() ?? [];
           arrow?.update(definitions, deltaMs);
@@ -700,7 +714,7 @@ export function BoardOverlayCanvasSurface({
       if (initialized) teardown();
       else if (appRef.current === app) appRef.current = null;
     };
-  }, [createPromptLayer, compactStack]);
+  }, [createPromptLayer, compactStack, onPromptTopChange]);
 
   useEffect(() => {
     stackSpecRef.current = stackSpec;
@@ -764,7 +778,7 @@ export function BoardOverlayCanvasSurface({
         renderer.resize(width, height);
         stackRef.current?.setViewport(width, height);
         if (promptRef.current && canvasRef.current) {
-          syncPromptViewport(
+          canvasTopRef.current = syncPromptViewport(
             promptRef.current,
             canvasRef.current,
             width,
@@ -803,7 +817,7 @@ export function BoardOverlayCanvasSurface({
       const prompt = promptRef.current;
       const canvas = canvasRef.current;
       if (!prompt || !canvas) return;
-      syncPromptViewport(
+      canvasTopRef.current = syncPromptViewport(
         prompt,
         canvas,
         parent.clientWidth,
@@ -813,10 +827,12 @@ export function BoardOverlayCanvasSurface({
       schedulerRef.current?.request();
     };
     window.visualViewport?.addEventListener("resize", onVisualViewportResize);
+    window.visualViewport?.addEventListener("scroll", onVisualViewportResize);
     observer.observe(parent);
     return () => {
       observer.disconnect();
       window.visualViewport?.removeEventListener("resize", onVisualViewportResize);
+      window.visualViewport?.removeEventListener("scroll", onVisualViewportResize);
     };
   }, []);
 

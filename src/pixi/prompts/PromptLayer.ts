@@ -103,6 +103,7 @@ const PHASE_TAB_OVERLAP = 4;
 export class PromptLayer extends PromptModalLayer {
   private phasePulseFired = false;
   private phaseBounds: Rectangle | null = null;
+  private actionContextTop: number | null = null;
   private actionPanelBounds: ScreenBounds | null = null;
   private phaseControlsOpen = false;
   private phaseExpansion = { value: 0 };
@@ -236,6 +237,16 @@ export class PromptLayer extends PromptModalLayer {
 
   getActionPanelBounds(): ScreenBounds | null {
     return this.actionPanelBounds;
+  }
+
+  getControlTop(): number {
+    if (this.blocksBoard) return 0;
+    if (!this.container.visible) return this.viewportHeight;
+    return Math.min(
+      this.actionBounds?.y ?? this.viewportHeight,
+      this.phaseBounds?.y ?? this.viewportHeight,
+      this.actionContextTop ?? this.viewportHeight,
+    );
   }
 
   private togglePhaseControls(): void {
@@ -498,6 +509,7 @@ export class PromptLayer extends PromptModalLayer {
     this.clearReorderCardVisuals();
     this.actionBounds = null;
     this.phaseBounds = null;
+    this.actionContextTop = null;
     this.autopassFill = null;
     this.priorityButtons = null;
     this.actionGlow = null;
@@ -2878,6 +2890,7 @@ export class PromptLayer extends PromptModalLayer {
       Math.max(8, panelX + panelWidth - width),
       Math.max(8, panelY - height - 8),
     );
+    this.actionContextTop = popover.y;
     popover.eventMode = "static";
     popover.hitArea = new Rectangle(0, 0, width, height);
     popover.zIndex = 20;

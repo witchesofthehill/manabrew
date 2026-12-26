@@ -309,12 +309,17 @@ export function useGameEventListeners() {
       unsubscribers.push(
         platform.events.on<{
           message: string;
+          expected?: boolean;
         }>("game:fatal", (payload) => {
-          const error = new Error(payload?.message || "Remote engine failed");
-          error.stack = "";
-          reportClientError(error, "remote-engine");
+          const expected = !!payload?.expected;
+          if (!expected) {
+            const error = new Error(payload?.message || "Remote engine failed");
+            error.stack = "";
+            reportClientError(error, "remote-engine");
+          }
           setState({
             fatalError: payload?.message || "The game failed to start.",
+            fatalExpected: expected,
             isPrefetchingCards: false,
           });
         }),

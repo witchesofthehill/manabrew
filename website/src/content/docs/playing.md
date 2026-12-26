@@ -17,7 +17,7 @@ is checked live:
 
 - **Legality badges** mark cards that are banned or restricted in the deck's
   format.
-- An **unsupported** badge marks cards the Manabrew engine can't run yet - the
+- An **unsupported** badge marks cards Forge cannot run - the
   deck still saves, but those cards won't behave correctly in a game.
 - For Commander decks, the editor shows detected **combos** (via Commander
   Spellbook), **Game Changers**, and an estimated **bracket**: brackets 2–5
@@ -33,8 +33,8 @@ Decks are stored locally in your browser (or the desktop app's local storage)
 
 Choose **Play Offline** from Home or the navigation bar, select a format, then
 pick your deck and opponent. The AI opponent is pre-filled, but you can swap it
-before starting. The app remembers your format, engine, deck, and opponent for
-next time. The AI plays the same engine you do. Clicking a deck in Home's **My
+before starting. The app remembers your format, deck, and opponent for next
+time. The game runs on Forge. Clicking a deck in Home's **My
 Decks** shelf opens that deck in the editor.
 
 Use the **Constructed** and **Limited** tabs at the top of Play Offline to move
@@ -57,8 +57,8 @@ cannot continue - the room returns to the lobby.
 
 Limited play supports **Booster Draft**, **Sealed**, **Winston Draft**, and
 **Cube**, with boosters built from real set data. Draft against AI opponents
-and take the deck into a **gauntlet** of games, or draft a multiplayer pod
-and play the games online in the same room.
+and take the deck into a **gauntlet** of games. You can also play a saved Draft
+or Sealed deck online. Multiplayer drafts and sealed pools are paused for now.
 
 ## Companion: paper-play life tracker
 

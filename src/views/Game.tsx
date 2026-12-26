@@ -278,6 +278,7 @@ export default function Game({ exitTo }: GameProps = {}) {
   const relinquishedPriority = useGameStore((s) => s.relinquishedPriority);
   const debugInfo = useGameStore((s) => s.debugInfo);
   const fatalError = useGameStore((s) => s.fatalError);
+  const fatalExpected = useGameStore((s) => s.fatalExpected);
   const engineCrash = useGameStore((s) => s.engineCrash);
   const isMultiplayer = useGameStore((s) => s.isMultiplayer);
   const isHost = useGameStore((s) => s.isHost);
@@ -2321,7 +2322,7 @@ export default function Game({ exitTo }: GameProps = {}) {
     );
   }
   if (fatalError) {
-    return <GameFailedScreen message={fatalError} onLeave={endGame} />;
+    return <GameFailedScreen message={fatalError} expected={fatalExpected} onLeave={endGame} />;
   }
   if (!gameView || isPrefetchingCards || !me || !introDone) {
     return <GameLoadingScreen debugInfo={debugInfo} onComplete={handleLoadingComplete} />;

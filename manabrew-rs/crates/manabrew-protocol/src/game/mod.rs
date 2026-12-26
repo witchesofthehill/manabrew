@@ -599,4 +599,12 @@ pub enum EngineKind {
     Manabrew,
     Forge,
     Ironsmith,
+    Xmage,
+    ForgeWeb,
+}
+
+impl EngineKind {
+    pub fn is_bridged(self) -> bool {
+        matches!(self, Self::Xmage | Self::ForgeWeb)
+    }
 }

@@ -26,7 +26,7 @@ please take some time to tell us about it.
 These reports are the project's lifeblood. Post on [Discord](https://discord.gg/NqrKpbhtcd) or open a
 [GitHub issue](https://github.com/witchesofthehill/manabrew/issues) with:
 
-- the engine you were using
+- where the game ran (browser, desktop, or a hosted room)
 - the platform you were playing on (web, macos, windows..)
 - the card name(s) involved,
 - what happened vs. what should have happened,
@@ -35,13 +35,13 @@ These reports are the project's lifeblood. Post on [Discord](https://discord.gg/
 
 ## Why is a card marked "unsupported"?
 
-The Manabrew engine doesn't implement everything that card's script needs yet.
-The deck still saves; the card just won't behave correctly in-game. See
+Forge does not have a script for that card, or the name in your list does not
+match a card. The deck still saves, but the card will not work in a game. See
 [Formats & limitations](/formats/).
 
 ## Can I play offline?
 
-On desktop, the engine runs locally but card images still need internet. The
+On desktop, Forge runs locally but card images still need internet. The
 web client is not offline-capable. See the
 [web vs desktop comparison](/formats/#web-vs-desktop).
 
@@ -57,6 +57,11 @@ game ends and the room returns to the lobby. See
 Locally, in your browser's (or the desktop app's) storage. Nothing is
 uploaded. That also means clearing site data deletes them - export decks you
 care about.
+
+## Is Manabrew deprecated?
+
+No. The client, the relay, and the Forge builds are in active development. Only
+our Rust port of the Forge engine is deprecated. Games run on Forge itself.
 
 ## Is this free? Is it official?
 

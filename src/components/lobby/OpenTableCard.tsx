@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EngineMark } from "@/components/lobby/EngineMark";
 import { OpenTableSeats } from "@/components/lobby/OpenTableSeats";
+import { seatedPlayers } from "@/components/lobby/tables.utils";
 import { getFormat } from "@/lib/formats";
 import { stripUsernameTag } from "@/lib/username";
 import { cn } from "@/lib/utils";
@@ -17,7 +18,8 @@ interface OpenTableCardProps {
 export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTableCardProps) {
   const isMyRoom = room.room_id === currentRoomId;
   const isCompatible = room.protocol_version === PROTOCOL_VERSION;
-  const isFull = room.players.length >= room.max_players;
+  const seated = seatedPlayers(room);
+  const isFull = seated.length >= room.max_players;
   const canJoin = isCompatible && currentRoomId == null && room.status === "Lobby" && !isFull;
   const canWatch = isCompatible && currentRoomId == null && room.can_spectate === true;
   const format = getFormat(room.format.toLowerCase());
@@ -27,7 +29,11 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
     : room.sealed_config
       ? room.sealed_config.set_code
       : null;
-  const showHost = !room.official && !room.hosted;
+  const hostLabel = room.hosted_by
+    ? `Hosted by ${room.hosted_by}`
+    : !room.official && !room.hosted
+      ? `Hosted by ${stripUsernameTag(room.host)}`
+      : null;
   return (
     <article
       className={cn(
@@ -68,12 +74,15 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
         )}
       </div>
       {/* Rendered even with no host so the seat ring lines up across the row. */}
-      <p className="-mt-1.5 break-words text-ui-meta text-muted-foreground">
-        {showHost ? `Hosted by ${stripUsernameTag(room.host)}` : " "}
+      <p
+        className="-mt-1.5 break-words text-ui-meta text-muted-foreground"
+        title={room.hosted_by ? `Named by the host, not checked by this relay` : undefined}
+      >
+        {hostLabel ?? " "}
       </p>
 
       <OpenTableSeats
-        players={room.players}
+        players={seated}
         maxPlayers={room.max_players}
         className="max-w-72"
         centerContent={
@@ -104,7 +113,7 @@ export function OpenTableCard({ room, currentRoomId, joining, onJoin }: OpenTabl
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="flex items-center gap-1.5 text-ui-meta text-muted-foreground">
           <Users aria-hidden="true" className="h-3.5 w-3.5" />
-          {room.players.length}/{room.max_players} seated
+          {seated.length}/{room.max_players} seated
         </span>
         {isMyRoom ? (
           <Badge variant="secondary" className="text-ui-meta">

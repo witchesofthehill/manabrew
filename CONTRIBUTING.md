@@ -1,11 +1,12 @@
-# Contributing toManabrew
+# Contributing to Manabrew
 
 First things first, thanks so much for helping. The easiest contributions to review are small,
 issue-backed, reproducible, and checked locally before the PR is opened.
 
-**Manabrew Engine and its parity tooling are deprecated.** Do not open PRs
-against either unless a maintainer explicitly requests the work. Report
-gameplay issues against the runtime you used. Forge powers regular play.
+Manabrew is in active development, and regular games run on Forge. Only the old
+Rust port of the rules engine (`manabrew-engine`) and its parity tools are
+deprecated. Do not open PRs against those unless a maintainer asks. Report
+gameplay issues against the runtime you used.
 
 ## Contribution flow
 

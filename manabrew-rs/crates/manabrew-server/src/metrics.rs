@@ -360,6 +360,8 @@ fn engine_label(engine: EngineKind) -> &'static str {
         EngineKind::Manabrew => "manabrew",
         EngineKind::Forge => "forge",
         EngineKind::Ironsmith => "ironsmith",
+        EngineKind::Xmage => "xmage",
+        EngineKind::ForgeWeb => "forge-web",
     }
 }
 

@@ -747,6 +747,7 @@ async fn establish_room(
                 password: config.room_password.clone(),
                 reconnect_timeout_s: config.reconnect_timeout_s,
                 table_style: config.table_style.clone(),
+                hosted_by: None,
             })
             .await?;
         info!(room_name = %config.room_name, "creating room");
@@ -945,6 +946,9 @@ fn resume_room_request(
         allow_spectators: Some(room_info.allow_spectators),
         engine: engine_kind(config),
         official_key: config.official_key.clone(),
+        hosted_by: room_info.hosted_by.clone(),
+        external_seats: (!room_info.external_seats.is_empty())
+            .then(|| room_info.external_seats.clone()),
         password: config.room_password.clone(),
         reconnect_timeout_s: Some(room_info.reconnect_timeout_s),
         table_style: room_info.table_style.clone(),
@@ -2294,7 +2298,11 @@ fn finish_hosted_engine(
                 fatal_message: Some(message.clone()),
                 ..GameOutcomeReport::default()
             };
-            let terminal = serde_json::to_value(StateEnvelope::Fatal { message }).ok();
+            let terminal = serde_json::to_value(StateEnvelope::Fatal {
+                message,
+                expected: false,
+            })
+            .ok();
             if let Ok(mut snap) = snapshot.lock() {
                 if snap
                     .game

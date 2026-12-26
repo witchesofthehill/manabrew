@@ -104,6 +104,8 @@ pub enum StateEnvelope {
     },
     Fatal {
         message: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        expected: bool,
     },
     /// Engine rejects a response (stale prompt, wrong player, unknown action).
     /// `error` is `ProtocolError`; recoverable unless the session is terminated.

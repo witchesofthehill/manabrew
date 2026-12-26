@@ -1,4 +1,6 @@
 import { MessageSquare } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useGameUIStore } from "@/stores/useGameUIStore";
 import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/lobby/ChatPanel";
 import { useChatStore } from "@/stores/useChatStore";
@@ -36,25 +38,45 @@ export function GameChatButton({
   );
 }
 
+const MIN_CHAT_BODY_HEIGHT = 144;
+
 export function GameChat() {
   const currentRoom = useServerStore((s) => s.currentRoom);
   const username = useServerStore((s) => s.username);
   const connected = useServerStore((s) => s.connected);
+  const collapse = useGameUIStore((s) => s.setActionPanelCollapsed);
+  const body = useRef<HTMLDivElement>(null);
+  const [fits, setFits] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.height < MIN_CHAT_BODY_HEIGHT) collapse(true);
+      else setFits(true);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [collapse]);
 
   if (!currentRoom) return null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <p className="text-ui-meta text-muted-foreground">
-        Chat is monitored. Keep it respectful—the banhammer is ready.
+    <div className="flex min-h-0 flex-1 flex-col gap-1">
+      <p className="shrink-0 px-2 text-ui-meta text-muted-foreground">
+        Chat is monitored. Keep it respectful.
       </p>
-      <ChatPanel
-        key={currentRoom.room_id}
-        currentRoom={currentRoom}
-        currentUsername={username}
-        disabled={!connected}
-        className="min-h-0 flex-1"
-      />
+      <div ref={body} className="min-h-0 flex-1">
+        {fits && (
+          <ChatPanel
+            key={currentRoom.room_id}
+            currentRoom={currentRoom}
+            currentUsername={username}
+            disabled={!connected}
+            className="h-full"
+          />
+        )}
+      </div>
     </div>
   );
 }

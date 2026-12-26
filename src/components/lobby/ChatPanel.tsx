@@ -39,15 +39,12 @@ export function ChatPanel({
   const showSignIn = useSignInDialog((s) => s.show);
   const hubAvailable = useHubAvailable();
   const inRoom = currentRoom != null;
-  const [scope, setScope] = useState<ChatScope>(inRoom ? "Room" : "Lobby");
-  const [prevInRoom, setPrevInRoom] = useState(inRoom);
-  const [input, setInput] = useState("");
+  const scope = useChatStore((s) => (inRoom ? s.selectedScope : "Lobby"));
+  const setScope = useChatStore((s) => s.setSelectedScope);
+  const { text: input, sending } = useChatStore((s) => s.drafts[scope]);
+  const setDraft = useChatStore((s) => s.setDraft);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  if (inRoom !== prevInRoom) {
-    setPrevInRoom(inRoom);
-    setScope(inRoom ? "Room" : "Lobby");
-  }
   const entries: ChatEntry[] = scope === "Room" ? room : lobby;
   const locked = scope === "Lobby" && !signedIn;
   useEffect(() => {
@@ -57,16 +54,10 @@ export function ChatPanel({
 
   useEffect(() => {
     markRead(scope);
-  }, [scope, entries.length, markRead]);
+  }, [scope, entries, markRead]);
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [entries.length, scope]);
-  async function handleSend() {
-    const text = input.trim();
-    if (!text || disabled) return;
-    setInput("");
-    await send(scope, text);
-  }
+  }, [entries, scope]);
   function renderTab(tab: ChatScope) {
     const count = unread[tab];
     return (
@@ -138,7 +129,7 @@ export function ChatPanel({
         className="flex shrink-0 gap-1.5 px-2 pb-2 pt-1"
         onSubmit={(event) => {
           event.preventDefault();
-          void handleSend();
+          if (!disabled && !locked) void send(scope);
         }}
       >
         <div className="relative min-w-0 flex-1">
@@ -150,7 +141,7 @@ export function ChatPanel({
             value={input}
             maxLength={CHAT_MESSAGE_MAX_CHARS}
             disabled={disabled || locked}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => setDraft(scope, event.target.value)}
           />
           {locked && (
             <span className="pointer-events-none absolute inset-0 flex flex-wrap items-center gap-x-1 px-3 text-ui-label text-muted-foreground">
@@ -170,7 +161,7 @@ export function ChatPanel({
           type="submit"
           size="icon"
           className="min-h-9 w-9 shrink-0 touch:min-h-11 touch:min-w-11"
-          disabled={disabled || locked || !input.trim()}
+          disabled={disabled || locked || sending || !input.trim()}
           aria-label={`Send message`}
         >
           <Send className="h-4 w-4" />

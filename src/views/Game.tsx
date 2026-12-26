@@ -357,6 +357,11 @@ export default function Game({ exitTo }: GameProps = {}) {
       } | null
     )?.devExtraOpponents ?? 0;
   const containerRef = useRef<HTMLDivElement>(null);
+  const onPromptTopChange = useCallback((top: number | null) => {
+    const style = containerRef.current?.style;
+    if (top == null) style?.removeProperty("--game-prompt-top");
+    else style?.setProperty("--game-prompt-top", `${top}px`);
+  }, []);
   const [rightPanelLeft, setRightPanelLeft] = useState<number>();
   const boardSceneRef = useRef<BoardScene | null>(null);
   const placementIntentRef = useRef<{
@@ -1315,10 +1320,21 @@ export default function Game({ exitTo }: GameProps = {}) {
     [gameView?.players, me?.id],
   );
   const roomPlayers = useServerStore((s) => s.currentRoom?.players);
-  const botAvatars = useMemo(
-    () => gameBotAvatarUrls(gameView?.players ?? [], roomPlayers),
-    [gameView?.players, roomPlayers],
-  );
+  const myAvatar = useAuthStore((s) => s.account?.avatarUrl);
+  const relayPlayers = useServerStore((s) => s.players);
+  const playerDecks = useServerStore((s) => s.playerDecks);
+  const playerAvatars = useMemo(() => {
+    const players = gameView?.players ?? [];
+    const bots = gameBotAvatarUrls(players, roomPlayers);
+    return Object.fromEntries(
+      players.map((player) => [
+        player.id,
+        !isSpectator && player.id === me?.id
+          ? (myAvatar ?? null)
+          : (bots.get(player.name) ?? relayAvatarUrl(player.name, relayPlayers, playerDecks)),
+      ]),
+    );
+  }, [gameView?.players, roomPlayers, isSpectator, me?.id, myAvatar, relayPlayers, playerDecks]);
   const iAmEliminated = isSpectator || selfConceded || (me != null && me.status !== "playing");
   const ownsEngine = isHost || hostingForgeRoom;
   const gameContinuesWithoutMe = opponents.filter((p) => p.status === "playing").length >= 2;
@@ -2449,15 +2465,6 @@ export default function Game({ exitTo }: GameProps = {}) {
     activeFlash?.kind === "turn"
       ? gameView.players.find((player) => player.id === activeFlash.playerId)
       : undefined;
-  const seatAvatarUrl = (player: ClientPlayerDto) =>
-    player.id === me.id && !isSpectator
-      ? (useAuthStore.getState().account?.avatarUrl ?? null)
-      : (botAvatars.get(player.name) ??
-        relayAvatarUrl(
-          player.name,
-          useServerStore.getState().players,
-          useServerStore.getState().playerDecks,
-        ));
   const decidingPlayer =
     gameView.decidingPlayerId !== me.id
       ? gameView.players.find((player) => player.id === gameView.decidingPlayerId)
@@ -2466,9 +2473,7 @@ export default function Game({ exitTo }: GameProps = {}) {
     currentPrompt: activePrompt,
     localPlayerId: me.id,
     gameView,
-    playerAvatars: Object.fromEntries(
-      gameView.players.map((player) => [player.id, seatAvatarUrl(player)]),
-    ),
+    playerAvatars,
     turnColor: playerColorMap.get(gameView.activePlayerId) ?? themeColors.playerColors.self,
     turnHandoff:
       activeFlash?.kind === "turn" && turnHandoffPlayer
@@ -2482,7 +2487,7 @@ export default function Game({ exitTo }: GameProps = {}) {
               activeFlash.playerId === me.id && !isSpectator
                 ? "Your turn"
                 : `${stripUsernameTag(turnHandoffPlayer.name)}'s turn`,
-            avatarUrl: seatAvatarUrl(turnHandoffPlayer),
+            avatarUrl: playerAvatars[turnHandoffPlayer.id],
           }
         : null,
     sourceDeckCard: promptSourceDeckCard,
@@ -2499,7 +2504,7 @@ export default function Game({ exitTo }: GameProps = {}) {
         ? {
             name: stripUsernameTag(decidingPlayer.name),
             color: playerColorMap.get(decidingPlayer.id) ?? themeColors.playerColors.self,
-            avatarUrl: seatAvatarUrl(decidingPlayer),
+            avatarUrl: playerAvatars[decidingPlayer.id],
           }
         : null,
       availableAttackerIds:
@@ -2681,6 +2686,8 @@ export default function Game({ exitTo }: GameProps = {}) {
           stackSpec={stackSpec}
           promptOverlaySpec={manualApi ? null : promptOverlaySpec}
           promptViewportRight={boardViewportRight}
+          onPromptTopChange={isMultiplayer ? onPromptTopChange : undefined}
+          playerAvatars={playerAvatars}
           onTargetSpell={(spellId) => {
             casting.wrappedTargetSpell(spellId);
           }}
@@ -2833,6 +2840,7 @@ export default function Game({ exitTo }: GameProps = {}) {
 
       <RightActionPanel
         showChat={isMultiplayer}
+        onLeaveSpectator={isSpectator ? handleLeave : undefined}
         collapsed={isActionPanelCollapsed}
         onLeftEdgeChange={setRightPanelLeft}
         onToggleCollapse={toggleActionPanel}
@@ -2861,14 +2869,6 @@ export default function Game({ exitTo }: GameProps = {}) {
                     repeatVote.requestedByPlayerId
                   }
                 />
-              )}
-              {isSpectator && (
-                <div className="pointer-events-auto absolute left-3 top-3 z-20 flex items-center gap-3 rounded-lg border bg-background px-3 py-2 text-ui-meta text-foreground shadow-sm">
-                  <span>Watching · Public board only</span>
-                  <Button variant="ghost" size="sm" onClick={() => void endGame()}>
-                    Leave
-                  </Button>
-                </div>
               )}
               <MiddleBarDock
                 open={boardMenuOpen}

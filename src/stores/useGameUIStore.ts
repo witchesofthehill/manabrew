@@ -65,6 +65,7 @@ interface GameUIState {
   playModePicker: PlayModePickerState | null;
   viewingZone: ViewingZoneState | null;
   isActionPanelCollapsed: boolean;
+  actionPanelExpanded: boolean;
   rightPanelTab: "journal" | "chat" | "dev";
   promptModalHidden: boolean;
   zoneBrowserStates: Record<string, CardBrowserState>;
@@ -81,6 +82,7 @@ interface GameUIState {
   openZoneViewer: (state: ViewingZoneState) => void;
   closeZoneViewer: () => void;
   toggleActionPanel: () => void;
+  toggleActionPanelSize: () => void;
   setActionPanelCollapsed: (collapsed: boolean) => void;
   setRightPanelTab: (tab: "journal" | "chat" | "dev") => void;
   toggleDevPanel: () => void;
@@ -96,6 +98,7 @@ export const useGameUIStore = create<GameUIState>()(
       playModePicker: null,
       viewingZone: null,
       isActionPanelCollapsed: true,
+      actionPanelExpanded: false,
       rightPanelTab: "journal",
       promptModalHidden: false,
       zoneBrowserStates: {},
@@ -116,14 +119,20 @@ export const useGameUIStore = create<GameUIState>()(
       closeZoneViewer: () => set({ viewingZone: null }),
 
       toggleActionPanel: () =>
-        set((state) => ({ isActionPanelCollapsed: !state.isActionPanelCollapsed })),
-      setActionPanelCollapsed: (collapsed) => set({ isActionPanelCollapsed: collapsed }),
+        set((state) => ({
+          isActionPanelCollapsed: !state.isActionPanelCollapsed,
+          actionPanelExpanded: false,
+        })),
+      toggleActionPanelSize: () =>
+        set((state) => ({ actionPanelExpanded: !state.actionPanelExpanded })),
+      setActionPanelCollapsed: (collapsed) =>
+        set({ isActionPanelCollapsed: collapsed, actionPanelExpanded: false }),
       setRightPanelTab: (tab) => set({ rightPanelTab: tab }),
       toggleDevPanel: () => {
         if (!import.meta.env.DEV) return;
         set((state) =>
           state.rightPanelTab === "dev" && !state.isActionPanelCollapsed
-            ? { isActionPanelCollapsed: true }
+            ? { isActionPanelCollapsed: true, actionPanelExpanded: false }
             : { isActionPanelCollapsed: false, rightPanelTab: "dev" },
         );
       },
@@ -136,6 +145,7 @@ export const useGameUIStore = create<GameUIState>()(
           playModePicker: null,
           viewingZone: null,
           isActionPanelCollapsed: true,
+          actionPanelExpanded: false,
           promptModalHidden: false,
           zoneBrowserStates: {},
           mobileHandState: { promptId: null, open: false },

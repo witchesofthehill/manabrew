@@ -204,13 +204,12 @@ export function MobileGameScene({
   const mulliganAction =
     mobileHandOpen && promptType === "mulligan" ? mobilePromptSpec?.action : null;
   const showPhases = !gameOver && !mobileHandOpen && mobilePanel === "phases";
-  const closeChat = useGameUIStore(
-    (s) =>
-      (showPhases || !!mulliganAction) && !s.isActionPanelCollapsed && s.rightPanelTab === "chat",
+  const closeCompactPanel = useGameUIStore(
+    (s) => (showPhases || !!mulliganAction) && !s.isActionPanelCollapsed && !s.actionPanelExpanded,
   );
   useLayoutEffect(() => {
-    if (closeChat) useGameUIStore.getState().setActionPanelCollapsed(true);
-  }, [closeChat]);
+    if (closeCompactPanel) useGameUIStore.getState().setActionPanelCollapsed(true);
+  }, [closeCompactPanel]);
 
   return (
     <>

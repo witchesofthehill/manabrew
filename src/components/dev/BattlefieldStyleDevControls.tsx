@@ -33,7 +33,7 @@ export function BattlefieldStyleDevControls() {
       <p className="mt-1 text-ui-body text-muted-foreground">
         Switch every battlefield card live. This also updates the saved app preference.
       </p>
-      <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 gap-1.5 @md:grid-cols-3">
         {visibleOptions.map((option) => (
           <button
             key={option.value}

@@ -1,56 +1,128 @@
+import {
+  Activity,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { Eye, History } from "lucide-react";
+import { GameDevPanel } from "@/components/dev/GameDevPanel";
+import { MatchmakingStatus } from "@/components/lobby/MatchmakingStatus";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { useGameUIStore } from "@/stores/useGameUIStore";
 import { useIsMobileGame } from "@/hooks/useBreakpoints";
-import { Eye, History, PanelRightClose } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
+import { registerEscapeHandler } from "@/lib/escapeKey";
+import { animationsEnabled, subscribeAnimationsEnabled } from "@/pixi/effects/enabled";
+import { useChatStore } from "@/stores/useChatStore";
+import { useGameUIStore } from "@/stores/useGameUIStore";
+import { useServerStore } from "@/stores/useServerStore";
+import { RELAY_FEATURE, type ChatScope } from "@/types/server";
 import type { RightActionPanelProps } from "../game.types";
-import { TAB_BUTTON_BASE, TAB_ACTIVE, TAB_INACTIVE } from "../game.styles";
+import { RightActionPanelHeader } from "./RightActionPanelHeader";
 import { CheckpointsPanel } from "./CheckpointsPanel";
 import { GameChat, GameChatButton } from "./GameChat";
-import { MatchmakingStatus } from "@/components/lobby/MatchmakingStatus";
-import { useServerStore } from "@/stores/useServerStore";
-import { RELAY_FEATURE } from "@/types/server";
-import { GameDevPanel } from "@/components/dev/GameDevPanel";
+
+const MIN_PANEL_BODY_HEIGHT = 168;
+
+function RetainedTab({ active, children }: { active: boolean; children: ReactNode }) {
+  const [visited, setVisited] = useState(active);
+  if (!visited && active) setVisited(true);
+  if (!visited) return null;
+  return <Activity mode={active ? "visible" : "hidden"}>{children}</Activity>;
+}
+
 export function RightActionPanel({
   showChat = false,
   onLeaveSpectator,
   collapsed,
-  onToggleCollapse: rawToggle,
-  resolvePlayerName,
-  resolvePlayerColor,
-  checkpoints,
-  decisionHistory,
-  canRequestRestore,
-  onRequestRestore,
+  onToggleCollapse,
   onLeftEdgeChange,
+  ...journal
 }: RightActionPanelProps) {
   const mobile = useIsMobileGame();
-  const chatAvailable = useServerStore(
-    (s) => !!s.currentRoom && s.hasRelayFeature(RELAY_FEATURE.Chat),
+  const chatEnabled = useServerStore(
+    (s) => showChat && !!s.currentRoom && s.hasRelayFeature(RELAY_FEATURE.Chat),
   );
-  const chatEnabled = showChat && chatAvailable;
-  const storedActiveTab = useGameUIStore((s) => s.rightPanelTab);
+  const unread = useChatStore((s) => s.unread.Room + s.unread.Lobby);
+  const selected = useGameUIStore((s) => s.rightPanelTab);
+  const setTab = useGameUIStore((s) => s.setRightPanelTab);
+  const expanded = useGameUIStore((s) => s.actionPanelExpanded);
+  const animate = useSyncExternalStore(subscribeAnimationsEnabled, animationsEnabled);
   const activeTab =
-    (storedActiveTab === "dev" && !import.meta.env.DEV) ||
-    (storedActiveTab === "chat" && !chatEnabled)
+    (selected === "dev" && !import.meta.env.DEV) || (selected === "chat" && !chatEnabled)
       ? "journal"
-      : storedActiveTab;
-  const setActiveTab = useGameUIStore((s) => s.setRightPanelTab);
-  const chatButton = chatEnabled ? (
-    <GameChatButton
-      active={!collapsed && activeTab === "chat"}
-      onClick={() => {
-        setActiveTab("chat");
-        if (collapsed) rawToggle();
-      }}
-    />
-  ) : null;
+      : selected;
+  const count = journal.checkpoints.length;
+  const panelRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const chatPositions = useRef<Partial<Record<ChatScope, number>>>({});
+  const [fits, setFits] = useState<boolean | null>(null);
+
+  const close = useCallback(() => {
+    const panel = panelRef.current;
+    if (!panel || panel.inert) return;
+    if (!animationsEnabled()) return onToggleCollapse();
+    panel.inert = true;
+    panel.animate([{ translate: "0" }, { translate: "calc(100% + 1rem)" }], {
+      duration: 120,
+      easing: "ease-in",
+      fill: "forwards",
+    }).onfinish = () => {
+      if (panel.isConnected) onToggleCollapse();
+    };
+  }, [onToggleCollapse]);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const body = bodyRef.current;
+    if (!panel || !body) return;
+    let lastLeft: number | undefined;
+    const measure = () => {
+      if (panel.clientHeight < body.offsetTop) {
+        useGameUIStore.getState().setActionPanelCollapsed(true);
+        return;
+      }
+      const fitsBody = body.clientHeight >= MIN_PANEL_BODY_HEIGHT;
+      if (fitsBody || !body.contains(document.activeElement)) setFits(fitsBody);
+      const left = panel.getBoundingClientRect().left;
+      if (left === lastLeft) return;
+      lastLeft = left;
+      onLeftEdgeChange?.(left);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    observer.observe(panel);
+    observer.observe(panel.parentElement!);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      onLeftEdgeChange?.(undefined);
+      setFits(null);
+    };
+  }, [collapsed, onLeftEdgeChange]);
+
+  useLayoutEffect(() => {
+    if (collapsed) return;
+    return registerEscapeHandler({
+      priority: "shortcut",
+      scope: () => panelRef.current,
+      handle: (event) => {
+        if (event.target !== document.body && !panelRef.current?.contains(event.target as Node))
+          return false;
+        close();
+        return true;
+      },
+    });
+  }, [collapsed, close]);
+
   const watching = onLeaveSpectator && (
-    <div className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-card pl-3 pr-1 text-ui-meta text-foreground">
+    <div className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-full border border-border bg-card pl-3 pr-1 text-ui-meta text-foreground">
       <span className="flex items-center gap-1.5" title="Watching · Public board only">
         <Eye className="size-4 text-primary" aria-hidden="true" />
-        <span className={cn(collapsed ? "max-sm:sr-only" : "sr-only")}>Watching</span>
+        <span className="max-sm:sr-only">Watching</span>
         <span className="sr-only">Public board only</span>
       </span>
       <Button variant="ghost" size="sm" className="rounded-full px-2" onClick={onLeaveSpectator}>
@@ -58,128 +130,91 @@ export function RightActionPanel({
       </Button>
     </div>
   );
-  const panelRef = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (!panel || !onLeftEdgeChange) return;
-    let lastLeft: number | undefined;
-    const measure = () => {
-      const left = panel.getBoundingClientRect().left;
-      if (left === lastLeft) return;
-      lastLeft = left;
-      onLeftEdgeChange(left);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(panel);
-    if (panel.parentElement) observer.observe(panel.parentElement);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-      onLeftEdgeChange(undefined);
-    };
-  }, [collapsed, onLeftEdgeChange]);
 
   if (collapsed) {
     return (
       <div className="absolute right-[calc(0.75rem+var(--safe-area-inset-right))] top-[calc(0.75rem+var(--safe-area-inset-top))] z-50 flex max-w-[calc(100%_-_1.5rem_-_var(--safe-area-inset-left)_-_var(--safe-area-inset-right))] flex-wrap items-center justify-end gap-2">
         <MatchmakingStatus />
         {watching}
-        {chatButton}
-        {!mobile && checkpoints.length > 0 && (
-          <button
-            type="button"
-            className="flex touch:min-h-11 touch:min-w-11 items-center gap-2 rounded-full border border-border/80 bg-card/95 px-3 py-2 font-game text-ui-label font-semibold text-foreground shadow-lg backdrop-blur-sm transition-colors hover:bg-accent"
-            aria-label={`Open journal with ${checkpoints.length} entries`}
+        {chatEnabled && (
+          <GameChatButton
+            unread={unread}
             onClick={() => {
-              setActiveTab("journal");
-              rawToggle();
+              setTab("chat");
+              onToggleCollapse();
+            }}
+          />
+        )}
+        {!mobile && count > 0 && (
+          <Button
+            variant="outline"
+            className="rounded-full bg-card shadow-lg"
+            aria-label={`Open journal with ${count} entries`}
+            onClick={() => {
+              setTab("journal");
+              onToggleCollapse();
             }}
           >
-            <History className="h-4 w-4 text-primary" />
-            Journal
-            <span className="min-w-5 rounded-full bg-muted px-1.5 py-0.5 text-ui-meta font-semibold tabular-nums lining-nums text-foreground">
-              {checkpoints.length}
-            </span>
-          </button>
+            <History className="size-4" /> Journal
+            <span className="text-ui-meta tabular-nums">{count}</span>
+          </Button>
         )}
       </div>
     );
   }
 
+  const visible = fits || expanded;
   return (
-    <aside
-      ref={panelRef}
-      aria-label={
-        activeTab === "chat" ? "Chat" : activeTab === "journal" ? "Journal" : "Developer tools"
-      }
+    <div
       className={cn(
-        "absolute right-[calc(0.375rem+var(--safe-area-inset-right))] z-[9001] rounded-lg bg-card transition-[width,background-color,border-color] border border-border shadow-xl",
-        activeTab === "chat"
-          ? "top-[calc(0.375rem+max(var(--safe-area-inset-top),var(--visual-viewport-top)))] bottom-[calc(0.5rem+max(var(--safe-area-inset-bottom),100%_-_var(--game-prompt-top,100%),100%_-_var(--visual-viewport-top)_-_var(--visual-viewport-height)))] max-h-[32rem] max-w-80 overflow-hidden"
-          : "top-[calc(0.375rem+var(--safe-area-inset-top))] bottom-[calc(0.375rem+var(--safe-area-inset-bottom))]",
-        mobile
-          ? "w-[calc(100vw_-_0.75rem_-_var(--safe-area-inset-left)_-_var(--safe-area-inset-right))]"
-          : activeTab === "dev"
-            ? "w-[calc(100vw_-_0.75rem_-_var(--safe-area-inset-left)_-_var(--safe-area-inset-right))] sm:w-[38rem]"
-            : "w-80",
+        "pointer-events-none absolute z-[9001] flex flex-col items-end gap-2 left-[calc(0.375rem+max(var(--safe-area-inset-left),var(--visual-viewport-left)))] right-[calc(0.375rem+max(var(--safe-area-inset-right),100%_-_var(--visual-viewport-left)_-_var(--visual-viewport-width)))] top-[calc(0.375rem+max(var(--safe-area-inset-top),var(--visual-viewport-top)))]",
+        expanded
+          ? "bottom-[calc(0.375rem+max(var(--safe-area-inset-bottom),100%_-_var(--visual-viewport-top)_-_var(--visual-viewport-height)))]"
+          : "bottom-[calc(0.5rem+max(var(--safe-area-inset-bottom),100%_-_var(--game-prompt-top,100%),100%_-_var(--visual-viewport-top)_-_var(--visual-viewport-height)))]",
       )}
     >
-      <div
+      {watching}
+      <aside
+        ref={panelRef}
+        aria-label="Game tools"
         className={cn(
-          "flex h-full min-h-0 flex-col",
-          activeTab === "chat" ? "gap-1 p-2" : "gap-3 overflow-y-auto p-3",
+          "@container relative pointer-events-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xl",
+          expanded ? "max-h-dvh max-w-[37.5rem]" : "max-h-[32.5rem] max-w-[22.5rem]",
+          animate &&
+            "motion-safe:transition-[max-width,max-height,translate] duration-150 ease-out starting:motion-safe:-translate-y-2",
         )}
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1">
-          {watching}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <button
-              className={cn(TAB_BUTTON_BASE, activeTab === "journal" ? TAB_ACTIVE : TAB_INACTIVE)}
-              onClick={() => setActiveTab("journal")}
-            >
-              {watching && <History aria-hidden="true" className="mx-auto size-4" />}
-              <span className={cn(watching && "sr-only")}>Journal ({checkpoints.length})</span>
-            </button>
-            {import.meta.env.DEV ? (
-              <button
-                className={cn(TAB_BUTTON_BASE, activeTab === "dev" ? TAB_ACTIVE : TAB_INACTIVE)}
-                onClick={() => setActiveTab("dev")}
-              >
-                Dev
-              </button>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2">
-            {chatButton}
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 touch:min-h-11 touch:min-w-11 text-muted-foreground hover:text-foreground"
-              onClick={rawToggle}
-              title={`Close right panel`}
-            >
-              <PanelRightClose className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+        <RightActionPanelHeader
+          activeTab={activeTab}
+          chatEnabled={chatEnabled}
+          unread={unread}
+          count={count}
+          expanded={expanded}
+          onClose={close}
+        />
+        <div
+          ref={bodyRef}
+          id="right-panel-body"
+          role="tabpanel"
+          aria-labelledby={`right-panel-${activeTab}`}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-2"
+        >
+          {!visible && fits === false && (
+            <p className="px-2 text-ui-meta text-muted-foreground">
+              Expand the panel for more space.
+            </p>
+          )}
+          {visible && activeTab === "chat" && <GameChat scrollPositions={chatPositions} />}
+          <RetainedTab active={visible && activeTab === "journal"}>
+            <CheckpointsPanel {...journal} />
+          </RetainedTab>
+          {import.meta.env.DEV && (
+            <RetainedTab active={visible && activeTab === "dev"}>
+              <GameDevPanel />
+            </RetainedTab>
+          )}
         </div>
-
-        {activeTab === "journal" ? (
-          <CheckpointsPanel
-            checkpoints={checkpoints}
-            decisionHistory={decisionHistory}
-            canRequestRestore={canRequestRestore}
-            onRequestRestore={onRequestRestore}
-            resolvePlayerName={resolvePlayerName}
-            resolvePlayerColor={resolvePlayerColor}
-          />
-        ) : activeTab === "chat" ? (
-          <GameChat />
-        ) : (
-          <GameDevPanel />
-        )}
-      </div>
-    </aside>
+      </aside>
+    </div>
   );
 }

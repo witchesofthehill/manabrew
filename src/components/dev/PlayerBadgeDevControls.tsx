@@ -155,7 +155,7 @@ export function PlayerBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           Identity
         </p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-3">
           {PLAYER_IDENTITY_ROWS.map((row) => (
             <DevToggleButton
               key={row.key}
@@ -169,7 +169,7 @@ export function PlayerBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           Game badges
         </p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-3">
           {PLAYER_BADGE_ROWS.map((row) => (
             <DevToggleButton
               key={row.key}
@@ -183,7 +183,7 @@ export function PlayerBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           States
         </p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-3">
           {PLAYER_STATE_ROWS.map((row) => (
             <DevToggleButton
               key={row.key}
@@ -197,7 +197,7 @@ export function PlayerBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           Player rules
         </p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-3">
           {PLAYER_RULE_ROWS.map((row) => (
             <DevToggleButton
               key={row.key}
@@ -211,7 +211,7 @@ export function PlayerBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           Mana pool
         </p>
-        <div className="grid gap-1.5 sm:grid-cols-2">
+        <div className="grid gap-1.5 @md:grid-cols-2">
           {MANA_POOL_ROWS.map((row) => (
             <DevCounterControl
               key={row.key}
@@ -226,7 +226,7 @@ export function PlayerBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           Values
         </p>
-        <div className="grid gap-1.5 sm:grid-cols-2">
+        <div className="grid gap-1.5 @md:grid-cols-2">
           {COUNTER_ROWS.map((row) => (
             <DevCounterControl
               key={row.key}

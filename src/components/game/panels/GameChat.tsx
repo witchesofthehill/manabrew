@@ -1,27 +1,16 @@
 import { MessageSquare } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { useGameUIStore } from "@/stores/useGameUIStore";
+import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/lobby/ChatPanel";
-import { useChatStore } from "@/stores/useChatStore";
 import { useServerStore } from "@/stores/useServerStore";
 
-export function GameChatButton({
-  active = false,
-  onClick,
-}: {
-  active?: boolean;
-  onClick: () => void;
-}) {
-  const unread = useChatStore((s) => s.unread.Room + s.unread.Lobby);
-
+export function GameChatButton({ unread, onClick }: { unread: number; onClick: () => void }) {
   return (
     <Button
-      variant={active ? "selected" : "outline"}
+      variant="outline"
       size="icon"
-      className="relative h-10 w-10 shrink-0 touch:min-h-11 touch:min-w-11 rounded-full shadow-lg backdrop-blur-sm"
+      className="relative h-10 w-10 shrink-0 touch:min-h-11 touch:min-w-11 rounded-full bg-card shadow-lg"
       aria-label={unread > 0 ? `Open chat, ${unread} unread messages` : "Open chat"}
-      aria-pressed={active}
       title="Open chat"
       onClick={onClick}
     >
@@ -38,45 +27,28 @@ export function GameChatButton({
   );
 }
 
-const MIN_CHAT_BODY_HEIGHT = 144;
-
-export function GameChat() {
+export function GameChat({
+  scrollPositions,
+}: Pick<ComponentProps<typeof ChatPanel>, "scrollPositions">) {
   const currentRoom = useServerStore((s) => s.currentRoom);
   const username = useServerStore((s) => s.username);
   const connected = useServerStore((s) => s.connected);
-  const collapse = useGameUIStore((s) => s.setActionPanelCollapsed);
-  const body = useRef<HTMLDivElement>(null);
-  const [fits, setFits] = useState(false);
-
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.height < MIN_CHAT_BODY_HEIGHT) collapse(true);
-      else setFits(true);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [collapse]);
 
   if (!currentRoom) return null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1">
+    <div className="flex min-h-36 flex-1 flex-col gap-1">
       <p className="shrink-0 px-2 text-ui-meta text-muted-foreground">
         Chat is monitored. Keep it respectful.
       </p>
-      <div ref={body} className="min-h-0 flex-1">
-        {fits && (
-          <ChatPanel
-            key={currentRoom.room_id}
-            currentRoom={currentRoom}
-            currentUsername={username}
-            disabled={!connected}
-            className="h-full"
-          />
-        )}
-      </div>
+      <ChatPanel
+        key={currentRoom.room_id}
+        currentRoom={currentRoom}
+        currentUsername={username}
+        disabled={!connected}
+        className="flex-1"
+        scrollPositions={scrollPositions}
+      />
     </div>
   );
 }

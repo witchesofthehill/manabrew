@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ interface ChatPanelProps {
   currentUsername: string | null;
   disabled?: boolean;
   className?: string;
+  scrollPositions?: RefObject<Partial<Record<ChatScope, number>>>;
 }
 const SCOPE_LABEL: Record<ChatScope, string> = {
   Room: `Table`,
@@ -27,6 +28,7 @@ export function ChatPanel({
   currentUsername,
   disabled = false,
   className,
+  scrollPositions,
 }: ChatPanelProps) {
   const lobby = useChatStore((s) => s.lobby);
   const room = useChatStore((s) => s.room);
@@ -44,7 +46,7 @@ export function ChatPanel({
   const { text: input, sending } = useChatStore((s) => s.drafts[scope]);
   const setDraft = useChatStore((s) => s.setDraft);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const entries: ChatEntry[] = scope === "Room" ? room : lobby;
   const locked = scope === "Lobby" && !signedIn;
   useEffect(() => {
@@ -55,9 +57,30 @@ export function ChatPanel({
   useEffect(() => {
     markRead(scope);
   }, [scope, entries, markRead]);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [entries, scope]);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !scrollPositions) return;
+    const positions = scrollPositions.current;
+    if (positions[scope] != null) viewport.scrollTop = positions[scope];
+    const remember = () => {
+      const remaining = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      positions[scope] = remaining <= 2 ? undefined : viewport.scrollTop;
+    };
+    const observer = new ResizeObserver(() => {
+      if (positions[scope] == null) viewport.scrollTop = viewport.scrollHeight;
+    });
+    observer.observe(viewport);
+    viewport.addEventListener("scroll", remember);
+    return () => {
+      viewport.removeEventListener("scroll", remember);
+      observer.disconnect();
+    };
+  }, [scope, scrollPositions]);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (viewport && scrollPositions?.current[scope] == null)
+      viewport.scrollTop = viewport.scrollHeight;
+  }, [entries, scope, scrollPositions]);
   function renderTab(tab: ChatScope) {
     const count = unread[tab];
     return (
@@ -95,7 +118,7 @@ export function ChatPanel({
           </span>
         )}
       </div>
-      <ScrollArea className="min-h-0 flex-1 px-3 py-2">
+      <ScrollArea viewportRef={viewportRef} className="min-h-0 flex-1 px-3 py-2">
         <div className="space-y-2">
           {entries.length === 0 && (
             <p className="py-4 text-center text-ui-body italic text-muted-foreground">
@@ -122,7 +145,6 @@ export function ChatPanel({
               />
             );
           })}
-          <div ref={endRef} />
         </div>
       </ScrollArea>
       <form

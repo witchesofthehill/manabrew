@@ -2687,7 +2687,7 @@ export default function Game({ exitTo }: GameProps = {}) {
           stackSpec={stackSpec}
           promptOverlaySpec={manualApi ? null : promptOverlaySpec}
           promptViewportRight={boardViewportRight}
-          onPromptTopChange={isMultiplayer ? onPromptTopChange : undefined}
+          onPromptTopChange={onPromptTopChange}
           playerAvatars={playerAvatars}
           onTargetSpell={(spellId) => {
             casting.wrappedTargetSpell(spellId);

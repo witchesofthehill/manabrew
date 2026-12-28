@@ -42,7 +42,7 @@ export function CheckpointsPanel({
       <div
         role="status"
         className={cn(
-          "flex items-start gap-2 rounded-md bg-muted/40 px-2.5 py-2 text-ui-meta",
+          "flex items-start gap-2 border-b border-border px-1 py-2 text-ui-meta",
           decisionHistory?.unavailableReason ? "text-foreground" : "text-muted-foreground",
         )}
       >
@@ -60,7 +60,7 @@ export function CheckpointsPanel({
       {checkpoints.length === 0 ? (
         <p className="px-1 text-ui-meta italic text-muted-foreground">Nothing recorded yet.</p>
       ) : (
-        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
           {groupByTurn(checkpoints).map(([turn, steps]) => {
             const activePlayerId = steps[0]!.activePlayerId;
             const entries: JournalEntry[] = decisionHistory

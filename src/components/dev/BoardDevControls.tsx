@@ -132,7 +132,7 @@ export function BoardDevControls() {
       {showBoardGuides ? (
         <section className={DEV_SECTION}>
           <p className={DEV_SECTION_HEADING}>Board guides</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 @md:grid-cols-2">
             <GuideToggle
               icon={MousePointer2}
               label={`Hover targets`}
@@ -180,7 +180,7 @@ export function BoardDevControls() {
       {showGameState ? (
         <section className={DEV_SECTION}>
           <p className={DEV_SECTION_HEADING}>Game state</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 @md:grid-cols-2">
             <GuideToggle
               label={`Combat summary`}
               description={`Attacker, blocker, and incoming-damage totals`}
@@ -212,7 +212,7 @@ export function BoardDevControls() {
                 </Button>
               ))}
           </div>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="mt-2 grid gap-2 @md:grid-cols-2">
             <GuideToggle
               label={`Dungeon`}
               description={`Current dungeon room`}
@@ -248,7 +248,7 @@ export function BoardDevControls() {
       {showAnimations ? (
         <section className={DEV_SECTION}>
           <p className={DEV_SECTION_HEADING}>Animations</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 @md:grid-cols-2">
             {ANIMATION_TRIGGERS.map(({ kind, label }) => (
               <DevSearchable key={kind} terms={[label, "Animations"]}>
                 <Button
@@ -269,7 +269,7 @@ export function BoardDevControls() {
       {showTools ? (
         <section className={DEV_SECTION}>
           <p className={DEV_SECTION_HEADING}>Tools</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 @md:grid-cols-2">
             <DevSearchable terms={["Replay ETB glow", "Tools"]}>
               <Button
                 type="button"

@@ -64,7 +64,7 @@ export function PromptDevControls() {
             </span>
           </div>
 
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 @md:grid-cols-2">
             <DevSearchable
               terms={["Follow game", "live prompt", "Action view", "battlefield action states"]}
             >

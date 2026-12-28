@@ -50,7 +50,7 @@ export function DevSizingControls() {
           <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
             Card size
           </p>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-4">
             {visibleCardSizes.map((size) => (
               <button
                 key={size}

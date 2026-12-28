@@ -1,4 +1,4 @@
-export const DEV_SECTION = "rounded-xl border border-border/70 bg-muted/15 p-3 shadow-sm" as const;
+export const DEV_SECTION = "py-3" as const;
 
 export const DEV_SECTION_HEADING =
   "text-ui-label font-semibold uppercase tracking-[0.14em] text-muted-foreground" as const;

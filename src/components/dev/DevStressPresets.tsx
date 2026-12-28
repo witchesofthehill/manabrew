@@ -171,7 +171,7 @@ export function DevStressPresets() {
           </DevSearchable>
         </div>
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div className="mt-3 grid gap-2 @md:grid-cols-2">
           <PresetButton
             label={`All badges`}
             description={`Foil, status, interaction rings, counters, and damage`}

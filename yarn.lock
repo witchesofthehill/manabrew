@@ -3611,10 +3611,10 @@ ini@6.0.0:
   resolved "https://registry.yarnpkg.com/ini/-/ini-6.0.0.tgz#efc7642b276f6a37d22fdf56ef50889d7146bf30"
   integrity sha512-IBTdIkzZNOpqm7q3dRqJvMaldXjDHWkEDfrwGEQTs5eaQMWV+djAhR+wahyNNMAa+qpbDUhBMVt4ZKNwpPm7xQ==
 
-ironsmith-wasm@^1.1.1:
-  version "1.1.1"
-  resolved "https://registry.yarnpkg.com/ironsmith-wasm/-/ironsmith-wasm-1.1.1.tgz#24e4ad772b4fc09e407c282f5f1b77e748d3084a"
-  integrity sha512-VE+WoHg17cYVJN20JDNmoKrntezrcdtT4vh6JdtRr648HHqWFhYYfaxHR/DrsQRRj6rEHk4r4HaK9l0Y8nRX5A==
+ironsmith-wasm@^1.1.2:
+  version "1.1.2"
+  resolved "https://registry.yarnpkg.com/ironsmith-wasm/-/ironsmith-wasm-1.1.2.tgz#231df3fe69d1f77d6615b1be3570ea7f0726ac9e"
+  integrity sha512-Yg/zqXQmLHsnyAdsUEARytRK4+bll3BnuL/zopMRdFH9I7JMSBvVWC4tRLBjBn1s6rEmHkGjL8Q5hF5AX1b+qQ==
 
 is-arrayish@^0.2.1:
   version "0.2.1"

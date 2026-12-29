@@ -9,6 +9,7 @@ import { isSemanticLayout, semanticCardAssetUrls } from "@/lib/cardSemanticLayou
 import { semanticFrame, VANGUARD_FONT_ASSET } from "@/lib/cardSemanticFrames";
 import type { ScryfallImageUris } from "@/types/scryfall";
 import { MANA_CODES } from "@/types/scryfall";
+import { currentScryfallImageUrl } from "@/lib/scryfallImageUris";
 import { manaSymbolUrl } from "@/api/scryfall";
 import { CARD_BACK_IMAGE_URL } from "@/components/game/game.constants";
 import type { Deck, DeckCard } from "@/protocol/deck";
@@ -181,7 +182,7 @@ async function install(deck: Deck, signal: AbortSignal): Promise<void> {
   const unique = new Map(deckCards(snapshot).map((card) => [JSON.stringify(card), card]));
   let scanOnly = 0;
   const addUrl = (url: string | undefined) => {
-    if (url) urls.add(url);
+    if (url) urls.add(currentScryfallImageUrl(url));
   };
   const addImages = (uris: ScryfallImageUris | undefined) => {
     if (uris) for (const url of Object.values(uris)) addUrl(url);

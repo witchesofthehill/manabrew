@@ -2,6 +2,7 @@ import { platformFetch } from "@/lib/platformFetch";
 import { lanArtUrl } from "@/lib/lanCache";
 import { getPlatform, getPlatformType } from "@/platform";
 import { cachedCardGlintAsset } from "@/lib/cardGlintAssetCache";
+import { currentScryfallImageUrl } from "@/lib/scryfallImageUris";
 
 const SCRYFALL_IMAGE_CDN_ORIGIN = "https://cards.scryfall.io/";
 
@@ -43,7 +44,7 @@ const cache = new Map<string, string>();
 const pending = new Map<string, Promise<string>>();
 
 export function peekScryfallImage(url: string): string | undefined {
-  return cache.get(url);
+  return cache.get(currentScryfallImageUrl(url));
 }
 
 export function clearScryfallImageCache(): void {
@@ -100,7 +101,8 @@ async function fetchImageBytes(url: string): Promise<Blob> {
   return await res.blob();
 }
 
-export function loadScryfallImage(url: string): Promise<string> {
+export function loadScryfallImage(sourceUrl: string): Promise<string> {
+  const url = currentScryfallImageUrl(sourceUrl);
   const cached = cache.get(url);
   if (cached) return Promise.resolve(cached);
   const inflight = pending.get(url);

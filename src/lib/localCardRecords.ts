@@ -15,6 +15,7 @@ import type { ScryfallCard, ScryfallRulingsResponse, ScryfallSet } from "@/types
 import { cardDataCached } from "@/api/cardArtCache";
 import { lanCacheUrl } from "@/lib/lanCache";
 import { localCardArtRouteAvailable } from "@/lib/scryfallImageSource";
+import { withImageUris } from "@/lib/scryfallImageUris";
 import { getPlatformType } from "@/platform";
 
 let cachedCount: Promise<number> | null = null;
@@ -36,7 +37,7 @@ async function readNearest<T>(path: string): Promise<T | null> {
     if (!url) continue;
     try {
       const response = await fetch(url);
-      if (response.ok) return (await response.json()) as T;
+      if (response.ok) return withImageUris((await response.json()) as T);
     } catch {
       // No such host, or nothing cached: the next source gets a turn.
     }

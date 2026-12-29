@@ -92,12 +92,12 @@ function backFaceFromScryfall(sc) {
     typeLine: back.type_line ?? "",
     oracleText: back.oracle_text ?? "",
     uris: {
-      small: img.small ?? "",
-      normal: img.normal ?? "",
-      large: img.large ?? "",
-      png: img.png ?? "",
-      art_crop: img.art_crop ?? "",
-      border_crop: img.border_crop ?? "",
+      small: img.thumb ?? "",
+      normal: img.grid ?? "",
+      large: img.display ?? "",
+      png: img.display ?? "",
+      art_crop: img.art ?? "",
+      border_crop: img.crop ?? "",
     },
   };
 }
@@ -116,7 +116,7 @@ function metadataFromScryfall(sc) {
     subtypes,
     supertypes,
     text: front.oracle_text ?? sc.oracle_text ?? "",
-    imageUrl: front.image_uris?.normal ?? sc.image_uris?.normal ?? "",
+    imageUrl: front.image_uris?.grid ?? sc.image_uris?.grid ?? "",
     layout: sc.layout ?? "normal",
     power: front.power ?? sc.power,
     toughness: front.toughness ?? sc.toughness,

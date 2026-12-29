@@ -6,8 +6,10 @@ import {
   peekScryfallImage,
 } from "@/lib/scryfallImageSource";
 import { cachedCardGlintAsset, offlineCacheAvailable } from "@/lib/cardGlintAssetCache";
+import { currentScryfallImageUrl } from "@/lib/scryfallImageUris";
 
-export function useScryfallImageSrc(url: string | undefined): string | undefined {
+export function useScryfallImageSrc(sourceUrl: string | undefined): string | undefined {
+  const url = sourceUrl && currentScryfallImageUrl(sourceUrl);
   const native = !!url && getPlatformType() === "tauri" && isScryfallImageUrl(url);
   const eligible =
     !!url && (native || (offlineCacheAvailable() && (/^https?:/.test(url) || url.startsWith("/"))));

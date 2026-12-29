@@ -32,8 +32,10 @@ try {
     });
     await page.goto(`${base}/__mulligan-sync`);
     await page.evaluate(async (seat) => {
-      const { IronsmithTrustedGameApi } = await import("/src/game/ironsmithRuntime.ts");
+      // The platform first: the runtime and the store import each other.
       const { getPlatform } = await import("/src/platform/index.ts");
+      await import("/src/stores/useGameStore.ts");
+      const { IronsmithTrustedGameApi } = await import("/src/game/ironsmithRuntime.ts");
       const { expandPresetDeckDefinition } = await import("/src/lib/presetDecks.ts");
       const platform = getPlatform();
       platform.server.sendRoomMessage = (envelope) => window.relay(envelope);
@@ -74,6 +76,8 @@ try {
       };
       window.send = window.api.sendPrivateRelay.bind(window.api);
       window.api.sendPrivateRelay = async (to, payload) => {
+        // With syncs held back, a heartbeat would find the seat behind and ask again.
+        if (window.holdSync && payload.type === "head") return true;
         if ((window.holdNextSync || window.holdSync) && payload.type === "sync") {
           window.holdNextSync = false;
           window.held = { to, payload };

@@ -49,7 +49,7 @@ fn strip_accents(name: &str) -> impl Iterator<Item = char> + '_ {
         'à'..='å' | 'À'..='Å' => Some('a'),
         'è'..='ë' | 'È'..='Ë' => Some('e'),
         'ì'..='ï' | 'Ì'..='Ï' => Some('i'),
-        'ò'..='ö' | 'Ò'..='Ö' | 'ø' | 'Ø' => Some('o'),
+        'ò'..='ö' | 'Ò'..='Ö' | 'ø' | 'Ø' | 'ō' | 'Ō' => Some('o'),
         'ù'..='ü' | 'Ù'..='Ü' => Some('u'),
         'ç' | 'Ç' => Some('c'),
         'ñ' | 'Ñ' => Some('n'),
@@ -185,6 +185,8 @@ mod tests {
             super::script_name("palantír of orthanc"),
             "palantir_of_orthanc"
         );
+        assert_eq!(super::script_name("bespoke bō"), "bespoke_bo");
+        assert_eq!(super::script_name("hamato ninpō"), "hamato_ninpo");
         // The same names spelled with combining marks instead.
         assert_eq!(
             super::script_name("lim-du\u{0302}l's vault"),

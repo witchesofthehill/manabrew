@@ -185,7 +185,7 @@ pub const PLANE_OUTCOMES: &[&str] = &[
 
 pub const ACQUISITION_SOURCES: &[&str] = &[
     "direct", "landing", "reddit", "discord", "search", "ai", "youtube", "social", "github",
-    "other",
+    "invite", "other",
 ];
 
 /// Longest `candidate_pair` the relay records.

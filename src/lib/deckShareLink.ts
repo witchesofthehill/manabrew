@@ -3,7 +3,7 @@ import { deckToDeckCode } from "@/lib/deckCodeAdapter";
 import type { Deck } from "@/protocol/deck";
 import { getPlatformType } from "@/platform";
 
-export function deckShareLink(deck: Deck, roomId?: string): string {
+function sharedPlayUrl(): URL {
   const origin =
     getPlatformType() === "web" &&
     typeof window !== "undefined" &&
@@ -11,8 +11,19 @@ export function deckShareLink(deck: Deck, roomId?: string): string {
     window.location.hostname !== "tauri.localhost"
       ? window.location.origin
       : "https://play.manabrew.app";
-  const url = new URL("/play/shared", origin);
+  return new URL("/play/shared", origin);
+}
+
+export function deckShareLink(deck: Deck, roomId?: string): string {
+  const url = sharedPlayUrl();
   url.searchParams.set("d", encodeDeckCode(deckToDeckCode(deck)));
   if (roomId) url.searchParams.set("room", roomId);
+  return url.href;
+}
+
+export function tableInviteLink(roomId: string): string {
+  const url = sharedPlayUrl();
+  url.searchParams.set("room", roomId);
+  url.searchParams.set("utm_source", "invite");
   return url.href;
 }

@@ -5,13 +5,14 @@ import { Input } from "@/components/ui/input";
 import { useSharedDeck } from "@/hooks/useSharedDeck";
 import { useServerStore } from "@/stores/useServerStore";
 import { getFormat } from "@/lib/formats";
-import { trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
+import { seatedPlayers } from "@/components/lobby/tables.utils";
+import { noteClientInviteAccepted, trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
 import { SERVER_ERROR_CODE, USER_FACING_ERROR_MESSAGES } from "@/types/server";
 import type { ServerErrorCode } from "@/types/server";
 import type { Deck } from "@/protocol/deck";
 
 interface SharedDeckLobbyProps {
-  code: string;
+  code: string | null;
   roomId: string | null;
   canSelect: boolean;
   onSelect: (deck: Deck, commanderName?: string) => Promise<void>;
@@ -27,6 +28,14 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
   const linkedRoom = useServerStore((state) =>
     roomId ? state.rooms.find((candidate) => candidate.room_id === roomId) : undefined,
   );
+  const unavailable = !linkedRoom
+    ? undefined
+    : linkedRoom.status !== "Lobby"
+      ? "The game at this table has already started."
+      : seatedPlayers(linkedRoom).length >= linkedRoom.max_players
+        ? "This table is full."
+        : undefined;
+  const ready = code === null || !!deck;
   const [passwordRejected, setPasswordRejected] = useState(false);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,6 +89,7 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
     try {
       trackClientUiAction("lobby_join");
       await useServerStore.getState().joinRoom(roomId, password || undefined);
+      noteClientInviteAccepted(roomId);
     } catch (failure) {
       const code = failure instanceof Error ? failure.message : "";
       if (code === SERVER_ERROR_CODE.IncorrectPassword) setPasswordRejected(true);
@@ -102,17 +112,20 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
     );
   }
 
+  if (code === null && room && room.room_id === roomId) return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-card px-4 py-3 text-ui-body sm:px-6 lg:px-8">
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="break-words font-semibold">{deck?.name ?? "Shared deck"}</p>
+        <p className="break-words font-semibold">
+          {code === null ? "You're invited to a table" : (deck?.name ?? "Shared deck")}
+        </p>
         {loadError || error ? (
           <p role="alert" className="text-destructive">
             {loadError ?? error}
           </p>
         ) : (
           <p role="status" className="text-muted-foreground">
-            {!deck
+            {!ready
               ? "Loading deck…"
               : busy
                 ? "Preparing your table…"
@@ -122,13 +135,17 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
                     ? "Connecting to multiplayer…"
                     : roomId && room && room.room_id !== roomId
                       ? "Leave your current table to join the linked table."
-                      : room && !eligible
-                        ? "This deck cannot be selected at this table. Choose a table with a matching format."
-                        : room
-                          ? "Use this deck at your table."
-                          : roomId
-                            ? `Join ${linkedRoom?.room_name ?? "the linked table"} with this deck.`
-                            : "Choose or create a table below. This deck will be selected when you join."}
+                      : !room && unavailable
+                        ? unavailable
+                        : room && !eligible
+                          ? "This deck cannot be selected at this table. Choose a table with a matching format."
+                          : room
+                            ? "Use this deck at your table."
+                            : roomId
+                              ? code === null
+                                ? `Join ${linkedRoom?.room_name ?? "the linked table"}, then choose your deck.`
+                                : `Join ${linkedRoom?.room_name ?? "the linked table"} with this deck.`
+                              : "Choose or create a table below. This deck will be selected when you join."}
           </p>
         )}
       </div>
@@ -137,7 +154,7 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
           Retry loading
         </Button>
       )}
-      {deck && roomId && !room && (
+      {ready && roomId && !room && (
         <form
           className="flex flex-wrap gap-2"
           onSubmit={(event) => {
@@ -155,7 +172,7 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
               onChange={(event) => setPassword(event.target.value)}
             />
           )}
-          <Button variant="primary" type="submit" disabled={!connected || busy}>
+          <Button variant="primary" type="submit" disabled={!connected || busy || !!unavailable}>
             Join table
           </Button>
         </form>

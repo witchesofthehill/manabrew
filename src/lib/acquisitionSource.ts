@@ -8,6 +8,7 @@ export const ACQUISITION_SOURCES = [
   "youtube",
   "social",
   "github",
+  "invite",
   "other",
 ] as const;
 
@@ -65,6 +66,7 @@ const HOST_BUCKETS: [AcquisitionSource, string[]][] = [
     ],
   ],
   ["github", ["github.com", "github"]],
+  ["invite", ["invite"]],
 ];
 
 function bucketForHost(raw: string): AcquisitionSource {

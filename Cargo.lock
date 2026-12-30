@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew"
-version = "3.108.0"
+version = "3.108.1"
 dependencies = [
  "flate2",
  "forge-carddb",
@@ -4480,7 +4480,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-art-cache"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "flate2",
  "fs4",
@@ -4585,7 +4585,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-server"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "aws-lc-rs",
  "axum",

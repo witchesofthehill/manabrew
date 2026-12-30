@@ -76,6 +76,7 @@ pub async fn start_forge_host(
     reconnect_timeout_s: Option<u32>,
     direct_transport: Option<bool>,
     table_style: Option<String>,
+    table_id: Option<String>,
 ) -> Result<String, String> {
     #[cfg(not(feature = "forge-room"))]
     {
@@ -92,6 +93,7 @@ pub async fn start_forge_host(
             reconnect_timeout_s,
             direct_transport,
             table_style,
+            table_id,
         );
         Err("this desktop build was not compiled with the forge-room feature".to_string())
     }
@@ -114,6 +116,7 @@ pub async fn start_forge_host(
             password.filter(|value| !value.is_empty()),
             reconnect_timeout_s,
             table_style,
+            table_id,
         );
 
         let cancel: Arc<Notify> = Arc::new(Notify::new());

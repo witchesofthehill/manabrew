@@ -60,6 +60,7 @@ import type {
   RematchIntent,
 } from "@/types/server";
 import type { Deck } from "@/protocol/deck";
+import type { Table } from "@/protocol";
 import { resendLocalGame } from "@/lib/localGamePresence";
 export const DEFAULT_STARTING_LIFE = 20;
 export interface ReconnectState {
@@ -116,6 +117,7 @@ interface ServerState {
     password?: string,
     tableStyle?: BoardBackgroundId,
   ): Promise<void>;
+  hostReservedTable(table: Table, password?: string): Promise<void>;
   joinRoom(roomId: string, password?: string, observe?: boolean): Promise<void>;
   resumeRoomAfterRestart(): Promise<void>;
   leaveRoom(requireServerLeave?: boolean): Promise<void>;
@@ -190,6 +192,20 @@ async function handleDuplicateRejection() {
     );
   }
 }
+function confirmRoomJoin(roomId: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingJoin = null;
+      reject(new Error("join_timeout"));
+    }, JOIN_CONFIRM_TIMEOUT_MS);
+    pendingJoin = {
+      roomId,
+      timer,
+      settle: (error) => (error ? reject(error) : resolve()),
+    };
+  });
+}
+
 function settlePendingJoin(error: Error | null, roomId?: string) {
   if (!pendingJoin) return false;
   if (roomId && pendingJoin.roomId !== roomId) return false;
@@ -390,6 +406,26 @@ export const useServerStore = create<ServerState>()(
           await get().joinRoom(roomId, password);
         }
       },
+      async hostReservedTable(table, password) {
+        const platform = getPlatform();
+        if (!platform.server) return;
+        await pendingRoomDeparture;
+        await confirmRoomLeave();
+        settlePendingJoin(new Error("join_superseded"));
+        set({ roomPassword: password ? password : null });
+        const roomId = await platform.server.createRoom({
+          roomName: table.name,
+          maxPlayers: table.seats,
+          format: table.format,
+          engine: "Forge",
+          password,
+          tableStyle: usePreferencesStore.getState().tableBackground,
+          tableId: table.id,
+        });
+        if (!roomId) return confirmRoomJoin(table.id);
+        set({ hostingForgeRoom: true });
+        await get().joinRoom(roomId, password);
+      },
       async joinRoom(roomId, password, observe = false) {
         const platform = getPlatform();
         if (!platform.server) return;
@@ -398,17 +434,7 @@ export const useServerStore = create<ServerState>()(
         settlePendingJoin(new Error("join_superseded"));
         set({ roomPassword: password ? password : null });
         await platform.server.joinRoom({ roomId, password, observe });
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            pendingJoin = null;
-            reject(new Error("join_timeout"));
-          }, JOIN_CONFIRM_TIMEOUT_MS);
-          pendingJoin = {
-            roomId,
-            timer,
-            settle: (error) => (error ? reject(error) : resolve()),
-          };
-        });
+        await confirmRoomJoin(roomId);
         if (observe) {
           try {
             await new Promise<void>((resolve, reject) => {
@@ -705,6 +731,7 @@ export const useServerStore = create<ServerState>()(
         unsubscribers.push(
           platform.events.on<RoomCreatedPayload>("server:room_created", (payload) => {
             set({ currentRoom: payload.room });
+            settlePendingJoin(null, payload.room.room_id);
             get().listRooms();
           }),
         );
@@ -792,6 +819,11 @@ export const useServerStore = create<ServerState>()(
             console.error("[server] error:", payload.code, payload.message);
             if (payload.code === SERVER_ERROR_CODE.GameNotInProgress) {
               settlePendingJoin(new Error(payload.code));
+              return;
+            }
+            if (payload.code === SERVER_ERROR_CODE.TableClosed) {
+              toast.error("This table was closed.");
+              void get().leaveRoom();
               return;
             }
             if (CHAT_ERROR_CODES.has(payload.code as ServerErrorCode)) return;

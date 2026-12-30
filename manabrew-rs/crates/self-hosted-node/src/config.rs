@@ -40,6 +40,7 @@ pub struct Config {
     pub bot_local_answers: bool,
     pub reconnect_timeout_s: Option<u32>,
     pub table_style: Option<String>,
+    pub table_id: Option<String>,
     pub host_deck: DeckSelection,
     pub bot_deck: DeckSelection,
 }
@@ -153,6 +154,7 @@ impl Config {
             reconnect_timeout_s: env_first("SELF_HOSTED_NODE_RECONNECT_TIMEOUT_S", "")
                 .and_then(|value| value.parse().ok()),
             table_style: None,
+            table_id: None,
             host_deck: load_deck_selection(&host_deck_id, host_commander),
             bot_deck: load_deck_selection(&bot_deck_id, bot_commander),
         }
@@ -172,6 +174,7 @@ impl Config {
         room_password: Option<String>,
         reconnect_timeout_s: Option<u32>,
         table_style: Option<String>,
+        table_id: Option<String>,
     ) -> Self {
         let username = format!("forge-host-{}", uuid::Uuid::new_v4());
         Self {
@@ -197,6 +200,7 @@ impl Config {
             bot_local_answers: true,
             reconnect_timeout_s,
             table_style,
+            table_id,
             host_deck: synthetic_deck("forge-host", None),
             bot_deck: synthetic_deck("forge-bot", None),
         }

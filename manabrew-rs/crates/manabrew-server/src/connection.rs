@@ -1013,7 +1013,7 @@ pub fn broadcast_to_room(state: &Arc<ServerState>, room_id: &str, msg: &ServerMe
     }
 }
 
-fn publish_room_update(state: &Arc<ServerState>, room_id: &str) {
+pub(crate) fn publish_room_update(state: &Arc<ServerState>, room_id: &str) {
     let room = state.rooms.get(room_id).map(|room| room.to_room_info());
     if let Some(room) = room {
         broadcast_to_room(state, room_id, &ServerMessage::RoomUpdate { room });
@@ -1021,6 +1021,7 @@ fn publish_room_update(state: &Arc<ServerState>, room_id: &str) {
 }
 
 fn publish_started_game(state: &Arc<ServerState>, started: lobby::StartedGame) {
+    state.tables.lock().unwrap().mark_started(&started.room_id);
     metrics::record_game_started(started.room_info.engine);
     state
         .analytics
@@ -1707,6 +1708,7 @@ fn handle_client_message(
             reconnect_timeout_s,
             table_style,
             hosted_by,
+            table_id,
         } => {
             info!(
                 "[lobby] '{}' creating room '{}' (max={}, format={:?}, hosted={}, engine={:?}, draft={}, sealed={})",
@@ -1735,6 +1737,7 @@ fn handle_client_message(
                 reconnect_timeout_s,
                 table_style,
                 hosted_by,
+                table_id,
             ) {
                 Ok((info, resume_token)) => {
                     info!(

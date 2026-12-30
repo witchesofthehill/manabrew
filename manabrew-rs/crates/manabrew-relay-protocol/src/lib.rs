@@ -4,6 +4,7 @@
 pub mod directory;
 pub mod identity_token;
 pub mod state_delta;
+pub mod tables;
 
 pub use manabrew_protocol::deck_dto::Deck;
 pub use manabrew_protocol::game::{EngineKind, GameFormat};
@@ -276,6 +277,10 @@ pub enum ClientMessage {
         table_style: Option<String>,
         #[serde(default)]
         hosted_by: Option<String>,
+        /// Hosts the table reserved under this id at `tables::TABLES_PATH`.
+        /// The reservation's name, format, seats and password win.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        table_id: Option<String>,
     },
 
     JoinRoom {

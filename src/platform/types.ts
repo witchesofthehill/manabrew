@@ -68,6 +68,7 @@ export interface CreateRoomParams {
   reconnectTimeoutS?: number;
   password?: string;
   tableStyle?: string;
+  tableId?: string;
 }
 
 export interface JoinRoomParams {

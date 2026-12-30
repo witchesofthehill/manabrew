@@ -748,6 +748,7 @@ async fn establish_room(
                 reconnect_timeout_s: config.reconnect_timeout_s,
                 table_style: config.table_style.clone(),
                 hosted_by: None,
+                table_id: config.table_id.clone(),
             })
             .await?;
         info!(room_name = %config.room_name, "creating room");
@@ -919,7 +920,11 @@ async fn reestablish_room(
     }
     while outbound_rx.try_recv().is_ok() {}
 
-    establish_room(client, config, snapshot).await
+    let config = Config {
+        table_id: None,
+        ..config.clone()
+    };
+    establish_room(client, &config, snapshot).await
 }
 
 fn engine_kind(config: &Config) -> EngineKind {
@@ -3193,6 +3198,7 @@ mod local_bot_tests {
             "t".to_string(),
             GameFormat::Any,
             2,
+            None,
             None,
             None,
             None,

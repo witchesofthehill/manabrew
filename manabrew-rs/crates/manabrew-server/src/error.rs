@@ -26,6 +26,7 @@ pub enum ServerError {
     AccountRequired,
     InvalidQueue(String),
     EngineNotAllowed,
+    TableClosed,
     WebSocket(Box<tokio_tungstenite::tungstenite::Error>),
     Serde(serde_json::Error),
 }
@@ -57,6 +58,7 @@ impl fmt::Display for ServerError {
             Self::AccountRequired => write!(f, "Sign in to chat in General"),
             Self::InvalidQueue(msg) => write!(f, "Cannot join the queue: {msg}"),
             Self::EngineNotAllowed => write!(f, "Bridged tables need a hosted, unofficial room"),
+            Self::TableClosed => write!(f, "This table was closed"),
             Self::WebSocket(e) => write!(f, "WebSocket error: {e}"),
             Self::Serde(e) => write!(f, "Serialization error: {e}"),
         }
@@ -92,6 +94,7 @@ impl ServerError {
             Self::AccountRequired => "account_required",
             Self::InvalidQueue(_) => "invalid_queue",
             Self::EngineNotAllowed => "engine_not_allowed",
+            Self::TableClosed => "table_closed",
             Self::WebSocket(_) => "websocket_error",
             Self::Serde(_) => "parse_error",
         }

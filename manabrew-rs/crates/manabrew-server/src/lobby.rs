@@ -21,19 +21,20 @@ const MAX_RECONNECT_TIMEOUT_S: u32 = 90;
 pub fn create_room_sync(
     state: &Arc<ServerState>,
     player_id: &str,
-    room_name: String,
-    max_players: u8,
-    format: GameFormat,
+    mut room_name: String,
+    mut max_players: u8,
+    mut format: GameFormat,
     protocol_version: u32,
     hosted: bool,
     engine: EngineKind,
     draft_config: Option<DraftConfig>,
     sealed_config: Option<SealedConfig>,
     official_key: Option<String>,
-    password: Option<String>,
+    mut password: Option<String>,
     reconnect_timeout_s: Option<u32>,
     table_style: Option<String>,
     hosted_by: Option<String>,
+    table_id: Option<String>,
 ) -> Result<(RoomInfo, String), ServerError> {
     if let Some(cfg) = &draft_config {
         if cfg
@@ -102,7 +103,21 @@ pub fn create_room_sync(
         return Err(ServerError::EngineNotAllowed);
     }
 
-    let room_id = uuid::Uuid::new_v4().to_string();
+    let mut tables = table_id.is_some().then(|| state.tables.lock().unwrap());
+    if let (Some(tables), Some(id)) = (&mut tables, &table_id) {
+        if draft_config.is_some() || sealed_config.is_some() {
+            return Err(ServerError::InvalidDraftConfig(
+                "a reserved table is not a Limited table".into(),
+            ));
+        }
+        let table = tables.claim(state, id, password.as_deref())?;
+        room_name = table.name;
+        max_players = table.seats;
+        format = table.format;
+        password = table.password;
+    }
+
+    let room_id = table_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let mut room = Room::new(
         room_id.clone(),
         room_name,
@@ -127,6 +142,7 @@ pub fn create_room_sync(
     let resume_token = room.resume_token.clone();
 
     state.rooms.insert(room_id.clone(), room);
+    drop(tables);
 
     if let Some(mut player) = state.players.get_mut(player_id) {
         player.room_id = Some(room_id);
@@ -454,6 +470,14 @@ pub fn join_room_sync(
         .map(|p| p.username.clone())
         .unwrap_or_default();
 
+    if !state.rooms.contains_key(room_id) {
+        state
+            .tables
+            .lock()
+            .unwrap()
+            .claim(state, room_id, password.as_deref())?;
+    }
+
     let (info, rejoined) = {
         let mut room = state
             .rooms
@@ -735,12 +759,7 @@ pub fn set_format_sync(
             return Err(ServerError::GameAlreadyStarted);
         }
 
-        if room.format != format {
-            room.format = format;
-            for player in room.players.iter_mut().filter(|p| !p.is_bot) {
-                player.ready = false;
-            }
-        }
+        room.set_format(format);
     }
 
     Ok(room_id)

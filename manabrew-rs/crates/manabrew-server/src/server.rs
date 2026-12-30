@@ -189,7 +189,8 @@ async fn run_health_listener(
         .route("/health", get(health_handler))
         .route("/metrics", get(metrics_handler))
         .with_state((state.clone(), metrics_handle))
-        .merge(crate::directory::router(state));
+        .merge(crate::directory::router(state.clone()))
+        .merge(crate::tables::router(state));
 
     let listener = match TcpListener::bind(addr).await {
         Ok(l) => l,

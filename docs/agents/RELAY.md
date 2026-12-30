@@ -154,9 +154,19 @@ Listings have two sources. A `relay` listing is projected from a room's `RoomInf
 
 Published listings are held in memory for `LISTING_TTL` after their last update; Forge sends a full update every 60 s. A relay restart drops them, and Forge at the PR's current head keeps updating into the `404` instead of publishing again. `MAX_LISTINGS` caps them and `MAX_LISTINGS_PER_IP` caps one publisher address, read from `X-Forwarded-For` by the same rule as the WebSocket handshake; past either the answer is `429`. A listed address is not checked against the publisher's.
 
-The health listener also serves `/metrics`, so `ops/Caddyfile` forwards the exact path `/api/v1/rooms` to it and nothing else.
+The health listener also serves `/metrics`, so `ops/Caddyfile` forwards the exact paths `/api/v1/rooms` and `/api/v1/tables` to it and nothing else.
 
 The publish calls follow Forge PR Card-Forge/forge#13115, a draft. `client`, `connection` and `?client=` are this relay's additions, not yet in that PR; Forge must send `client` on publish, update and list before it can use this relay. Forge reads `address` and `port` from the top level, which is why `connection` is flattened into the listing. The PR's review asks for ISO language codes and `PUT` instead of `PATCH`; `language` is stored as opaque text and both methods are routed. Recheck the fields against the merged guide.
+
+## Reserved tables
+
+`tables.rs` serves `/api/v1/tables` on the same listener, for callers that want a table but run no engine, such as a chat bot. The wire types are in `manabrew-relay-protocol::tables`; `docs/TABLES_API.md` is the caller's guide.
+
+A reservation is settings plus a token hash in `ServerState.tables`. It is not a room and is not in `RoomList`. The first client that opens the link and can run Forge sends `CreateRoom` with `table_id`, and `create_room_sync` makes the room under the reserved id with the reservation's name, format, seats and password, whatever the message says. The claim holds the `tables` lock until the room is inserted, so two clients cannot both host; the loser gets `room_not_found` and joins. Lock `tables` before `rooms`, never while holding a room.
+
+`JoinRoom` for a reserved table nobody hosts answers `room_not_found`, as older clients expect, or `incorrect_password`. The client then reads the table over HTTP and hosts it if it can (`src/game/reservedTable.ts`). If the room goes away before a game starts, the table is `waiting` again. Once a game has started it cannot be hosted again.
+
+`DELETE` on a table in the lobby sends its members `table_closed`, then `not_in_room` for clients that do not know the first code. The embedded desktop host sends `table_id` only on its first connection, because a relay restart drops reservations.
 
 ## Cosmetics
 

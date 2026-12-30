@@ -21,6 +21,16 @@ pub const CACHE_DIR: &str = "image-cache";
 const PINNED_FILE: &str = "pinned.json";
 const UPSTREAM_ORIGIN: &str = "https://cards.scryfall.io";
 
+/// Scryfall's JPEG variants and the WebP ones that replace them on 2027-01-01.
+/// Keep in sync with `src/lib/scryfallImageUris.ts`.
+const WEBP_VARIANTS: [(&str, &str); 5] = [
+    ("small", "thumb"),
+    ("normal", "grid"),
+    ("large", "display"),
+    ("art_crop", "art"),
+    ("border_crop", "crop"),
+];
+
 /// Unpinned entries only, so browsing cannot evict a deliberate download.
 const UNPINNED_CAP_BYTES: u64 = 1_500_000_000;
 
@@ -94,7 +104,7 @@ impl ImageCache {
     }
 
     pub fn read(&self, key: &str) -> Option<Vec<u8>> {
-        let path = self.path_for(key)?;
+        let path = self.path_for(&self.stored_key(key)?)?;
         let mut file = std::fs::File::open(&path).ok()?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).ok()?;
@@ -103,6 +113,15 @@ impl ImageCache {
 
     pub fn contains(&self, key: &str) -> bool {
         self.path_for(key).map(|p| p.is_file()).unwrap_or(false)
+    }
+
+    /// The key `key`'s picture is held under: its own, or its JPEG or WebP twin,
+    /// so art downloaded before the switch still answers offline.
+    fn stored_key(&self, key: &str) -> Option<String> {
+        if self.contains(key) {
+            return Some(key.to_string());
+        }
+        twin_key(key).filter(|twin| self.contains(twin))
     }
 
     /// So the card data can be found beside the pictures without a second
@@ -215,8 +234,8 @@ impl ImageCache {
             failed: 0,
         };
         for key in keys {
-            if self.contains(key) {
-                self.pin(key);
+            if let Some(stored) = self.stored_key(key) {
+                self.pin(&stored);
                 result.already_cached += 1;
                 continue;
             }
@@ -572,7 +591,11 @@ impl ImageCache {
                 .unwrap_or_else(|| card.get("image_uris").into_iter().collect::<Vec<_>>());
             for uris in faces {
                 for variant in variants {
-                    if let Some(url) = uris.get(variant.as_str()).and_then(|u| u.as_str()) {
+                    let webp = webp_variant(variant).and_then(|webp| uris.get(webp));
+                    if let Some(url) = webp
+                        .or_else(|| uris.get(variant.as_str()))
+                        .and_then(|u| u.as_str())
+                    {
                         urls.push(url.to_string());
                     }
                 }
@@ -691,6 +714,23 @@ impl ImageCache {
     }
 }
 
+fn webp_variant(variant: &str) -> Option<&'static str> {
+    WEBP_VARIANTS
+        .iter()
+        .find(|(jpeg, _)| *jpeg == variant)
+        .map(|(_, webp)| *webp)
+}
+
+fn twin_key(key: &str) -> Option<String> {
+    let (variant, path) = key.split_once('/')?;
+    if let Some(stem) = path.strip_suffix(".webp") {
+        let (jpeg, _) = WEBP_VARIANTS.iter().find(|(_, webp)| *webp == variant)?;
+        return Some(format!("{jpeg}/{stem}.jpg"));
+    }
+    let stem = path.strip_suffix(".jpg")?;
+    Some(format!("{}/{stem}.webp", webp_variant(variant)?))
+}
+
 /// The cache key inside a full CDN url.
 pub fn key_from_url(url: &str) -> Option<String> {
     let rest = url.strip_prefix(UPSTREAM_ORIGIN)?.trim_start_matches('/');
@@ -726,8 +766,8 @@ impl ImageCache {
             if CANCEL_BULK.load(Ordering::Relaxed) {
                 break;
             }
-            if self.contains(key) {
-                self.pin(key);
+            if let Some(stored) = self.stored_key(key) {
+                self.pin(&stored);
                 result.already_cached += 1;
             } else {
                 match self.fetch(key).await {

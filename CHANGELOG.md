@@ -1,5 +1,7 @@
 # Changelog
 
+## [3.108.2](https://github.com/witchesofthehill/manabrew/compare/v3.108.1...v3.108.2) (2026-12-30)
+
 ## [3.108.1](https://github.com/witchesofthehill/manabrew/compare/v3.108.0...v3.108.1) (2026-12-30)
 
 ### Fixes

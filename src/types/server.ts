@@ -28,7 +28,13 @@ export type AiController = "manabot" | "forge";
  *  builder's section validators (`lib/formats.ts`) — NOT a wire field.
  *  On the wire, each section is its own array on `Deck`. */
 export type DeckSection =
-  "main" | "sideboard" | "commander" | "attractions" | "contraptions" | "schemes" | "planes";
+  | "main"
+  | "sideboard"
+  | "commander"
+  | "attractions"
+  | "contraptions"
+  | "schemes"
+  | "planes";
 export const DEFAULT_RECONNECT_TIMEOUT_S = 60;
 export interface RoomInfo {
   room_id: string;
@@ -299,6 +305,7 @@ export const SERVER_ERROR_CODE = {
   InvalidChatMessage: "invalid_chat_message",
   ChatRateLimited: "chat_rate_limited",
   AccountRequired: "account_required",
+  TableClosed: "table_closed",
   WebSocket: "websocket_error",
   Parse: "parse_error",
 } as const;

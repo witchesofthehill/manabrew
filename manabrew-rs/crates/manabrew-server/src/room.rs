@@ -259,6 +259,15 @@ impl Room {
         }
     }
 
+    pub fn set_format(&mut self, format: GameFormat) {
+        if self.format != format {
+            self.format = format;
+            for player in self.players.iter_mut().filter(|p| !p.is_bot) {
+                player.ready = false;
+            }
+        }
+    }
+
     pub fn set_max_players(&mut self, max_players: u8) {
         self.max_players = max_players.max(self.seated_count() as u8).clamp(2, 8);
         let max_players = self.max_players;

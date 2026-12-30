@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { useSharedDeck } from "@/hooks/useSharedDeck";
 import { useServerStore } from "@/stores/useServerStore";
 import { getFormat } from "@/lib/formats";
+import { joinLinkedTable, TABLE_NEEDS_HOST, TABLE_NEEDS_HOST_MESSAGE } from "@/game/reservedTable";
 import { seatedPlayers } from "@/components/lobby/tables.utils";
 import { noteClientInviteAccepted, trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
 import { SERVER_ERROR_CODE, USER_FACING_ERROR_MESSAGES } from "@/types/server";
@@ -88,13 +89,14 @@ export function SharedDeckLobby({ code, roomId, canSelect, onSelect }: SharedDec
     setError(undefined);
     try {
       trackClientUiAction("lobby_join");
-      await useServerStore.getState().joinRoom(roomId, password || undefined);
+      await joinLinkedTable(roomId, password || undefined);
       noteClientInviteAccepted(roomId);
     } catch (failure) {
       const code = failure instanceof Error ? failure.message : "";
       if (code === SERVER_ERROR_CODE.IncorrectPassword) setPasswordRejected(true);
       setError(
         USER_FACING_ERROR_MESSAGES[code as ServerErrorCode] ??
+          (code === TABLE_NEEDS_HOST ? TABLE_NEEDS_HOST_MESSAGE : undefined) ??
           "Could not join this table. It may have closed or already started.",
       );
     } finally {

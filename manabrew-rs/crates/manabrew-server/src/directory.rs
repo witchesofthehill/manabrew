@@ -84,7 +84,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .with_state(state)
 }
 
-async fn allow_any_origin(request: Request, next: Next) -> Response {
+pub(crate) async fn allow_any_origin(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response
         .headers_mut()
@@ -124,11 +124,7 @@ async fn publish_room(
     }
     let publisher_ip = forwarded_client_ip(&headers).unwrap_or_else(|| peer.ip().to_string());
     let id = uuid::Uuid::new_v4().to_string();
-    let listing_token = format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    );
+    let listing_token = new_bearer_token();
 
     let mut directory = state.directory.lock().unwrap();
     directory.remove_expired();
@@ -144,7 +140,7 @@ async fn publish_room(
         id.clone(),
         Entry {
             listing: announcement.into_listing(id.clone(), ListingStatus::Open, timestamp_now()),
-            listing_token_hash: Sha256::digest(listing_token.as_bytes()).into(),
+            listing_token_hash: token_hash(&listing_token),
             publisher_ip,
             expires_at: Instant::now() + LISTING_TTL,
         },
@@ -164,7 +160,7 @@ async fn update_room(
     headers: HeaderMap,
     Json(announcement): Json<ListingAnnouncement>,
 ) -> Result<Json<ListingSaved>, StatusCode> {
-    let listing_token_hash = presented_listing_token_hash(&headers)?;
+    let listing_token_hash = presented_token_hash(&headers)?;
     if !announcement.is_valid() {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -182,18 +178,30 @@ async fn close_room(
     Query(query): Query<PublishedListingQuery>,
     headers: HeaderMap,
 ) -> Result<Json<ListingClosed>, StatusCode> {
-    let listing_token_hash = presented_listing_token_hash(&headers)?;
+    let listing_token_hash = presented_token_hash(&headers)?;
     let mut directory = state.directory.lock().unwrap();
     directory.owned_entry(&query.id, listing_token_hash)?;
     directory.entries.remove(&query.id);
     Ok(Json(ListingClosed { closed: true }))
 }
 
-fn presented_listing_token_hash(headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {
+pub(crate) fn new_bearer_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+pub(crate) fn token_hash(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+pub(crate) fn presented_token_hash(headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {
     headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix(BEARER_PREFIX))
-        .map(|listing_token| Sha256::digest(listing_token.as_bytes()).into())
+        .map(token_hash)
         .ok_or(StatusCode::UNAUTHORIZED)
 }

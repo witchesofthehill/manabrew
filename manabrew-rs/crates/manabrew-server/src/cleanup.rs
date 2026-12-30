@@ -659,6 +659,16 @@ pub fn remove_room_and_clear_sessions(
     clear_removed_room(state, room, reason);
 }
 
+/// Leaves a room whose game has started alone.
+pub fn remove_lobby_room(state: &Arc<ServerState>, room_id: &str, reason: GameEndReason) {
+    if let Some((_, room)) = state
+        .rooms
+        .remove_if(room_id, |_, room| room.status == RoomStatus::Lobby)
+    {
+        clear_removed_room(state, room, reason);
+    }
+}
+
 fn clear_removed_room(state: &Arc<ServerState>, room: Room, reason: GameEndReason) {
     if let Some(replay) = room
         .replay

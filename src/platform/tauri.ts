@@ -79,6 +79,7 @@ class TauriServerApi implements IServerApi {
         reconnectTimeoutS: params.reconnectTimeoutS ?? null,
         directTransport: usePreferencesStore.getState().directTransport && !this.connection.lan,
         tableStyle: params.tableStyle ?? null,
+        tableId: params.tableId ?? null,
       });
     }
     return this.inner.createRoom(params);

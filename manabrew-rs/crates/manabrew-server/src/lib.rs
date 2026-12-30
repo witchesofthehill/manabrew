@@ -18,3 +18,4 @@ pub mod seal;
 pub mod self_update;
 pub mod server;
 pub mod state;
+pub mod tables;

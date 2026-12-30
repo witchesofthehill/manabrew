@@ -164,7 +164,7 @@ impl ListingAnnouncement {
     }
 }
 
-fn text_fits(value: &str, max_chars: usize) -> bool {
+pub(crate) fn text_fits(value: &str, max_chars: usize) -> bool {
     value.chars().count() <= max_chars && !value.chars().any(char::is_control)
 }
 

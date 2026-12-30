@@ -16,6 +16,7 @@ use manabrew_protocol::transport::{
     AgentPrompt, ClientToServerMessage, DirectiveInput, EngineDirective, ProtocolError, StateUpdate,
 };
 use manabrew_relay_protocol::directory::Listings;
+use manabrew_relay_protocol::tables::Table;
 use manabrew_relay_protocol::{
     QueueBracketCount, QueuedDeck, RematchInfo, ResumeRoomRequest, PROTOCOL_VERSION,
 };
@@ -68,6 +69,7 @@ fn main() {
     QueuedDeck::export_all_to(&out).expect("export QueuedDeck");
     QueueBracketCount::export_all_to(&out).expect("export QueueBracketCount");
     RematchInfo::export_all_to(&out).expect("export RematchInfo");
+    Table::export_all_to(&out).expect("export Table");
     Listings::export_all_to(&out).expect("export Listings");
 
     let prompts_dir = out.join("prompts");
@@ -105,7 +107,7 @@ fn main() {
     fs::write(
         out.join("index.ts"),
         format!(
-            "{HEADER}export * from \"./prompts\";\nexport * from \"./transport\";\nexport type * from \"./display\";\nexport type * from \"./game\";\nexport type * from \"./deck\";\nexport type * from \"./lobby\";\nexport type * from \"./directory\";\nexport * from \"./version\";\n"
+            "{HEADER}export * from \"./prompts\";\nexport * from \"./transport\";\nexport type * from \"./display\";\nexport type * from \"./game\";\nexport type * from \"./deck\";\nexport type * from \"./lobby\";\nexport type * from \"./directory\";\nexport type * from \"./tables\";\nexport * from \"./version\";\n"
         ),
     )
     .expect("write index.ts");

@@ -14,6 +14,7 @@ use crate::protocol::identity_token::GUEST_SUBJECT_PREFIX;
 use crate::protocol::LocalGameKind;
 use crate::room::Room;
 use crate::seal::MessageSealer;
+use crate::tables::Tables;
 
 pub struct ConnectedPlayer {
     pub player_id: String,
@@ -95,6 +96,7 @@ pub struct ServerState {
     pub art_base_url: Option<String>,
     pub queue: Mutex<MatchQueue>,
     pub directory: Mutex<Directory>,
+    pub tables: Mutex<Tables>,
 }
 
 impl ServerState {
@@ -123,6 +125,7 @@ impl ServerState {
             art_base_url: None,
             queue: Mutex::new(MatchQueue::default()),
             directory: Mutex::new(Directory::default()),
+            tables: Mutex::new(Tables::default()),
         }
     }
 

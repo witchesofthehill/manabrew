@@ -815,6 +815,7 @@ impl Client {
                 reconnect_timeout_s: Some(RECONNECT_TIMEOUT_S),
                 table_style: None,
                 hosted_by: None,
+                table_id: None,
             },
         )
         .await

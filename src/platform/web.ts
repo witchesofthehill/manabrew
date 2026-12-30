@@ -1590,6 +1590,7 @@ class WebServerApi implements IServerApi {
       reconnect_timeout_s: params.reconnectTimeoutS ?? null,
       password: params.password ?? null,
       table_style: params.tableStyle ?? null,
+      table_id: params.tableId,
     });
     return null;
   }
@@ -2198,7 +2199,8 @@ class WebServerApi implements IServerApi {
         );
       } else if (type === "RoomUpdate") {
         const room = msg.room as
-          { room_id?: string; status?: string; host?: string; players?: unknown[] } | undefined;
+          | { room_id?: string; status?: string; host?: string; players?: unknown[] }
+          | undefined;
         const players = Array.isArray(room?.players)
           ? (room?.players as { username?: string; is_bot?: boolean; connected?: boolean }[]).map(
               (p) => `${p.username}${p.is_bot ? "(bot)" : ""}:${p.connected ? "on" : "off"}`,

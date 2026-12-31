@@ -21,8 +21,10 @@ try {
   );
   await page.goto(`${base}/__ironsmith-manabot`);
   const results = await page.evaluate(async () => {
-    const { IronsmithTrustedGameApi } = await import("/src/game/ironsmithRuntime.ts");
+    // The runtime and the store import each other: load the platform and store first.
     const { getPlatform } = await import("/src/platform/index.ts");
+    await import("/src/stores/useGameStore.ts");
+    const { IronsmithTrustedGameApi } = await import("/src/game/ironsmithRuntime.ts");
     const { expandPresetDeckDefinition } = await import("/src/lib/presetDecks.ts");
     const preset = await (await fetch("/preset_decks/ironsmith_vintage_106774.json")).json();
     const deck = expandPresetDeckDefinition({ ...preset, id: "ironsmith_vintage_106774" });

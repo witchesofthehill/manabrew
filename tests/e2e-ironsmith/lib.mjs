@@ -46,18 +46,32 @@ export async function controls(page) {
 
 /** Set the guest nickname from the Play home nudge. Idempotent. */
 export async function onboard(page, nickname) {
-  await page.goto(BASE() + "/", { waitUntil: "networkidle" });
-  await page.waitForTimeout(1200);
   // A fresh context shows the terms banner, which sits over the bottom of the
-  // page and intercepts clicks on the buttons under it.
-  const terms = page.getByRole("button", { name: /Dismiss terms notice/i });
-  if (await terms.count()) await terms.click();
+  // page and intercepts clicks on the buttons under it. It can appear late, so
+  // dismiss it whenever it gets in the way of a step.
+  await page.addLocatorHandler(
+    page.getByRole("button", { name: /Dismiss terms notice/i }),
+    (dismiss) => dismiss.click(),
+  );
+  // Card art and deck data keep the network busy for a long time, so wait for
+  // the control each step needs rather than for the network to go idle.
+  await page.goto(BASE() + "/");
   const rename = page.getByRole("button", { name: /Change name/i }).first();
-  if (await rename.count()) {
+  const canRename = await rename.waitFor({ timeout: 15000 }).then(
+    () => true,
+    () => false,
+  );
+  if (canRename) {
     await rename.click();
     await page.fill("#guest-username", nickname);
     await page.locator("#guest-username").press("Enter");
-    await page.waitForTimeout(1200);
+    // Reserving the name is a network call, and the card shows the name once it
+    // is saved. If that fails, the run goes on under the generated guest name.
+    await page
+      .getByRole("region", { name: "Guest profile" })
+      .getByText(nickname, { exact: true })
+      .waitFor({ timeout: 10000 })
+      .catch(() => {});
   }
 }
 
@@ -67,7 +81,7 @@ export async function onboard(page, nickname) {
  * (relay.manabrew.app) — never create Ironsmith test rooms there.
  */
 export async function connectLocal(page, username) {
-  await page.goto(BASE() + "/settings", { waitUntil: "networkidle" });
+  await page.goto(BASE() + "/settings");
   await page.waitForTimeout(700);
   // The tab bar mounts after the account panel settles, so wait for the tab
   // rather than sampling once and moving on with the page half-built.
@@ -93,7 +107,7 @@ export async function connectLocal(page, username) {
  * this the engine picker has no Ironsmith option.
  */
 export async function enableIronsmith(page) {
-  await page.goto(BASE() + "/settings", { waitUntil: "networkidle" });
+  await page.goto(BASE() + "/settings");
   const prefsTab = page.getByRole("button", { name: /^Preferences$/ }).first();
   await prefsTab.waitFor({ timeout: 20000 });
   await prefsTab.click();
@@ -108,9 +122,9 @@ export async function enableIronsmith(page) {
 /** Create a Match room on the given engine + format, waiting for the relay to be connected first. */
 export async function createRoom(page, { name, engine = "Forge", format } = {}) {
   if (engine === "Ironsmith") await enableIronsmith(page);
-  await page.goto(BASE() + "/lobby", { waitUntil: "networkidle" });
+  await page.goto(BASE() + "/lobby");
   // The lobby shows the button twice (header and empty table); either works.
-  const setUp = page.getByRole("button", { name: /Set up a table/i }).first();
+  const setUp = page.getByRole("button", { name: /Create a table/i }).first();
   for (let i = 0; i < 30 && (await setUp.isDisabled().catch(() => true)); i++) {
     await page.waitForTimeout(500);
   }
@@ -175,7 +189,10 @@ export async function pickPreset(page, opener, preset) {
 }
 
 export async function pickBotPreset(page, preset) {
-  await page.getByRole("button", { name: /^Seat \d+ actions$/ }).first().press("ArrowDown");
+  await page
+    .getByRole("button", { name: /^Seat \d+ actions$/ })
+    .first()
+    .press("ArrowDown");
   await pickPreset(page, () => page.getByRole("button", { name: /^Add bot$/i }).click(), preset);
 }
 
@@ -193,6 +210,16 @@ export async function listPresets(page) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   return names;
+}
+
+/** Wait for the game board to render. Returns false if it has not by the timeout. */
+export async function waitForBoard(page, timeoutMs = 60000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (/\/play|\/game/.test(page.url()) && (await page.locator("canvas").count()) > 0) return true;
+    await page.waitForTimeout(250);
+  }
+  return false;
 }
 
 /**
@@ -284,12 +311,11 @@ export async function startTwoHumanGame(host, guest, { room, deck, format, holde
   await onboard(guest, guestName);
   await connectLocal(guest, guestName);
   await enableIronsmith(guest);
-  await guest.goto(BASE() + "/lobby", { waitUntil: "networkidle" });
-  await guest.waitForTimeout(1500);
+  await guest.goto(BASE() + "/lobby");
   const row = guest.getByRole("article").filter({
     has: guest.getByRole("heading", { name: room, exact: true }),
   });
-  await row.waitFor({ timeout: 10000 });
+  await row.waitFor({ timeout: 30000 });
   await row.getByRole("button", { name: /^Join table$/ }).click();
   await guest.waitForTimeout(2000);
   await pickPreset(guest, () => deckButton(guest).click(), deck);

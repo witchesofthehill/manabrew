@@ -126,22 +126,17 @@ export function GameDevPanel() {
   const searchQuery = searchQueries[workspace];
   const workspaceLabel = WORKSPACES.find(({ id }) => id === workspace)?.label ?? "dev";
   return (
-    <div className="flex min-h-0 flex-col gap-3">
-      <div className="rounded-xl border border-border/70 bg-muted/20 p-3 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <FlaskConical className="h-4 w-4 text-primary" />
-              <h2 className="text-ui-label font-semibold">Battlefield lab</h2>
-              {activeCount > 0 ? (
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-ui-meta font-semibold text-primary">
-                  {activeCount} active
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-1 text-ui-body text-muted-foreground">
-              Stage card, player, board, and prompt visuals without changing the game.
-            </p>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
+      <div className="border-b border-border pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <FlaskConical className="h-4 w-4 text-primary" />
+            <h2 className="text-ui-label font-semibold">Battlefield lab</h2>
+            {activeCount > 0 ? (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-ui-meta font-semibold text-primary">
+                {activeCount} active
+              </span>
+            ) : null}
           </div>
           <Button
             type="button"
@@ -155,23 +150,27 @@ export function GameDevPanel() {
           </Button>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1 rounded-lg bg-muted/50 p-1" role="tablist">
+        <p className="text-ui-meta text-muted-foreground">
+          Preview visuals without affecting gameplay.
+        </p>
+        <div className="mt-2 flex gap-1 overflow-x-auto" role="tablist" aria-label="Dev workspace">
           {WORKSPACES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               role="tab"
               aria-selected={workspace === id}
+              title={label}
               className={cn(
-                "flex min-h-8 touch:min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-ui-label font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                "flex min-h-8 touch:min-h-11 touch:min-w-11 flex-1 items-center justify-center gap-1 rounded-md px-1 py-1 text-ui-label font-medium focus-visible:-outline-offset-2 focus-visible:outline-ring",
                 workspace === id
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
               onClick={() => setWorkspace(id)}
             >
-              <Icon className="hidden h-3.5 w-3.5 sm:block" />
-              <span>{label}</span>
+              <Icon className="size-4 shrink-0 @md:hidden @lg:block" />
+              <span className="sr-only @md:not-sr-only">{label}</span>
               {counts[id] > 0 ? (
                 <span className="min-w-4 rounded-full bg-primary/10 px-1 font-mono text-ui-meta text-primary">
                   {counts[id]}
@@ -180,11 +179,17 @@ export function GameDevPanel() {
             </button>
           ))}
         </div>
-        <div className="relative mt-3">
+        <div className="relative mt-2">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
             value={searchQuery}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !searchQuery || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setSearchQueries((current) => ({ ...current, [workspace]: "" }));
+            }}
             onChange={(event) =>
               setSearchQueries((current) => ({ ...current, [workspace]: event.target.value }))
             }
@@ -196,7 +201,7 @@ export function GameDevPanel() {
       </div>
 
       <DevPanelSearchProvider query={searchQuery}>
-        <div role="tabpanel" className="flex flex-col gap-3">
+        <div role="tabpanel" aria-label={workspaceLabel} className="divide-y divide-border">
           {workspace === "card" ? (
             <>
               <BattlefieldStyleDevControls />

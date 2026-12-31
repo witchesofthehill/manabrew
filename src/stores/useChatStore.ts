@@ -31,7 +31,11 @@ interface ChatState {
   unread: Record<ChatScope, number>;
   lastSentScope: ChatScope;
   activeScope: ChatScope | null;
-  send(scope: ChatScope, text: string): Promise<void>;
+  selectedScope: ChatScope;
+  drafts: Record<ChatScope, { text: string; sending?: boolean }>;
+  setSelectedScope(scope: ChatScope): void;
+  setDraft(scope: ChatScope, text: string): void;
+  send(scope: ChatScope): Promise<void>;
   markRead(scope: ChatScope): void;
   setActiveScope(scope: ChatScope | null): void;
   setupListeners(): () => void;
@@ -61,17 +65,31 @@ export const useChatStore = create<ChatState>()(
       unread: { Lobby: 0, Room: 0 },
       lastSentScope: "Lobby",
       activeScope: null,
-      async send(scope, text) {
-        const trimmed = text.trim();
-        if (!trimmed) return;
+      selectedScope: "Room",
+      drafts: { Room: { text: "" }, Lobby: { text: "" } },
+      setSelectedScope: (selectedScope) => set({ selectedScope }),
+      setDraft(scope, text) {
+        set({ drafts: { ...get().drafts, [scope]: { text } } });
+      },
+      async send(scope) {
+        const draft = get().drafts[scope];
+        const trimmed = draft.text.trim();
+        if (!trimmed || draft.sending) return;
         const server = getPlatform().server;
         if (!server) return;
         if (!useServerStore.getState().hasRelayFeature(RELAY_FEATURE.Chat)) {
           toast.error(`This relay doesn't support chat`);
           return;
         }
-        set({ lastSentScope: scope });
-        await server.sendChat({ scope, text: trimmed });
+        const pending = { text: draft.text, sending: true };
+        set({ lastSentScope: scope, drafts: { ...get().drafts, [scope]: pending } });
+        try {
+          await server.sendChat({ scope, text: trimmed });
+          if (get().drafts[scope] === pending) get().setDraft(scope, "");
+        } catch {
+          if (get().drafts[scope] === pending) get().setDraft(scope, draft.text);
+          toast.error("Could not send your message. Try again.");
+        }
       },
       markRead(scope) {
         if (get().unread[scope] === 0) return;
@@ -139,14 +157,31 @@ export const useChatStore = create<ChatState>()(
         unsubscribers.push(
           useServerStore.subscribe((state, prev) => {
             const roomId = state.currentRoom?.room_id ?? null;
-            if (roomId === (prev.currentRoom?.room_id ?? null)) return;
-            set({ roomId, room: [], unread: { ...get().unread, Room: 0 } });
+            const userChanged = state.username !== prev.username;
+            if (!userChanged && roomId === (prev.currentRoom?.room_id ?? null)) return;
+            set({
+              roomId,
+              room: [],
+              unread: { ...get().unread, Room: 0 },
+              selectedScope: "Room",
+              drafts: {
+                Room: { text: "" },
+                Lobby: userChanged ? { text: "" } : get().drafts.Lobby,
+              },
+            });
           }),
         );
         unsubscribers.push(
           platform.events.on<DisconnectedPayload>("server:disconnected", (payload) => {
             if (!payload?.terminal) return;
-            set({ lobby: [], room: [], roomId: null, unread: { Lobby: 0, Room: 0 } });
+            set({
+              lobby: [],
+              room: [],
+              roomId: null,
+              unread: { Lobby: 0, Room: 0 },
+              selectedScope: "Room",
+              drafts: { Room: { text: "" }, Lobby: { text: "" } },
+            });
           }),
         );
         return () => unsubscribers.forEach((fn) => fn());

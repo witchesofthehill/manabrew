@@ -206,7 +206,7 @@ export function CardBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           States
         </p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-1.5 @md:grid-cols-3">
           {STATUS_ROWS.map((row) => (
             <DevToggleButton
               key={row.key}
@@ -220,7 +220,7 @@ export function CardBadgeDevControls() {
         <p className="mb-2 mt-4 text-ui-label font-medium uppercase tracking-wide text-muted-foreground">
           Counters
         </p>
-        <div className="grid gap-1.5 sm:grid-cols-2">
+        <div className="grid gap-1.5 @md:grid-cols-2">
           {COUNTER_ROWS.map((row) => (
             <DevCounterControl
               key={row.key}

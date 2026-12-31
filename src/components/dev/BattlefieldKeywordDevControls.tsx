@@ -220,7 +220,7 @@ export function BattlefieldKeywordDevControls() {
             </div>
           ) : null}
 
-          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          <div className="mt-2 grid grid-cols-2 gap-1.5 @md:grid-cols-3">
             {visibleKeywords.map((keyword) => {
               const active = selected.includes(keyword);
               return (

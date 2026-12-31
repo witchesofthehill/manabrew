@@ -78,7 +78,7 @@ export function PromptDialogDevControls() {
               <p className="mb-2 text-ui-label font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                 {group.label}
               </p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2 @md:grid-cols-2">
                 {group.options.map((option) => (
                   <Button
                     key={option.id}

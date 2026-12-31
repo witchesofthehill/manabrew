@@ -1,25 +1,16 @@
 import { MessageSquare } from "lucide-react";
+import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/lobby/ChatPanel";
-import { useChatStore } from "@/stores/useChatStore";
 import { useServerStore } from "@/stores/useServerStore";
 
-export function GameChatButton({
-  active = false,
-  onClick,
-}: {
-  active?: boolean;
-  onClick: () => void;
-}) {
-  const unread = useChatStore((s) => s.unread.Room + s.unread.Lobby);
-
+export function GameChatButton({ unread, onClick }: { unread: number; onClick: () => void }) {
   return (
     <Button
-      variant={active ? "selected" : "outline"}
+      variant="outline"
       size="icon"
-      className="relative h-10 w-10 shrink-0 touch:min-h-11 touch:min-w-11 rounded-full shadow-lg backdrop-blur-sm"
+      className="relative h-10 w-10 shrink-0 touch:min-h-11 touch:min-w-11 rounded-full bg-card shadow-lg"
       aria-label={unread > 0 ? `Open chat, ${unread} unread messages` : "Open chat"}
-      aria-pressed={active}
       title="Open chat"
       onClick={onClick}
     >
@@ -36,7 +27,9 @@ export function GameChatButton({
   );
 }
 
-export function GameChat() {
+export function GameChat({
+  scrollPositions,
+}: Pick<ComponentProps<typeof ChatPanel>, "scrollPositions">) {
   const currentRoom = useServerStore((s) => s.currentRoom);
   const username = useServerStore((s) => s.username);
   const connected = useServerStore((s) => s.connected);
@@ -44,16 +37,17 @@ export function GameChat() {
   if (!currentRoom) return null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <p className="text-ui-meta text-muted-foreground">
-        Chat is monitored. Keep it respectful—the banhammer is ready.
+    <div className="flex min-h-36 flex-1 flex-col gap-1">
+      <p className="shrink-0 px-2 text-ui-meta text-muted-foreground">
+        Chat is monitored. Keep it respectful.
       </p>
       <ChatPanel
         key={currentRoom.room_id}
         currentRoom={currentRoom}
         currentUsername={username}
         disabled={!connected}
-        className="min-h-0 flex-1"
+        className="flex-1"
+        scrollPositions={scrollPositions}
       />
     </div>
   );

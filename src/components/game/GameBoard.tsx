@@ -6,7 +6,6 @@ import type { Prompt, StepKind } from "@/protocol";
 import { validCardIdsInCards, type BoardTargetBuckets } from "@/lib/boardTargets";
 import type { PreviewFlipOptions, PreviewPointerInput } from "@/lib/cardPreview";
 import { stripUsernameTag } from "@/lib/username";
-import { gameBotAvatarUrls } from "@/lib/botAvatars";
 import { hiddenZoneCard } from "@/lib/gameCard";
 import { nextHandOrderMode } from "@/lib/handOrder";
 import { type ZonePanelItem } from "@/stores/usePreferencesStore";
@@ -30,7 +29,6 @@ import { MobileGameScene } from "@/components/game/MobileGameScene";
 import type { ZoneTileSpec } from "@/pixi/board/BoardZoneTiles";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useAssetUrl } from "@/stores/useAssetStore";
-import { useAuthStore } from "@/stores/useAuthStore";
 import { useGameStore } from "@/stores/useGameStore";
 import { useServerStore } from "@/stores/useServerStore";
 import { useGameDevStore } from "@/stores/useGameDevStore";
@@ -39,7 +37,7 @@ import { usePhaseStopStore, DEFAULT_OPPONENT_STOPS } from "@/stores/usePhaseStop
 import type { PromptType } from "@/protocol";
 import { OPPONENT_SEATS } from "@/components/game/game.types";
 import { useTheme } from "@/hooks/useTheme";
-import { isBotSeat, manaAbilityInfos, relayAvatarUrl } from "@/components/game/game.utils";
+import { isBotSeat, manaAbilityInfos } from "@/components/game/game.utils";
 import { useHandScale } from "@/hooks/useHandScale";
 import { useIsMobileGame } from "@/hooks/useBreakpoints";
 import { useHandOrder } from "@/hooks/useHandOrder";
@@ -112,6 +110,7 @@ function graveyardCardTypeCount(cards: CardDto[]): number {
 
 interface GameBoardProps {
   me: ClientPlayerDto;
+  playerAvatars: Readonly<Record<string, string | null>>;
   opponents: ClientPlayerDto[];
   myPermanents: CardDto[];
   opponentPermanentsByPlayer: Map<string, CardDto[]>;
@@ -228,6 +227,7 @@ interface GameBoardProps {
   onToggleStack: () => void;
   promptOverlaySpec?: PromptOverlaySpec | null;
   promptViewportRight?: number;
+  onPromptTopChange?: (top: number | null) => void;
 
   boardSceneRef?: React.MutableRefObject<BoardScene | null>;
   battlefieldContainerRef?: React.RefObject<HTMLDivElement | null>;
@@ -239,6 +239,7 @@ interface GameBoardProps {
 }
 export function GameBoard({
   me,
+  playerAvatars,
   opponents,
   myPermanents,
   opponentPermanentsByPlayer,
@@ -321,6 +322,7 @@ export function GameBoard({
   onToggleStack,
   promptOverlaySpec,
   promptViewportRight,
+  onPromptTopChange,
   boardSceneRef,
   battlefieldContainerRef,
   handSelectionMode,
@@ -820,12 +822,9 @@ export function GameBoard({
   const hoveredOpponentRef = useRef<string | null>(null);
   const gameDecks = useGameStore((s) => s.gameDecks);
   const hiddenPlaymats = useGameStore((s) => s.hiddenPlaymats);
-  const myAvatar = useAuthStore((s) => s.account?.avatarUrl);
   const defaultPlaymatAssetId = usePreferencesStore((s) => s.defaultPlaymatAssetId);
   const defaultPlaymat = useAssetUrl(defaultPlaymatAssetId);
   const defaultPlaymatSettings = usePreferencesStore((s) => s.defaultPlaymatSettings);
-  const playerDecks = useServerStore((s) => s.playerDecks);
-  const relayPlayers = useServerStore((s) => s.players);
   const currentRoom = useServerStore((s) => s.currentRoom);
 
   const roomTableStyle = useServerStore((s) => s.currentRoom?.table_style);
@@ -842,17 +841,6 @@ export function GameBoard({
     };
   }, [backgroundId]);
 
-  const avatarByPlayerId = useMemo(() => {
-    const map = new Map<string, string>();
-    if (myAvatar) map.set(me.id, myAvatar);
-    const botAvatars = gameBotAvatarUrls([me, ...opponents], currentRoom?.players);
-    for (const op of opponents) {
-      const avatarUrl =
-        botAvatars.get(op.name) ?? relayAvatarUrl(op.name, relayPlayers, playerDecks);
-      if (avatarUrl) map.set(op.id, avatarUrl);
-    }
-    return map;
-  }, [myAvatar, playerDecks, relayPlayers, currentRoom?.players, me, opponents]);
   const combatEngagedIds = useMemo(() => {
     const controllerById = new Map(battlefield.map((c) => [c.id, c.controllerId]));
     const playerSet = new Set([me.id, ...opponents.map((o) => o.id)]);
@@ -1238,7 +1226,8 @@ export function GameBoard({
         isSelf,
         life: dev.life ?? player.life,
         color,
-        avatarUrl: dev.forceBot || dev.forceNoAvatar ? undefined : avatarByPlayerId.get(player.id),
+        avatarUrl:
+          dev.forceBot || dev.forceNoAvatar ? undefined : (playerAvatars[player.id] ?? undefined),
         isBot: dev.forceBot ? true : isBot,
         isActiveTurn: dev.forceActiveTurn ? true : activePlayerId === player.id,
         isPriorityPlayer: dev.forcePriority ? true : priorityPlayerId === player.id,
@@ -1280,7 +1269,7 @@ export function GameBoard({
     combatEngagedIds,
     incomingDamageByPlayer,
     playerColors,
-    avatarByPlayerId,
+    playerAvatars,
     activePlayerId,
     priorityPlayerId,
     playerIsTargetable,
@@ -1866,6 +1855,7 @@ export function GameBoard({
     onHoverStack,
     onToggleStack,
     promptViewportRight,
+    onPromptTopChange,
     ambientColor,
     externalPreviewActive,
     previewSpec: rulesPreview,

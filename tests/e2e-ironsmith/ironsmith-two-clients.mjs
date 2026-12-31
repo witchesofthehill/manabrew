@@ -19,6 +19,7 @@ import {
   enableIronsmith,
   pickPreset,
   deckButton,
+  waitForBoard,
 } from "./lib.mjs";
 
 const DECK = process.env.DECK || "Goblins";
@@ -29,9 +30,6 @@ const ROOM = "IronsmithPair" + Date.now().toString(36).slice(-4);
 const browser = await chromium.launch(launchOpts());
 const mkPage = async () =>
   (await browser.newContext({ viewport: { width: 1300, height: 850 } })).newPage();
-
-const onBoard = async (page) =>
-  /\/play|\/game/.test(page.url()) && (await page.locator("canvas").count()) > 0;
 
 try {
   const host = await mkPage();
@@ -51,14 +49,11 @@ try {
   // Every seat needs the opt-in: a guest without it is dropped back to the
   // lobby when the Ironsmith game starts.
   await enableIronsmith(guest);
-  await guest.goto((process.env.BASE || "http://localhost:1420") + "/lobby", {
-    waitUntil: "networkidle",
-  });
-  await guest.waitForTimeout(1500);
+  await guest.goto((process.env.BASE || "http://localhost:1420") + "/lobby");
   const row = guest.getByRole("article").filter({
     has: guest.getByRole("heading", { name: ROOM, exact: true }),
   });
-  await row.waitFor({ timeout: 10000 });
+  await row.waitFor({ timeout: 30000 });
   await row.getByRole("button", { name: /^Join table$/ }).click();
   await guest.waitForTimeout(2000);
   await pickPreset(guest, () => deckButton(guest).click(), DECK);
@@ -73,16 +68,13 @@ try {
   // Host starts once both seats are decked and the guest is ready.
   await host.waitForTimeout(1000);
   await host.getByRole("button", { name: /Start (Game|Table)/i }).click();
-  await host.waitForTimeout(10000);
-  await guest.waitForTimeout(4000);
+  const [hostOk, guestOk] = await Promise.all([waitForBoard(host), waitForBoard(guest)]);
 
   if (SHOT) {
     await host.screenshot({ path: `${SHOT}/two-host.png`, fullPage: true });
     await guest.screenshot({ path: `${SHOT}/two-guest.png`, fullPage: true });
   }
 
-  const hostOk = await onBoard(host);
-  const guestOk = await onBoard(guest);
   if (hostOk && guestOk) {
     console.log(
       "PASS: both host and guest reached a live Ironsmith board (encrypted relay path OK)",

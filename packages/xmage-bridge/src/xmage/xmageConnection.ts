@@ -1,6 +1,10 @@
 export const XMAGE_MAX_USERNAME_LENGTH = 14;
 const WARMING_UP_RETRIES = 5;
 const WARMING_UP_DELAY_MS = 1000;
+/** Mage.Proxy keeps a session for 180 s after a drop. */
+const RESUME_FOR_MS = 150_000;
+const FIRST_RESUME_MS = 500;
+const MAX_RESUME_MS = 5_000;
 
 export type XmageLinkState = "lost" | "retrying" | "restored" | "failed";
 
@@ -70,6 +74,9 @@ export class XmageConnection {
   private nextId = 0;
   private streamId: string | null = null;
   private lastSeq = 0;
+  private login: XmageLogin | null = null;
+  private resumable = false;
+  private resuming: Promise<void> | null = null;
   private readonly pending = new Map<string, Pending>();
   private readonly eventHandlers = new Set<(event: XmageEvent) => void>();
   private readonly linkHandlers = new Set<(state: XmageLinkState, reason?: string) => void>();
@@ -95,6 +102,7 @@ export class XmageConnection {
         `XMage user names are at most ${XMAGE_MAX_USERNAME_LENGTH} characters`,
       );
     }
+    this.login = login;
     await this.open();
     try {
       const loginData = await this.loginWithRetry(login);
@@ -105,7 +113,7 @@ export class XmageConnection {
         this.streamId = streamId;
         this.lastSeq = 0;
       }
-      const info = await this.request<{ version: string; protocolVersion: string }>(
+      const info = await this.exchange<{ version: string; protocolVersion: string }>(
         "getServerInfo",
       );
       return {
@@ -116,12 +124,22 @@ export class XmageConnection {
         resumed,
       };
     } catch (error) {
-      this.close();
+      this.hangUp();
       throw error;
     }
   }
 
-  request<T = unknown>(action: string, args: object = {}): Promise<T> {
+  /** From now on a lost socket is opened again, and requests made meanwhile wait for it. */
+  surviveDrops(): void {
+    this.resumable = true;
+  }
+
+  async request<T = unknown>(action: string, args: object = {}): Promise<T> {
+    if (this.resuming) await this.resuming;
+    return this.exchange<T>(action, args);
+  }
+
+  private exchange<T = unknown>(action: string, args: object = {}): Promise<T> {
     const socket = this.socket;
     if (!socket) return Promise.reject(new XmageError("NOT_CONNECTED"));
     const requestId = String(++this.nextId);
@@ -174,10 +192,50 @@ export class XmageConnection {
   }
 
   close(): void {
+    this.resumable = false;
+    this.hangUp();
+  }
+
+  private hangUp(): void {
     const socket = this.socket;
     this.socket = null;
     socket?.close();
     this.rejectAll(new XmageError("CONNECTION_CLOSED"));
+  }
+
+  private async resume(login: XmageLogin): Promise<void> {
+    const deadline = Date.now() + RESUME_FOR_MS;
+    for (let wait = FIRST_RESUME_MS; Date.now() + wait < deadline; ) {
+      await sleep(wait);
+      if (!this.resumable) return;
+      wait = Math.min(wait * 2, MAX_RESUME_MS);
+      const session = await this.connect(login).catch(() => null);
+      if (!this.resumable) {
+        this.hangUp();
+        return;
+      }
+      if (!session) continue;
+      if (session.resumed) return;
+      await this.exchange("disconnect").catch(() => undefined);
+      break;
+    }
+    this.close();
+    for (const handler of this.disconnectHandlers) handler();
+  }
+
+  private lose(): void {
+    if (this.resuming) return;
+    if (!this.resumable || !this.login) {
+      for (const handler of this.disconnectHandlers) handler();
+      return;
+    }
+    // Whether XMage got these is unknown until the missed events are in.
+    const unanswered = [...this.pending.values()];
+    this.pending.clear();
+    this.resuming = this.resume(this.login).finally(() => {
+      this.resuming = null;
+      for (const waiting of unanswered) waiting.reject(new XmageError("CONNECTION_CLOSED"));
+    });
   }
 
   private async loginWithRetry(
@@ -189,7 +247,7 @@ export class XmageConnection {
         : undefined;
     for (let attempt = 0; ; attempt++) {
       try {
-        const result = await this.request<{
+        const result = await this.exchange<{
           attached?: boolean;
           streamId?: string;
           resumed?: boolean;
@@ -211,7 +269,7 @@ export class XmageConnection {
   }
 
   private open(): Promise<void> {
-    this.close();
+    this.hangUp();
     const socket = this.socketFactory(this.url);
     this.socket = socket;
     return new Promise<void>((resolve, reject) => {
@@ -222,8 +280,8 @@ export class XmageConnection {
       socket.onclose = () => {
         const lost = this.socket === socket;
         if (lost) this.socket = null;
+        if (lost) this.lose();
         this.rejectAll(new XmageError("CONNECTION_CLOSED"));
-        if (lost) for (const handler of this.disconnectHandlers) handler();
       };
     });
   }

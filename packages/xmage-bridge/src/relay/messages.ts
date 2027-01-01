@@ -33,7 +33,13 @@ export interface GameOutcomeReport {
 }
 
 export type ServerMessage =
-  | { type: "AuthResult"; success: boolean; error?: string; features?: string[] }
+  | {
+      type: "AuthResult";
+      success: boolean;
+      reconnected?: boolean;
+      error?: string;
+      features?: string[];
+    }
   | { type: "RoomCreated"; room_id: string; room: RelayRoomInfo }
   | { type: "RoomUpdate"; room: RelayRoomInfo }
   | { type: "PlayerJoined"; room_id: string; username: string }

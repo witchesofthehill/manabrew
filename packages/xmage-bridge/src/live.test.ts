@@ -1,3 +1,4 @@
+import { connect, createServer, type Socket } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   Deck,
@@ -961,4 +962,82 @@ describe.skipIf(!LIVE)("a bridged game against a live relay and XMage server", (
     },
     90_000,
   );
+});
+
+/** Forwards to a local port, and can cut everything that goes through it. */
+class Cable {
+  private readonly sockets = new Set<Socket>();
+  private readonly server = createServer((near) => {
+    const far = connect(this.port, "127.0.0.1");
+    for (const [from, to] of [
+      [near, far],
+      [far, near],
+    ]) {
+      this.sockets.add(from);
+      from.on("error", () => undefined);
+      from.on("close", () => {
+        this.sockets.delete(from);
+        to.destroy();
+      });
+      from.pipe(to);
+    }
+  });
+  private readonly port: number;
+
+  constructor(port: number) {
+    this.port = port;
+  }
+
+  async plugIn(): Promise<string> {
+    await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    return `ws://127.0.0.1:${(this.server.address() as { port: number }).port}`;
+  }
+
+  cut(): void {
+    for (const socket of this.sockets) socket.destroy();
+  }
+
+  unplug(): void {
+    this.cut();
+    this.server.close();
+  }
+}
+
+describe.skipIf(!LIVE)("a bridge whose connections drop", () => {
+  it("goes on with the game", async () => {
+    const proxy = new Cable(Number(new URL(config!.proxyUrl).port));
+    const relay = new Cable(Number(new URL(config!.relayUrl).port));
+    const bridge = new Bridge(
+      { ...config!, proxyUrl: await proxy.plugIn(), relayUrl: await relay.plugIn() },
+      { log: () => undefined },
+    );
+    await bridge.start();
+    const owner = new XmageOwner();
+    const guest = new RelayGuest();
+    try {
+      await Promise.all([owner.openTable(), guest.enter()]);
+      await guest.sit(await guest.findRoom(owner.name));
+      await owner.startWhenFull();
+      const reach = (turn: number) =>
+        vi.waitFor(() => expect(guest.view?.turn).toBeGreaterThanOrEqual(turn), WAIT);
+      await reach(2);
+      proxy.cut();
+      await reach(guest.view.turn + 3);
+      relay.cut();
+      await reach(guest.view.turn + 3);
+      proxy.cut();
+      relay.cut();
+      await reach(guest.view.turn + 3);
+      expect(guest.fatal()).toBeUndefined();
+      await owner.concede();
+      await vi.waitFor(() => expect(guest.room?.status).toBe("Finished"), WAIT);
+      expect(guest.view.winnerId).toBe("player-0");
+    } finally {
+      await owner.leave();
+      guest.close();
+      await bridge.stop();
+      proxy.unplug();
+      relay.unplug();
+    }
+  }, 90_000);
 });

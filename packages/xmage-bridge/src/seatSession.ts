@@ -80,6 +80,13 @@ export class SeatSession {
     await this.translator?.respond(promptId - this.promptBase, this.ids.toXmage(action));
   }
 
+  /** Repeats what the player should see now. */
+  resend(): void {
+    if (this.lastView) this.options.events.state(this.lastView);
+    const prompt = this.translator?.current();
+    if (prompt) this.sendPrompt(prompt);
+  }
+
   async concede(): Promise<void> {
     if (!this.gameId || this.done) return;
     this.conceded = true;
@@ -124,6 +131,7 @@ export class SeatSession {
       password: "",
     });
     this.seated = true;
+    connection.surviveDrops();
     if (this.done || this.gameId) return;
     this.startTimer = setTimeout(
       () => this.fail(`${table.owner} did not start the match in time`, true),

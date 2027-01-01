@@ -59,7 +59,8 @@ is behind the "Special action" card in the command zone, which lists what XMage 
 - In a best-of-three match the same deck is used in every game: there is no sideboarding.
 - Rollback requests from the opponent are declined.
 - No drafts, tournaments, spectators or registered XMage accounts.
-- Restarting the bridge, or losing its connection to the relay or to `Mage.Proxy`, ends the games in progress.
+- A game survives a lost connection to the relay for about a minute, and to `Mage.Proxy` for about two. Restarting the
+  bridge, the relay or `Mage.Proxy` ends the games in progress.
 
 ## Tests
 

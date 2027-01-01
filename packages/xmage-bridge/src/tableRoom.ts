@@ -16,7 +16,7 @@ const DUEL_START_TIMEOUT_MS = 5 * 60_000;
 const POD_START_TIMEOUT_MS = 20 * 60_000;
 const LINGER_MS = 120_000;
 
-export type RoomSession = Pick<SeatSession, "start" | "respond" | "concede" | "leave">;
+export type RoomSession = Pick<SeatSession, "start" | "respond" | "concede" | "leave" | "resend">;
 
 export interface RoomDeps {
   relayPassword: string;
@@ -66,6 +66,9 @@ export class TableRoom {
       }
     });
     relay.onClose(() => void this.close());
+    relay.onResume(() => {
+      for (const { session, playing } of this.players.values()) if (playing) session.resend();
+    });
     try {
       await relay.authenticate({
         username: `xmage-${randomBytes(4).toString("hex")}`,
@@ -160,6 +163,7 @@ export class TableRoom {
   private startGame(gameId: string, order: string[], decks: PlayerDeckInfo[]): void {
     if (this.busy || decks.length === 0) return;
     this.gameId = gameId;
+    this.relay.surviveDrops();
     const ours = new Set(decks.map(({ username }) => username));
     const slots = new SeatSlots(
       ours.size,

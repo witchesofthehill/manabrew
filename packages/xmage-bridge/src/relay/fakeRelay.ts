@@ -8,6 +8,7 @@ export class FakeRelaySocket {
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   features = ["external_seats"];
+  reconnected = false;
   reply: (frame: RelayFrame) => RelayFrame | null = (frame) => this.defaultReply(frame);
 
   constructor() {
@@ -40,7 +41,12 @@ export class FakeRelaySocket {
 
   defaultReply(frame: RelayFrame): RelayFrame | null {
     if (frame.type === "Authenticate") {
-      return { type: "AuthResult", success: true, features: this.features };
+      return {
+        type: "AuthResult",
+        success: true,
+        reconnected: this.reconnected,
+        features: this.features,
+      };
     }
     if (frame.type === "CreateRoom") {
       return { type: "RoomCreated", room_id: "room-1", room: { room_id: "room-1" } };

@@ -25,7 +25,8 @@ import {
   createRoom,
   pickPreset,
   deckButton,
-  modalDialog,
+  pickBotPreset,
+  waitForBoard,
   livePromptType,
 } from "./lib.mjs";
 
@@ -58,16 +59,11 @@ try {
   await createRoom(page, { name: "IronsmithE2E", engine: "Ironsmith", format: FORMAT });
 
   await pickPreset(page, () => deckButton(page).click(), DECK);
-  await page.getByRole("button", { name: /Add (a )?bot/i }).click();
-  await page.waitForTimeout(900);
-  if (await modalDialog(page).count()) {
-    await pickPreset(page, async () => {}, DECK);
-  }
+  await pickBotPreset(page, DECK);
 
   await page.getByRole("button", { name: /Start (Game|Table)/i }).click();
-  await page.waitForTimeout(9000);
 
-  const onBoard = /\/play|\/game/.test(page.url()) && (await page.locator("canvas").count()) > 0;
+  const onBoard = await waitForBoard(page);
   const prompt = await livePromptType(page);
   const promptType = prompt.type;
   const hasPrompt = !prompt.checked || Boolean(promptType);

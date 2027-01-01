@@ -110,20 +110,23 @@ function imageUris(card) {
   const face = frontFace(card);
   const uris = face.image_uris ?? card.image_uris;
   if (!uris) return null;
+  return deckImageUris(uris);
+}
+
+function deckImageUris(uris) {
   return {
-    small: uris.small,
-    normal: uris.normal,
-    large: uris.large,
-    png: uris.png,
-    art_crop: uris.art_crop,
-    border_crop: uris.border_crop,
+    small: uris.thumb,
+    normal: uris.grid,
+    large: uris.display,
+    png: uris.display,
+    art_crop: uris.art,
+    border_crop: uris.crop,
   };
 }
 
 function backFace(card) {
   const face = card.card_faces?.[1];
   if (!face?.image_uris) return undefined;
-  const { small, normal, large, png, art_crop, border_crop } = face.image_uris;
   return {
     name: face.name,
     manaCost: face.mana_cost ?? "",
@@ -131,7 +134,7 @@ function backFace(card) {
     oracleText: face.oracle_text ?? "",
     power: face.power,
     toughness: face.toughness,
-    uris: { small, normal, large, png, art_crop, border_crop },
+    uris: deckImageUris(face.image_uris),
   };
 }
 

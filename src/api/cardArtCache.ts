@@ -1,5 +1,6 @@
 import { getPlatform } from "@/platform";
 import { cacheKeyForImage, localCardArtRouteAvailable } from "@/lib/scryfallImageSource";
+import { currentScryfallImageUrl } from "@/lib/scryfallImageUris";
 import type { Deck } from "@/protocol";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { BattlefieldCardStyle } from "@/stores/usePreferencesStore";
@@ -23,11 +24,11 @@ export function variantsForStyles(styles: BattlefieldCardStyle[]): ArtVariant[] 
   return [...variants];
 }
 
-/** Measured over real cards: normal 113KB, border_crop 101KB, art_crop 77KB. */
+/** WebP sizes: normal 67KB, border_crop 60KB, art_crop 54KB. */
 const VARIANT_KB: Record<ArtVariant, number> = {
-  normal: 113,
-  border_crop: 101,
-  art_crop: 77,
+  normal: 67,
+  border_crop: 60,
+  art_crop: 54,
 };
 
 export function estimateBytes(variants: ArtVariant[], cards: number): number {
@@ -75,7 +76,7 @@ export function deckArtUrls(deck: Deck, variants: ArtVariant[]): string[] {
   for (const card of cards) {
     for (const variant of variants) {
       const uri = card.uris?.[variant];
-      if (uri && cacheKeyForImage(uri)) urls.add(uri);
+      if (uri && cacheKeyForImage(uri)) urls.add(currentScryfallImageUrl(uri));
     }
   }
   return [...urls];

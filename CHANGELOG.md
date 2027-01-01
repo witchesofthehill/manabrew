@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.108.2](https://github.com/witchesofthehill/manabrew/compare/v3.108.1...v3.108.2) (2026-12-30)
+
+## [3.108.1](https://github.com/witchesofthehill/manabrew/compare/v3.108.0...v3.108.1) (2026-12-30)
+
+### Fixes
+
+* **cards:** load scryfall images as webp ([#1370](https://github.com/witchesofthehill/manabrew/issues/1370)) ([0243d13](https://github.com/witchesofthehill/manabrew/commit/0243d13002f54e005cc0415e87c869a2a9600a82))
+
 ## [3.108.0](https://github.com/witchesofthehill/manabrew/compare/v3.107.0...v3.108.0) (2026-12-24)
 
 ### Features

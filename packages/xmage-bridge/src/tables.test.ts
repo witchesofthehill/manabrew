@@ -27,7 +27,8 @@ describe("eligibleTables", () => {
         tableId: plain.tableId,
         name: "T mbPlain",
         owner: "mbPlain",
-        ownerSeat: 0,
+        size: 2,
+        seats: [{ seat_index: 0, name: "mbPlain" }],
         gameType: "Two Player Duel",
         deckType: "Constructed - Modern",
         format: "Modern",
@@ -36,7 +37,9 @@ describe("eligibleTables", () => {
   });
 
   it("finds the owner in the second seat", () => {
-    expect(pick({ ...plain, seats: [...plain.seats].reverse() })[0].ownerSeat).toBe(1);
+    expect(pick({ ...plain, seats: [...plain.seats].reverse() })[0].seats).toEqual([
+      { seat_index: 1, name: "mbPlain" },
+    ]);
   });
 
   it.each([
@@ -46,8 +49,9 @@ describe("eligibleTables", () => {
     ["already playing", { tableState: "DUELING" }],
     ["full", { seats: [plain.seats[0], plain.seats[0]] }],
     ["empty", { seats: [plain.seats[1], plain.seats[1]] }],
-    ["for three players", { seats: [...plain.seats, plain.seats[1]] }],
-    ["another game type", { gameType: "Commander Two Player Duel" }],
+    ["another game type", { gameType: "Oathbreaker Two Player Duel" }],
+    ["a Commander game with a Modern deck", { gameType: "Commander Two Player Duel" }],
+    ["a duel with a Commander deck", { deckType: "Commander" }],
     ["a deck type Manabrew does not have", { deckType: "Constructed - Freeform" }],
     [
       "free only for a computer",
@@ -67,6 +71,41 @@ describe("eligibleTables", () => {
       expect(pick({ ...plain, deckType: `Constructed - ${format}` })[0].format).toBe(format);
     },
   );
+
+  it.each([
+    ["Commander Two Player Duel", "Commander", "Commander"],
+    ["Commander Two Player Duel", "Duel Commander", "DuelCommander"],
+    ["Commander Free For All", "Commander", "Commander"],
+  ])("lists a %s with %s decks", (gameType, deck, format) => {
+    const [table] = pick({ ...plain, gameType, deckType: deck });
+    expect(table).toMatchObject({ gameType, format });
+  });
+
+  const human = (playerName = "") => ({ playerName, playerType: "HUMAN" });
+  const pod = (...seats: RawSeat[]) =>
+    pick({
+      ...plain,
+      gameType: "Commander Free For All",
+      deckType: "Commander",
+      controllerName: "Cat, Bob",
+      seats,
+    });
+
+  it("lists everyone who sits at a pod, and its controller as the owner", () => {
+    expect(pod(human("Bob"), human(), human("Cat"), human())[0]).toMatchObject({
+      owner: "Cat",
+      size: 4,
+      seats: [
+        { seat_index: 0, name: "Bob" },
+        { seat_index: 2, name: "Cat" },
+      ],
+    });
+  });
+
+  it("drops a pod that is full or larger than a relay room", () => {
+    expect(pod(human("Bob"), human("Cat"), human("Dan"))).toEqual([]);
+    expect(pod(human("Cat"), ...Array.from({ length: 8 }, () => human()))).toEqual([]);
+  });
 
   it("keeps the oldest tables when there are too many", () => {
     const many = Array.from({ length: 25 }, (_, index) => ({

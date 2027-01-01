@@ -15,6 +15,7 @@ const REPLY_TIMEOUT_MS = 20_000;
 export interface RelayRoomOptions {
   roomName: string;
   format: GameFormat;
+  maxPlayers: number;
   hostedBy: string;
 }
 
@@ -79,7 +80,7 @@ export class RelayClient {
       {
         type: "CreateRoom",
         room_name: options.roomName,
-        max_players: 2,
+        max_players: options.maxPlayers,
         format: options.format,
         protocol_version: PROTOCOL_VERSION,
         hosted: true,

@@ -60,13 +60,16 @@ class FakeWatcher {
 class FakeRoom implements BridgeRoom {
   busy = false;
   closed = false;
-  readonly table: OpenTable;
+  table: OpenTable;
   private readonly onClosed: () => void;
   private readonly refuse: boolean;
   constructor(openTable: OpenTable, onClosed: () => void, refuse: boolean) {
     this.table = openTable;
     this.onClosed = onClosed;
     this.refuse = refuse;
+  }
+  update(openTable: OpenTable) {
+    this.table = openTable;
   }
   async open() {
     if (!this.refuse) return;
@@ -127,6 +130,23 @@ describe("Bridge", () => {
     expect(rooms).toHaveLength(2);
     watchers[0].show(table("b"));
     expect(open()).toEqual(["b"]);
+  });
+
+  it("tells a room who sits at its table now", async () => {
+    const { watchers, rooms } = await setup();
+    const pod = (...names: string[]) => ({
+      ...table("a"),
+      gameType: "Commander Free For All",
+      deckType: "Commander",
+      seats: Array.from({ length: 4 }, (_, index) => ({
+        playerName: names[index] ?? "",
+        playerType: "HUMAN",
+      })),
+    });
+    watchers[0].show(pod("Bob"));
+    watchers[0].show(pod("Bob", "Cat"));
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].table.seats.map((seat) => seat.name)).toEqual(["Bob", "Cat"]);
   });
 
   it("keeps a room whose table our own player filled", async () => {

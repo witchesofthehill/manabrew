@@ -12,6 +12,7 @@ import type {
   TargetRef,
 } from "../../../../src/protocol/index.ts";
 import {
+  CommanderRecords,
   decodeHtmlEntities,
   isShownInZone,
   projectCardDto,
@@ -1513,6 +1514,7 @@ export class PromptTranslator {
   private reveals: PromptInput[] = [];
   private revealing: Prompt | null = null;
   private readonly revealed = new Set<string>();
+  private readonly commanders = new CommanderRecords();
   private onPrompt?: (prompt: Prompt) => void;
 
   constructor(sender: PromptSender, gameId: string, onPrompt?: (prompt: Prompt) => void) {
@@ -1527,7 +1529,7 @@ export class PromptTranslator {
     const view = gameViewOf(data);
     if (view) {
       this.view = view;
-      result.state = projectGameView(view, this.gameId);
+      result.state = projectGameView(view, this.gameId, this.commanders);
       this.queueReveals(view);
     }
     const asked = this.ask(event.method, data);

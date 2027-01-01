@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PromptOutput } from "../../../src/protocol/index.ts";
-import { SeatIds } from "./seatIds.ts";
+import { SeatIds, SeatSlots } from "./seatIds.ts";
 import { lastViewOf } from "./xmage/testFixtures.ts";
 import { projectGameView } from "./xmage/xmageProjection.ts";
 
@@ -44,5 +44,34 @@ describe("SeatIds", () => {
     const value = { id: first };
     ids.toRelay(value);
     expect(value.id).toBe(first);
+  });
+});
+
+describe("SeatSlots", () => {
+  const people = (...names: string[]) => names.map((name) => ({ playerId: `id-${name}`, name }));
+
+  it("puts our players first, then the others as the relay ordered them", () => {
+    const slots = new SeatSlots(2, ["Cat", "Bob"]);
+    slots.assign("Ana_mb", 0);
+    slots.assign("Eve_mb", 1);
+    const ids = slots.idsOf(people("Bob", "Ana_mb", "Cat", "Eve_mb"));
+    expect(ids.toRelay(["id-Ana_mb", "id-Eve_mb", "id-Cat", "id-Bob"])).toEqual([
+      "player-0",
+      "player-1",
+      "player-2",
+      "player-3",
+    ]);
+  });
+
+  it("gives people who sat down later the free slots, and keeps them there", () => {
+    const slots = new SeatSlots(1, ["Bob", "Gone"]);
+    slots.assign("Ana_mb", 0);
+    const first = slots.idsOf(people("Dan", "Ana_mb", "Bob", "Cat"));
+    const again = slots.idsOf(people("Cat", "Bob", "Ana_mb", "Dan"));
+    const all = ["id-Ana_mb", "id-Bob", "id-Dan", "id-Cat"];
+    expect(first.toRelay(all)).toEqual(["player-0", "player-1", "player-2", "player-3"]);
+    expect(again.toRelay(all)).toEqual(first.toRelay(all));
+    expect(slots.slotOf("Cat")).toBe("player-3");
+    expect(slots.slotOf("Nobody")).toBeUndefined();
   });
 });

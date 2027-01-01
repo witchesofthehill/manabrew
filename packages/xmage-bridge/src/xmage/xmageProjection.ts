@@ -45,6 +45,7 @@ export interface XmageCard {
   mutateView?: { cards?: Record<string, unknown> } | null;
   sourceName?: string;
   sourceCard?: XmageCard | null;
+  secondCardFace?: { id?: string } | null;
   displayName?: string;
 }
 
@@ -346,12 +347,88 @@ function zoneOf(
   return { zone, ownerId, cards: views, count: count ?? views.length };
 }
 
-function toPlayer(player: XmagePlayer): PlayerDto {
+interface CommanderRecord {
+  /** The id the commander was last seen under: a back face has its own. */
+  cardId: string;
+  owner: string;
+  casts: number;
+  damage: Map<string, number>;
+}
+
+const COMMANDER_RULE = /^<b>Commander<\/b>(?: (\d+) times? played from the command zone)?/;
+const COMMANDER_DAMAGE =
+  /<b>Commander<\/b> did (\d+) combat damage to player (.+?)\.(?= *(?:<b>|$))/g;
+
+/**
+ * XMage reports commander tax and damage only as rules text on the commander itself, so the totals
+ * are kept for when it goes to a hidden zone.
+ */
+export class CommanderRecords {
+  private readonly records = new Map<string, CommanderRecord>();
+
+  read(view: XmageGameView): void {
+    for (const player of view.players) {
+      const visible = [
+        ...(player.commandList ?? []),
+        ...Object.values(player.battlefield),
+        ...Object.values(player.graveyard),
+        ...Object.values(player.exile),
+        ...(player.controlled ? Object.values(view.myHand) : []),
+      ];
+      for (const card of visible) this.readCard(card, player.name);
+    }
+    for (const card of Object.values(view.stack)) this.readCard(card);
+  }
+
+  private readCard(card: XmageCard, zoneOwner?: string): void {
+    const rules = (card?.rules ?? []).map((rule) => rule.replace(/<\/?font[^>]*>/gi, ""));
+    const casts = rules.flatMap((rule) => {
+      const match = COMMANDER_RULE.exec(rule);
+      return match ? [Number(match[1] ?? 0)] : [];
+    });
+    if (casts.length === 0) return;
+    const known =
+      this.records.get(card.id) ?? this.records.get(card.secondCardFace?.id ?? "") ?? null;
+    const owner = known?.owner ?? zoneOwner;
+    if (!owner) return;
+    const record = known ?? { cardId: card.id, owner, casts: 0, damage: new Map() };
+    record.cardId = card.id;
+    record.casts = Math.max(record.casts, ...casts);
+    for (const rule of rules) {
+      for (const [, amount, name] of rule.matchAll(COMMANDER_DAMAGE)) {
+        record.damage.set(name, Number(amount));
+      }
+    }
+    this.records.set(card.id, record);
+  }
+
+  castsOf(playerName: string): Record<string, number> {
+    return this.collect((record) => (record.owner === playerName ? record.casts : 0));
+  }
+
+  damageTo(playerName: string): Record<string, number> {
+    return this.collect((record) => record.damage.get(playerName) ?? 0);
+  }
+
+  private collect(amountOf: (record: CommanderRecord) => number): Record<string, number> {
+    const entries = [...new Set(this.records.values())]
+      .map((record) => [record.cardId, amountOf(record)] as const)
+      .filter(([, amount]) => amount > 0);
+    return Object.fromEntries(entries);
+  }
+}
+
+function toPlayer(player: XmagePlayer, commanders: CommanderRecords): PlayerDto {
   const counters: PlayerDto["counters"] = {};
   for (const counter of player.counters ?? []) {
     const kind = PLAYER_COUNTERS[counter.name.toLowerCase()];
     if (kind) counters[kind] = counter.count;
   }
+  const commanderDamage = commanders.damageTo(player.name);
+  const hasLost =
+    player.life <= 0 ||
+    (counters.poison ?? 0) >= 10 ||
+    Object.values(commanderDamage).some((damage) => damage >= 21);
   const manaPool: PlayerDto["manaPool"] = {};
   for (const [key, color] of POOL_COLORS) {
     const amount = player.manaPool?.[key] ?? 0;
@@ -360,7 +437,7 @@ function toPlayer(player: XmagePlayer): PlayerDto {
   return {
     id: player.playerId,
     name: player.name,
-    status: player.hasLeft ? "conceded" : "playing",
+    status: !player.hasLeft ? "playing" : hasLost ? "lost" : "conceded",
     isHuman: player.controlled,
     life: player.life,
     maxHandSize: 7,
@@ -373,10 +450,10 @@ function toPlayer(player: XmagePlayer): PlayerDto {
     isExtraTurn: false,
     extraTurnCount: 0,
     playerKeywords: [],
-    commanderCasts: {},
+    commanderCasts: commanders.castsOf(player.name),
     counters,
     manaPool,
-    commanderDamage: {},
+    commanderDamage,
     hasCityBlessing: false,
     hasEnduringStory: false,
     ringLevel: 0,
@@ -469,7 +546,12 @@ function toStackObject(card: XmageCard, view: XmageGameView): StackObjectDto {
   };
 }
 
-export function projectGameView(view: XmageGameView, gameId: string): GameViewDto {
+export function projectGameView(
+  view: XmageGameView,
+  gameId: string,
+  commanders = new CommanderRecords(),
+): GameViewDto {
+  commanders.read(view);
   const attacking = new Map<string, string | null>();
   const combatAssignments: GameViewDto["combatAssignments"] = [];
   for (const group of view.combat ?? []) {
@@ -526,7 +608,7 @@ export function projectGameView(view: XmageGameView, gameId: string): GameViewDt
     combatAssignments,
     activePlayerId: view.activePlayerId ?? "",
     priorityPlayerId: priority,
-    players: view.players.map(toPlayer),
+    players: view.players.map((player) => toPlayer(player, commanders)),
     zones,
     stack: Object.values(view.stack ?? {}).map((card) => toStackObject(card, view)),
     gameOver: false,

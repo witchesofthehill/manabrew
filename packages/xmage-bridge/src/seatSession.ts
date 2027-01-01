@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Deck, GameViewDto, Prompt, PromptOutput } from "../../../src/protocol/index.ts";
 import { xmageAlias } from "./alias.ts";
 import type { GameOutcomeReport } from "./relay/messages.ts";
-import { SeatIds } from "./seatIds.ts";
+import { SeatIds, type SeatSlots } from "./seatIds.ts";
 import type { OpenTable } from "./tables.ts";
 import {
   XmageConnection,
@@ -18,8 +18,6 @@ const ALIAS_ATTEMPTS = 5;
 const GOODBYE_TIMEOUT_MS = 5_000;
 const NEXT_GAME_TIMEOUT_MS = 15 * 60_000;
 const RESULT_TIMEOUT_MS = 10_000;
-const PLAYER_SLOT = "player-0";
-const OWNER_SLOT = "player-1";
 
 export interface SeatEvents {
   state(view: GameViewDto): void;
@@ -34,6 +32,8 @@ export interface SeatSessionOptions {
   host: string;
   port: number;
   username: string;
+  slot: number;
+  slots: SeatSlots;
   table: OpenTable;
   deck: Deck;
   startTimeoutMs: number;
@@ -44,6 +44,7 @@ export interface SeatSessionOptions {
 export class SeatSession {
   private readonly options: SeatSessionOptions;
   private readonly deck: ReturnType<typeof toProxyDeck>;
+  private readonly slot: string;
   private connection: XmageConnection | null = null;
   private starting: Promise<void> | null = null;
   private goodbye: Promise<void> | null = null;
@@ -65,6 +66,7 @@ export class SeatSession {
   constructor(options: SeatSessionOptions) {
     this.options = options;
     this.deck = toProxyDeck(options.deck);
+    this.slot = `player-${options.slot}`;
   }
 
   start(): Promise<void> {
@@ -98,6 +100,7 @@ export class SeatSession {
     const playerName = await this.logIn();
     const connection = this.connection;
     if (this.done || !connection) return;
+    this.options.slots.assign(playerName, this.options.slot);
     connection.onEvent((event) => {
       try {
         this.handleEvent(event);
@@ -181,7 +184,7 @@ export class SeatSession {
         return;
       case "SHOW_USERMESSAGE":
         if (this.betweenGames && /opponent has quit the match/i.test(JSON.stringify(data))) {
-          this.endMatch(PLAYER_SLOT);
+          this.endMatch(this.slot);
         }
         return;
       case "GAME_INFORM_PERSONAL":
@@ -223,15 +226,7 @@ export class SeatSession {
   }
 
   private learnSeats(view: XmageGameView | undefined): void {
-    if (!view) return;
-    this.ids = new SeatIds(
-      Object.fromEntries(
-        view.players.map((player) => [
-          player.playerId,
-          player.controlled ? PLAYER_SLOT : OWNER_SLOT,
-        ]),
-      ),
-    );
+    if (view) this.ids = this.options.slots.idsOf(view.players);
   }
 
   private sendPrompt(prompt: Prompt): void {
@@ -250,7 +245,8 @@ export class SeatSession {
       return;
     }
     const lost = /^you lost/i.test(String(data.gameInfo ?? ""));
-    this.endMatch(data.won === true ? PLAYER_SLOT : lost ? OWNER_SLOT : undefined);
+    const winner = lost ? /^(.+) won the match/i.exec(plainText(data.matchInfo))?.[1] : undefined;
+    this.endMatch(data.won === true ? this.slot : this.options.slots.slotOf(winner ?? ""));
   }
 
   private awaitNextGame(): void {
@@ -275,7 +271,7 @@ export class SeatSession {
     this.options.events.ended({
       game_over: true,
       ...(winner ? { winner_slot: winner } : {}),
-      ...(this.conceded ? { conceded_slots: [PLAYER_SLOT] } : {}),
+      ...(this.conceded ? { conceded_slots: [this.slot] } : {}),
       ...(this.lastView ? { turns: this.lastView.turn } : {}),
     });
     void this.sayGoodbye();

@@ -10,7 +10,7 @@ const FIRST_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 30_000;
 const ROOM_RETRY_MS = 30_000;
 
-export type BridgeRoom = Pick<TableRoom, "open" | "close" | "busy">;
+export type BridgeRoom = Pick<TableRoom, "open" | "close" | "update" | "busy">;
 
 export interface BridgeDeps {
   createWatcher: () => XmageConnection;
@@ -101,8 +101,12 @@ export class Bridge {
       if (!waitingIds.has(tableId)) this.retryAt.delete(tableId);
     }
     for (const table of waiting) {
-      if (this.rooms.size >= this.config.maxRooms) return;
-      if (this.rooms.has(table.tableId)) continue;
+      const room = this.rooms.get(table.tableId);
+      if (room) {
+        room.update(table);
+        continue;
+      }
+      if (this.rooms.size >= this.config.maxRooms) continue;
       if ((this.retryAt.get(table.tableId) ?? 0) > Date.now()) continue;
       this.publish(table);
     }

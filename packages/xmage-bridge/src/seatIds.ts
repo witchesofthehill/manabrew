@@ -17,6 +17,10 @@ export class SeatSlots {
     this.slots.set(name, slot);
   }
 
+  nameAt(slot: number): string | undefined {
+    return [...this.slots].find(([, taken]) => taken === slot)?.[0];
+  }
+
   slotOf(name: string): string | undefined {
     const slot = this.slots.get(name);
     return slot === undefined ? undefined : `player-${slot}`;

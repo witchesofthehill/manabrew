@@ -371,6 +371,21 @@ describe("TableRoom: a pod", () => {
     expect(socket.ofType("SetExternalSeats")).toHaveLength(1);
   });
 
+  it("knows when XMage lists all of our players", async () => {
+    const { sessions, room } = await friends();
+    const withOurs = (...names: string[]) => ({
+      ...POD,
+      seats: [...POD.seats, ...names.map((name, i) => ({ seat_index: i + 2, name }))],
+    });
+    expect(room.allSeated(withOurs("Ana_mb"))).toBe(false);
+    sessions[0].options.slots.assign("Ana_mb", 0);
+    sessions[1].options.slots.assign("Eve_mb", 1);
+    expect(room.allSeated(withOurs("Ana_mb"))).toBe(false);
+    expect(room.allSeated(withOurs("Ana_mb", "Eve_mb"))).toBe(true);
+    sessions[1].options.events.failed("no", true);
+    expect(room.allSeated(withOurs("Ana_mb"))).toBe(true);
+  });
+
   it("gives each of our players their own XMage seat, and more time to fill the table", async () => {
     const { sessions, socket } = await friends();
     expect(sessions.map(({ options }) => [options.username, options.slot])).toEqual([

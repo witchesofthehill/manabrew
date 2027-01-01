@@ -401,6 +401,29 @@ describe("PromptTranslator mana payment", () => {
   });
 });
 
+describe("PromptTranslator cards with two faces", () => {
+  it("offers the front as a cast and the back as another ability", () => {
+    const { translator } = setup();
+    const event = priorityEvent();
+    const other = ["Cast Esika, God of the Tree", "Cast The Prismatic Bridge"].map((value, i) => ({
+      id: `s${i}`,
+      value,
+    }));
+    const objects = {
+      esika: { other },
+      bear: { other: [{ id: "x", value: "{T}: Draw a card." }] },
+    };
+    const gameView = { ...event.data.gameView!, canPlayObjects: { objects } };
+    const { prompt } = feed(translator, { ...event, data: { ...event.data, gameView } });
+    if (prompt?.input.type !== "chooseAction") throw new Error("not a priority prompt");
+    expect(prompt.input.actions.map(({ type }) => type)).toEqual([
+      "cast",
+      "activateAbility",
+      "activateAbility",
+    ]);
+  });
+});
+
 describe("PromptTranslator combat declarations", () => {
   it("Select attackers lists the creatures the server allows and the defending players", () => {
     const { translator } = setup();
@@ -492,6 +515,82 @@ describe("PromptTranslator combat declarations", () => {
       value: false,
     });
     expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ["without asking", false],
+    ["after offering other targets", true],
+  ])("takes attacks back when XMage redirects one %s, and asks again", async (_how, asks) => {
+    const notices: string[] = [];
+    const request = vi.fn().mockResolvedValue(undefined);
+    const translator = new PromptTranslator({ request }, GAME_ID, undefined, (text) =>
+      notices.push(text),
+    );
+    const event = selectEvent("attackers", "Select attackers");
+    const view = event.data.gameView!;
+    const [me, rival] = [true, false].map(
+      (mine) => view.players.find((player) => player.controlled === mine)!,
+    );
+    const third = { ...rival, playerId: "third", name: "Cat", battlefield: {} };
+    const fourth = { ...third, playerId: "fourth", name: "Dan" };
+    const players = [me, rival, third, fourth];
+    const select = (attacks: Record<string, string>) => ({
+      method: "GAME_SELECT",
+      data: {
+        ...event.data,
+        options: { possibleAttackers: ["a1", "a2"] },
+        gameView: {
+          ...view,
+          players,
+          activePlayerId: me.playerId,
+          combat: Object.entries(attacks).map(([id, defenderId]) => ({
+            attackers: { [id]: { id, name: id } },
+            blockers: {},
+            defenderId,
+          })),
+        },
+      },
+    });
+    const sent = () => request.mock.lastCall;
+    const click = (value: string) => ["sendPlayerUUID", { gameId: GAME_ID, value }];
+    const first = feed(translator, select({})).prompt!;
+    await translator.respond(Number(first.promptId), {
+      type: "chooseAttackers",
+      output: {
+        type: "declareAttackers",
+        assignments: [
+          { attackerId: "a1", targetId: rival.playerId },
+          { attackerId: "a2", targetId: "third" },
+        ],
+      },
+    });
+    expect(feed(translator, select({ a1: rival.playerId })).prompt).toBeUndefined();
+    expect(sent()).toEqual(click("a2"));
+    if (asks) {
+      const message = "Select player, planeswalker, or battle to attack";
+      feed(translator, {
+        method: "GAME_TARGET",
+        data: { message, targets: [rival.playerId, "battle"], options: {} },
+      });
+      expect(sent()).toEqual(click(rival.playerId));
+    }
+    const both = { a1: rival.playerId, a2: rival.playerId };
+    expect(feed(translator, select(both)).prompt).toBeUndefined();
+    expect(sent()).toEqual(click("a1"));
+    expect(feed(translator, select({ a2: rival.playerId })).prompt).toBeUndefined();
+    expect(sent()).toEqual(click("a2"));
+    const calls = request.mock.calls.length;
+    const again = feed(translator, select({})).prompt;
+    expect(request).toHaveBeenCalledTimes(calls);
+    if (again?.input.type !== "chooseAttackers") throw new Error("not asked again");
+    expect(again.input.attackTargets.map(({ id }) => id)).toEqual([rival.playerId]);
+    expect(again.input.attackers.map(({ validTargetIds }) => validTargetIds)).toEqual([
+      [rival.playerId],
+      [rival.playerId],
+    ]);
+    expect(notices).toEqual([
+      `That creature can only attack ${rival.name}. Choose your attackers again.`,
+    ]);
   });
 
   it("declaring no attackers confirms immediately", async () => {

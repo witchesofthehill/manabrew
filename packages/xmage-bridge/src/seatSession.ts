@@ -217,8 +217,11 @@ export class SeatSession {
     this.betweenGames = false;
     this.gameId = gameId;
     this.promptBase = this.lastPromptId;
-    this.translator = new PromptTranslator(this.connection, gameId, (prompt) =>
-      this.sendPrompt(prompt),
+    this.translator = new PromptTranslator(
+      this.connection,
+      gameId,
+      (prompt) => this.sendPrompt(prompt),
+      (text) => this.options.events.notice(text),
     );
     this.connection
       .request("joinGame", { gameId })

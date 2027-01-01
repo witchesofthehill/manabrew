@@ -74,6 +74,35 @@ const POD = {
   size: 4,
   table: { ...COMMANDER.table, gameType: "Commander Free For All" },
 };
+const LEFT_POD = { ...POD, table: { ...POD.table, attackOption: "LEFT" } };
+const PARTNER_DECK = {
+  ...deckOf("Partners", ["Plains", "M21", "260", 98]),
+  commanders: deckOf(
+    "",
+    ["Thrasios, Triton Hero", "C16", "46", 1],
+    ["Tymna the Weaver", "C16", "48", 1],
+  ).cards,
+} as Deck;
+const TWO_FACED_DECK = {
+  ...deckOf("Esika", ["Plains", "M21", "260", 99]),
+  commanders: deckOf("", ["Esika, God of the Tree // The Prismatic Bridge", "KHM", "168", 1]).cards,
+} as Deck;
+const BRAWL = {
+  size: 2,
+  table: { gameType: "Brawl Two Player Duel", deckType: "Variant Magic - Brawl", password: "" },
+  deck: {
+    ...deckOf("Brawl", ["Forest", "M21", "274", 59]),
+    commanders: deckOf("", ["Llanowar Elves", "M19", "314", 1]).cards,
+  } as Deck,
+};
+const FREEFORM = {
+  ...COMMANDER,
+  table: {
+    gameType: "Freeform Commander Two Player Duel",
+    deckType: "Variant Magic - Freeform Commander",
+    password: "",
+  },
+};
 GUEST_DECK.cards.push(...deckOf("", ["Forest", "M21", "273", 16]).cards);
 
 function answer({ input }: Prompt): PromptOutput | null {
@@ -103,13 +132,16 @@ function answer({ input }: Prompt): PromptOutput | null {
         type: "chooseBoardTargets",
         output: { type: "boardTargets", chosen: input.candidates.slice(0, 1) },
       };
-    case "payManaCost":
+    case "payManaCost": {
+      const colors = input.manaCost.match(/[WUBRG]/g) ?? [];
+      const needed = (action: object) =>
+        colors.some((color) => JSON.stringify(action).includes(`Add {${color}}`));
+      const source = input.actions.find(needed) ?? input.actions[0];
       return {
         type: "payManaCost",
-        output: input.actions[0]
-          ? { type: "act", actionId: input.actions[0].id }
-          : { type: "cancel" },
+        output: source ? { type: "act", actionId: source.id } : { type: "cancel" },
       };
+    }
     case "revealCards":
       return { type: "revealCards", output: { type: "revealCardsAcknowledged" } };
     case "chooseBoolean":
@@ -268,8 +300,9 @@ class RelayGuest {
   async findRoom(owner: string): Promise<RelayRoomInfo> {
     return vi.waitFor(() => {
       this.send({ type: "ListRooms" });
-      const room = this.rooms.find((entry) =>
-        entry.external_seats?.some((seat) => seat.name === owner),
+      const room = this.rooms.find(
+        (entry) =>
+          entry.status === "Lobby" && entry.external_seats?.some((seat) => seat.name === owner),
       );
       if (!room) throw new Error(`no room for ${owner}`);
       return room;
@@ -648,6 +681,7 @@ describe.skipIf(!LIVE)("a bridged game against a live relay and XMage server", (
     guest.view.activePlayerId === "player-0" &&
     guest.view.step === "main1" &&
     guest.view.stack.length === 0;
+  const me = (guest: RelayGuest) => guest.player("player-0").name;
   const PLAINS = Array.from({ length: 6 }, () => "Plains");
 
   it.concurrent(
@@ -736,8 +770,7 @@ describe.skipIf(!LIVE)("a bridged game against a live relay and XMage server", (
       expect(guest.named(dan.name).id).toBe("player-3");
 
       await guest.playOnUntil(() => myMain(guest));
-      const me = guest.player("player-0").name;
-      await owner.deal({ battlefield: PLAINS }, me);
+      await owner.deal({ battlefield: PLAINS }, me(guest));
       await guest.playOnUntil(() => guest.view.activePlayerId !== "player-0");
       await guest.playOnUntil(() => myMain(guest));
       await guest.cast("command", "Isamaru, Hound of Konda");
@@ -764,6 +797,134 @@ describe.skipIf(!LIVE)("a bridged game against a live relay and XMage server", (
       expect(guest.view).toMatchObject({ gameOver: true, winnerId: "player-2" });
     },
     90_000,
+  );
+
+  it.concurrent(
+    "takes back an attack a left-only pod does not allow",
+    async () => {
+      const { owner, guest, room } = await meet(1, LEFT_POD);
+      guest.autoPlay = false;
+      await podPlayer(owner.tableId);
+      await guest.sit(room, COMMANDER_DECK);
+      await podPlayer(owner.tableId);
+      await owner.startWhenFull();
+      await guest.playOnUntil(() => myMain(guest));
+      await owner.deal({ battlefield: ["Grizzly Bears", "Elvish Mystic"] }, me(guest));
+      const { turn } = guest.view;
+      const upToAttack = async () => {
+        for (;;) {
+          const prompt = await guest.nextPrompt();
+          if (prompt.input.type === "chooseAttackers") return prompt.input;
+          if (prompt.input.type === "chooseAction") {
+            guest.reply({ type: "chooseAction", output: { type: "pass", exhaustStack: false } });
+          } else guest.reply(answer(prompt)!);
+        }
+      };
+      const attack = (
+        { attackers }: Extract<PromptInput, { type: "chooseAttackers" }>,
+        ...targetIds: string[]
+      ) => {
+        const assignments = attackers.map(({ attackerId }, index) => ({
+          attackerId,
+          targetId: targetIds[index] ?? targetIds[0],
+        }));
+        guest.reply({ type: "chooseAttackers", output: { type: "declareAttackers", assignments } });
+      };
+      let asked = await upToAttack();
+      if (guest.view.turn === turn) {
+        guest.reply({
+          type: "chooseAttackers",
+          output: { type: "declareAttackers", assignments: [] },
+        });
+        asked = await upToAttack();
+      }
+      expect(asked.attackers).toHaveLength(2);
+      expect(asked.attackers[0].validTargetIds).toHaveLength(3);
+      const order = guest.view.players.map(({ id }) => id);
+      const at = (step: number) => order[(order.indexOf("player-0") + step) % 4];
+      attack(asked, at(1), at(2));
+      const again = await guest.next("chooseAttackers");
+      const [allowed] = again.attackers[0].validTargetIds;
+      expect([at(1), at(3)]).toContain(allowed);
+      expect(again.attackers.map(({ validTargetIds }) => validTargetIds)).toEqual([
+        [allowed],
+        [allowed],
+      ]);
+      expect(JSON.stringify(guest.ofType("ChatMessage"))).toContain("can only attack");
+      attack(again, allowed);
+      await guest.playOnUntil(() => guest.view.activePlayerId !== "player-0");
+      const hurt = guest.view.players.filter(({ life }) => life < 40);
+      expect(hurt.map(({ id, life }) => [id, life])).toEqual([[allowed, 37]]);
+      const nextTurn = await upToAttack();
+      expect(nextTurn.attackTargets.map(({ id }) => id)).toEqual([allowed]);
+    },
+    90_000,
+  );
+
+  it.concurrent(
+    "lets a friend join a pod after the first player pressed Start",
+    async () => {
+      const { owner, guest, room } = await meet(1, POD);
+      const friend = new RelayGuest();
+      guests.push(friend);
+      await friend.enter();
+      await guest.sit(room, COMMANDER_DECK);
+      const second = await friend.findRoom(owner.name);
+      expect(second.room_id).not.toBe(room.room_id);
+      expect(second.external_seats).toHaveLength(2);
+      await friend.sit(second, COMMANDER_DECK);
+      await podPlayer(owner.tableId);
+      await owner.startWhenFull();
+      await vi.waitFor(() => {
+        expect(guest.view?.turn).toBeGreaterThanOrEqual(3);
+        expect(friend.view?.turn).toBeGreaterThanOrEqual(3);
+      }, WAIT);
+      const names = ({ view }: RelayGuest) => view.players.map(({ name }) => name).sort();
+      expect(names(friend)).toEqual(names(guest));
+      expect(names(friend)).toHaveLength(4);
+      friend.send({ type: "LeaveRoom" });
+      const { turn } = guest.view;
+      await vi.waitFor(() => expect(guest.view.turn).toBeGreaterThan(turn + 1), WAIT);
+      expect(guest.fatal()).toBeUndefined();
+      expect(guest.room?.status).toBe("InGame");
+    },
+    90_000,
+  );
+
+  it.concurrent.each([
+    ["partner commanders", COMMANDER, PARTNER_DECK, 2],
+    ["a double-faced commander", COMMANDER, TWO_FACED_DECK, 1],
+    ["Brawl", BRAWL, BRAWL.deck, 1],
+    ["Freeform Commander", FREEFORM, COMMANDER_DECK, 1],
+  ])(
+    "plays %s",
+    async (_what, kind, deck, commanders) => {
+      const { owner, guest, room } = await meet(1, kind);
+      guest.autoPlay = false;
+      await guest.sit(room, deck);
+      await owner.startWhenFull();
+      await guest.playOnUntil(() => guest.view.activePlayerId === "player-1");
+      const lands = ["Plains", "Island", "Swamp", "Mountain", "Forest"];
+      await owner.deal({ battlefield: [...lands, ...lands] });
+      await guest.playOnUntil(() => myMain(guest));
+      const zone = guest.view.zones.find((z) => z.zone === "command" && z.ownerId === "player-0");
+      expect(zone?.cards).toHaveLength(commanders);
+      for (let count = 1; count <= commanders; count++) {
+        const { actions } = await guest.next("chooseAction");
+        const ids = new Set(zone?.cards.map((card) => card.id));
+        const cast = actions.find((entry) => entry.type === "cast" && ids.has(entry.cardId));
+        expect(cast, JSON.stringify(actions)).toBeDefined();
+        guest.reply({ type: "chooseAction", output: { type: "act", actionId: cast!.id } });
+        await guest.playOnUntil(
+          () =>
+            Object.keys(guest.player("player-0").commanderCasts).length === count && myMain(guest),
+        );
+      }
+      expect(Object.values(guest.player("player-0").commanderCasts)).toEqual(
+        Array.from({ length: commanders }, () => 1),
+      );
+    },
+    60_000,
   );
 
   it.concurrent(

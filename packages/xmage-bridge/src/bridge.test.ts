@@ -59,6 +59,7 @@ class FakeWatcher {
 
 class FakeRoom implements BridgeRoom {
   busy = false;
+  seated = false;
   closed = false;
   table: OpenTable;
   private readonly onClosed: () => void;
@@ -70,6 +71,9 @@ class FakeRoom implements BridgeRoom {
   }
   update(openTable: OpenTable) {
     this.table = openTable;
+  }
+  allSeated() {
+    return this.seated;
   }
   async open() {
     if (!this.refuse) return;
@@ -155,6 +159,20 @@ describe("Bridge", () => {
     rooms[0].busy = true;
     watchers[0].show();
     expect(open()).toEqual(["a"]);
+  });
+
+  it("lists a table again for friends once our own player shows up at it", async () => {
+    const { watchers, rooms, open } = await setup();
+    watchers[0].show(table("a"));
+    rooms[0].busy = true;
+    watchers[0].show(table("a"));
+    expect(rooms).toHaveLength(1);
+    rooms[0].seated = true;
+    watchers[0].show(table("a"));
+    watchers[0].show(table("a"));
+    expect(open()).toEqual(["a", "a"]);
+    watchers[0].show();
+    expect(rooms.map((room) => room.closed)).toEqual([false, true]);
   });
 
   it("never holds more rooms than allowed, busy ones included", async () => {

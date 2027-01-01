@@ -30,6 +30,7 @@ export interface RoomDeps {
 
 interface SeatedPlayer {
   slot: string;
+  alias: () => string | undefined;
   session: RoomSession;
   playing: boolean;
 }
@@ -86,6 +87,13 @@ export class TableRoom {
   update(table: OpenTable): void {
     this.table = table;
     this.syncSeats();
+  }
+
+  /** Whether the seats XMage lists include all of ours, so the free ones are really free. */
+  allSeated({ seats }: OpenTable): boolean {
+    return [...this.players.values()].every(
+      ({ alias, playing }) => !playing || seats.some(({ name }) => name === alias()),
+    );
   }
 
   close(): Promise<void> {
@@ -162,8 +170,10 @@ export class TableRoom {
     );
     void Promise.all(starting).then(() => {
       if (this.anyonePlaying() && !this.closing) {
-        const { owner } = this.table;
-        this.relay.chat(`You are at ${owner}'s table. The match begins when they start it.`);
+        const { owner, size } = this.table;
+        const text = `You are at ${owner}'s table. The match begins when they start it.`;
+        const invite = " Friends can still join from the lobby while it has free seats.";
+        this.relay.chat(size > order.length ? text + invite : text);
       }
     });
   }
@@ -199,7 +209,8 @@ export class TableRoom {
         },
       },
     });
-    this.players.set(username, { slot: name, session, playing: true });
+    const alias = () => slots.nameAt(slot);
+    this.players.set(username, { slot: name, alias, session, playing: true });
     return session.start();
   }
 

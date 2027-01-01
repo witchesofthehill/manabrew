@@ -10,7 +10,7 @@ const FIRST_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 30_000;
 const ROOM_RETRY_MS = 30_000;
 
-export type BridgeRoom = Pick<TableRoom, "open" | "close" | "update" | "busy">;
+export type BridgeRoom = Pick<TableRoom, "open" | "close" | "update" | "busy" | "allSeated">;
 
 export interface BridgeDeps {
   createWatcher: () => XmageConnection;
@@ -21,7 +21,7 @@ export interface BridgeDeps {
 export class Bridge {
   private readonly config: BridgeConfig;
   private readonly deps: BridgeDeps;
-  private readonly rooms = new Map<string, BridgeRoom>();
+  private readonly rooms = new Map<BridgeRoom, string>();
   private readonly retryAt = new Map<string, number>();
   private readonly watcherName = `mbwatch_${randomBytes(3).toString("hex")}`;
   private readonly watcherSecret = randomBytes(24).toString("hex");
@@ -49,7 +49,7 @@ export class Bridge {
     clearTimeout(this.reconnectTimer);
     const watcher = this.watcher;
     this.watcher = null;
-    await Promise.all([...this.rooms.values()].map((room) => room.close()));
+    await Promise.all([...this.rooms.keys()].map((room) => room.close()));
     await watcher?.request("disconnect").catch(() => undefined);
     watcher?.close();
   }
@@ -94,18 +94,17 @@ export class Bridge {
       ownNames: new Set([this.watcherName]),
     });
     const waitingIds = new Set(waiting.map((table) => table.tableId));
-    for (const [tableId, room] of this.rooms) {
+    for (const [room, tableId] of this.rooms) {
       if (!waitingIds.has(tableId) && !room.busy) void room.close();
     }
     for (const tableId of this.retryAt.keys()) {
       if (!waitingIds.has(tableId)) this.retryAt.delete(tableId);
     }
     for (const table of waiting) {
-      const room = this.rooms.get(table.tableId);
-      if (room) {
-        room.update(table);
-        continue;
-      }
+      const rooms = [...this.rooms].flatMap(([room, id]) => (id === table.tableId ? [room] : []));
+      for (const room of rooms) room.update(table);
+      // A table our players sat down at is listed again, so their friends can take the free seats.
+      if (rooms.some((room) => !room.busy || !room.allSeated(table))) continue;
       if (this.rooms.size >= this.config.maxRooms) continue;
       if ((this.retryAt.get(table.tableId) ?? 0) > Date.now()) continue;
       this.publish(table);
@@ -114,10 +113,8 @@ export class Bridge {
 
   private publish(table: OpenTable): void {
     const { tableId } = table;
-    const room = this.deps.createRoom(table, () => {
-      if (this.rooms.get(tableId) === room) this.rooms.delete(tableId);
-    });
-    this.rooms.set(tableId, room);
+    const room = this.deps.createRoom(table, () => this.rooms.delete(room));
+    this.rooms.set(room, tableId);
     room.open().then(
       () => this.deps.log(`published ${tableId} (${table.format})`),
       (error: unknown) => {

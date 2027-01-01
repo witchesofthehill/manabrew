@@ -11,6 +11,7 @@ import type {
   TargetingIntent,
   TargetRef,
 } from "../../../../src/protocol/index.ts";
+import { AttackRules } from "./attackRules.ts";
 import {
   CommanderRecords,
   decodeHtmlEntities,
@@ -52,9 +53,15 @@ export interface ScriptStep {
     | "GAME_CHOOSE_CARDS"
     | "GAME_CHOOSE_CARDS_ORDER"
     | "GAME_CHOOSE_ABILITY";
-  call: XmageCall | ((data: Record<string, unknown>) => XmageCall | null);
+  call: XmageCall | ((data: Record<string, unknown>) => XmageCall | Detour | null);
   optional?: boolean;
   match?: (data: Record<string, unknown>) => boolean;
+}
+
+/** A call that replaces the rest of the script. */
+interface Detour {
+  call: XmageCall;
+  script: ScriptStep[];
 }
 
 export interface MultiAmountItem {
@@ -89,7 +96,12 @@ export interface BuildContext {
   data: Record<string, unknown>;
 }
 
-type PromptBuilder = (context: BuildContext) => BuiltPrompt | null;
+interface GameContext extends BuildContext {
+  rules: AttackRules;
+  notify: (text: string) => void;
+}
+
+type PromptBuilder = (context: GameContext) => BuiltPrompt | null;
 
 const STATE_ONLY = new Set([
   "GAME_INIT",
@@ -206,7 +218,9 @@ function buildPriority({ gameId, view }: BuildContext): BuiltPrompt {
   const objects = view?.canPlayObjects?.objects ?? {};
   for (const [cardId, kinds] of Object.entries(objects)) {
     const casts = [...(kinds.basicPlayAbilities ?? []), ...(kinds.basicCastAbilities ?? [])];
-    const others = kinds.other ?? [];
+    const others = [...(kinds.other ?? [])];
+    // XMage files the spells of a card with two faces or halves under the other abilities.
+    if (casts.length === 0 && others[0]?.value?.startsWith("Cast ")) casts.push(others.shift()!);
     const card = view ? cardNamed(view, cardId) : undefined;
     if (casts.length > 0) {
       actions.push({
@@ -296,19 +310,42 @@ function attackableTargets(view: XmageGameView | null): AttackTargetDto[] {
   return result;
 }
 
-function buildAttackers({ gameId, view, data }: BuildContext): BuiltPrompt {
+function defenderOf(view: XmageGameView | undefined, attackerId: string): string | undefined {
+  const group = view?.combat?.find(({ attackers }) => attackers && attackerId in attackers);
+  return group?.defenderId ?? undefined;
+}
+
+function buildAttackers({ gameId, view, data, rules, notify }: GameContext): BuiltPrompt {
   const options = (data.options ?? {}) as { possibleAttackers?: string[] };
   const attackTargets = attackableTargets(view);
   const targetIds = attackTargets.map((target) => target.id);
+  const attackers = (options.possibleAttackers ?? []).map((attackerId) => ({
+    attackerId,
+    validTargetIds: rules.targetsOf(view, attackerId, targetIds),
+    mustAttack: false,
+  }));
+  const offered = new Map<string, string[]>();
+  /** XMage sends an attack elsewhere without asking when it allows only one target. */
+  const redirected = (
+    now: XmageGameView | undefined,
+    { attackerId, targetId }: { attackerId: string; targetId?: string | null },
+  ): boolean => {
+    const defender = defenderOf(now, attackerId);
+    if (!now || !defender || !targetId || defender === targetId) return false;
+    const allowed = offered.get(attackerId) ?? [defender];
+    rules.limit(now, attackerId, allowed);
+    const labels = attackTargets.filter(({ id }) => allowed.includes(id)).map((t) => t.label);
+    const creature = myPlayer(now)?.battlefield[attackerId]?.name ?? "That creature";
+    notify(`${creature} can only attack ${labels.join(" or ")}. Choose your attackers again.`);
+    return true;
+  };
   return {
     input: {
       type: "chooseAttackers",
-      attackers: (options.possibleAttackers ?? []).map((attackerId) => ({
-        attackerId,
-        validTargetIds: targetIds,
-        mustAttack: false,
-      })),
-      attackTargets,
+      attackers,
+      attackTargets: attackTargets.filter(({ id }) =>
+        attackers.some(({ validTargetIds }) => validTargetIds.includes(id)),
+      ),
     },
     answer: (output) => {
       if (output.type !== "chooseAttackers") return [];
@@ -316,10 +353,16 @@ function buildAttackers({ gameId, view, data }: BuildContext): BuiltPrompt {
       if (assignments.length === 0) return [boolean(gameId, false)];
       const script: ScriptStep[] = [];
       assignments.forEach((assignment, index) => {
-        if (assignment.targetId) {
+        const { attackerId, targetId } = assignment;
+        if (targetId) {
           script.push({
             on: "GAME_TARGET",
-            call: uuid(gameId, assignment.targetId),
+            call: (asked) => {
+              const targets = Array.isArray(asked.targets) ? (asked.targets as string[]) : [];
+              if (targets.length === 0 || targets.includes(targetId)) return uuid(gameId, targetId);
+              offered.set(attackerId, targets);
+              return uuid(gameId, targets[0]);
+            },
             optional: true,
             match: isDefenderPick,
           });
@@ -327,7 +370,17 @@ function buildAttackers({ gameId, view, data }: BuildContext): BuiltPrompt {
         const next = assignments[index + 1];
         script.push({
           on: "GAME_SELECT",
-          call: next ? uuid(gameId, next.attackerId) : boolean(gameId, false),
+          call: (asked) => {
+            const now = gameViewOf(asked);
+            if (!redirected(now, assignment)) {
+              return next ? uuid(gameId, next.attackerId) : boolean(gameId, false);
+            }
+            const [call, ...others] = assignments
+              .slice(0, index + 1)
+              .filter((declared) => defenderOf(now, declared.attackerId))
+              .map((declared) => uuid(gameId, declared.attackerId));
+            return { call, script: others.map((undo) => ({ on: "GAME_SELECT", call: undo })) };
+          },
         });
       });
       return { calls: [uuid(gameId, assignments[0].attackerId)], script };
@@ -368,7 +421,7 @@ function buildBlockers({ gameId, view, data }: BuildContext): BuiltPrompt {
   };
 }
 
-function buildSelect(context: BuildContext): BuiltPrompt | null {
+function buildSelect(context: GameContext): BuiltPrompt | null {
   const options = (context.data.options ?? {}) as Record<string, unknown>;
   if ("possibleAttackers" in options) return buildAttackers(context);
   if ("possibleBlockers" in options) return buildBlockers(context);
@@ -1515,9 +1568,17 @@ export class PromptTranslator {
   private revealing: Prompt | null = null;
   private readonly revealed = new Set<string>();
   private readonly commanders = new CommanderRecords();
+  private readonly rules = new AttackRules();
   private onPrompt?: (prompt: Prompt) => void;
+  private readonly notify: (text: string) => void;
 
-  constructor(sender: PromptSender, gameId: string, onPrompt?: (prompt: Prompt) => void) {
+  constructor(
+    sender: PromptSender,
+    gameId: string,
+    onPrompt?: (prompt: Prompt) => void,
+    notify: (text: string) => void = () => undefined,
+  ) {
+    this.notify = notify;
     this.sender = sender;
     this.gameId = gameId;
     this.onPrompt = onPrompt;
@@ -1530,6 +1591,7 @@ export class PromptTranslator {
     if (view) {
       this.view = view;
       result.state = projectGameView(view, this.gameId, this.commanders);
+      this.rules.observe(view);
       this.queueReveals(view);
     }
     const asked = this.ask(event.method, data);
@@ -1539,7 +1601,8 @@ export class PromptTranslator {
   }
 
   private ask(method: string, data: Record<string, unknown>): Prompt | undefined {
-    const context: BuildContext = { gameId: this.gameId, view: this.view, data };
+    const { gameId, view, rules, notify } = this;
+    const context: GameContext = { gameId, view, data, rules, notify };
     if (method === "USER_REQUEST_DIALOG") {
       const built = buildUserRequest(context);
       if (!built) return undefined;
@@ -1645,7 +1708,7 @@ export class PromptTranslator {
     } as Prompt;
   }
 
-  private advanceScript(method: string, context: BuildContext): boolean {
+  private advanceScript(method: string, context: GameContext): boolean {
     const { data } = context;
     while (this.script.length > 0) {
       const step = this.script[0];
@@ -1655,12 +1718,13 @@ export class PromptTranslator {
           this.script = [];
           return false;
         }
-        const call = typeof step.call === "function" ? step.call(data) : step.call;
-        if (!call) {
+        const next = typeof step.call === "function" ? step.call(data) : step.call;
+        if (!next) {
           this.script = [];
           return false;
         }
-        this.script.shift();
+        const call = "script" in next ? next.call : next;
+        this.script = "script" in next ? next.script : this.script.slice(1);
         this.pending = null;
         this.sender.request(call.action, call.args).catch(() => this.askInstead(method, context));
         return true;
@@ -1675,14 +1739,14 @@ export class PromptTranslator {
     return false;
   }
 
-  private askInstead(method: string, context: BuildContext): void {
+  private askInstead(method: string, context: GameContext): void {
     if (this.pending) return;
     this.script = [];
     const built = this.build(method, context);
     if (built) this.publish(this.setCurrent(built));
   }
 
-  private build(method: string, context: BuildContext): BuiltPrompt | null {
+  private build(method: string, context: GameContext): BuiltPrompt | null {
     if (method === "GAME_ASK") return buildAsk(context, this.view);
     const builder = BUILDERS[method];
     return builder ? builder(context) : buildUnsupported(method, context);

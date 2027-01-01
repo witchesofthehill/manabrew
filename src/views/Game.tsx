@@ -267,6 +267,7 @@ export default function Game({ exitTo }: GameProps = {}) {
   const rawGameView = useGameStore((s) => s.gameView);
   const myPlayerSlot = useGameStore((s) => s.myPlayerSlot);
   const isSpectator = useGameStore((s) => s.isSpectator);
+  const isReplay = useGameStore((s) => s.replayId !== null);
   const gauntletId = useGameStore((s) => s.gauntletId);
   const currentPrompt = useGameStore((s) => s.currentPrompt);
   const protocolError = useGameStore((s) => s.protocolError);
@@ -1320,7 +1321,8 @@ export default function Game({ exitTo }: GameProps = {}) {
     () => gameBotAvatarUrls(gameView?.players ?? [], roomPlayers),
     [gameView?.players, roomPlayers],
   );
-  const iAmEliminated = isSpectator || selfConceded || (me != null && me.status !== "playing");
+  const iAmEliminated =
+    isReplay || isSpectator || selfConceded || (me != null && me.status !== "playing");
   const ownsEngine = isHost || hostingForgeRoom;
   const gameContinuesWithoutMe = opponents.filter((p) => p.status === "playing").length >= 2;
   const handleConcede = useCallback(() => setConcedeModalOpen(true), []);
@@ -1368,7 +1370,9 @@ export default function Game({ exitTo }: GameProps = {}) {
         ? "seat"
         : "solo";
   // Browser back/forward mid-game asks the same question as the Leave button.
-  const navigationBlocker = useLiveGameNavigationGuard(isGameActive && !gameOverNow && !fatalError);
+  const navigationBlocker = useLiveGameNavigationGuard(
+    isGameActive && !isReplay && !gameOverNow && !fatalError,
+  );
   const navigationBlocked = navigationBlocker.state === "blocked";
   useEffect(() => {
     if (navigationBlocked) setLeaveGameModalOpen(true);
@@ -1402,7 +1406,7 @@ export default function Game({ exitTo }: GameProps = {}) {
       closeAbilityPicker();
       return;
     }
-    if (isSpectator || manualApi || !gameContinuesWithoutMe) return;
+    if (isReplay || isSpectator || manualApi || !gameContinuesWithoutMe) return;
     if (
       (selfConceded || (myStatus && myStatus !== "playing")) &&
       !eliminatedModalShownRef.current
@@ -1412,6 +1416,7 @@ export default function Game({ exitTo }: GameProps = {}) {
     }
   }, [
     myStatus,
+    isReplay,
     isSpectator,
     selfConceded,
     gameOverNow,
@@ -2275,12 +2280,13 @@ export default function Game({ exitTo }: GameProps = {}) {
       priorityPlayerId: gameView.priorityPlayerId,
     });
   }, [gameView, promptType, chooseActionInput, playableIds]);
-  const completed = (gameView?.gameOver ?? false) || activePrompt?.input.type === "gameOver";
+  const completed =
+    !isReplay && ((gameView?.gameOver ?? false) || activePrompt?.input.type === "gameOver");
   const managedReturn = !!peekGauntletMatch(gauntletId) || !!peekLimitedMatchReturn();
   const postGame = usePostGame(completed, managedReturn);
   const limitedReturn = useLimitedGameReturn({
     gauntletId,
-    gameOver: (gameView?.gameOver ?? false) || activePrompt?.input.type === "gameOver",
+    gameOver: completed,
     winnerId: gameView?.winnerId ?? null,
     playerSlot: myPlayerSlot,
     endGame,
@@ -2488,7 +2494,7 @@ export default function Game({ exitTo }: GameProps = {}) {
         : null,
     sourceDeckCard: promptSourceDeckCard,
     action: {
-      spectator: isSpectator,
+      spectator: isSpectator || isReplay,
       promptType,
       promptActionOverride,
       isWaitingForResponse,
@@ -2603,25 +2609,25 @@ export default function Game({ exitTo }: GameProps = {}) {
             }),
         }
       : null,
-    gameOver:
-      gameView.gameOver || promptType === "gameOver"
-        ? {
-            spectator: isSpectator,
-            winnerId: gameView.winnerId,
-            me,
-            opponents,
-            turn: gameRound(gameView.turn, gameView.players.length),
-            engineCrash,
-            statusMessage: postGame.statusMessage,
-            playerStatuses: postGame.playerStatuses,
-            rematchRequests: postGame.rematchRequests,
-            ready: postGame.ready,
-            busy: postGame.busy,
-            onPlayAgain: postGame.onPlayAgain,
-            onChangeDeck: postGame.onChangeDeck,
-            onHome: postGame.onHome,
-          }
-        : null,
+    gameOver: completed
+      ? {
+          spectator: isSpectator,
+          winnerId: gameView.winnerId,
+          me,
+          opponents,
+          turn: gameRound(gameView.turn, gameView.players.length),
+          engineCrash,
+          statusMessage: postGame.statusMessage,
+          playerStatuses: postGame.playerStatuses,
+          rematchRequests: postGame.rematchRequests,
+          ready: postGame.ready,
+          busy: postGame.busy,
+          onPlayAgain: postGame.onPlayAgain,
+          onChangeDeck: postGame.onChangeDeck,
+          onReview: postGame.onReview,
+          onHome: postGame.onHome,
+        }
+      : null,
     modalHidden: promptModalHidden,
     respond: (output) => void respond(output),
     onHideModal: hidePromptModal,

@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { Deck } from "@/protocol/deck";
 import { postGameStatus } from "@/game/postGameStatus";
+import { finishReplayRecording, hasReplayRecording } from "@/game/replayRecorder";
+import { ROUTES } from "@/lib/constants";
 import { useMultiplayerRematch } from "@/hooks/useMultiplayerRematch";
 import { useGameStore } from "@/stores/useGameStore";
 import { useServerStore } from "@/stores/useServerStore";
@@ -16,6 +18,7 @@ export function usePostGame(completed: boolean, managedReturn: boolean) {
   const singlePlayerSetup = useGameStore((state) => state.singlePlayerSetup);
   const isMultiplayer = useGameStore((state) => state.isMultiplayer);
   const engineCrash = useGameStore((state) => state.engineCrash);
+  const gameInstanceId = useGameStore((state) => state.gameInstanceId);
   const room = useServerStore((state) => state.currentRoom);
   const username = useServerStore((state) => state.username);
   const connected = useServerStore((state) => state.connected);
@@ -98,6 +101,18 @@ export function usePostGame(completed: boolean, managedReturn: boolean) {
       useGameStore.setState({ singlePlayerSetup: null });
       navigate("/play", { replace: true });
     });
+  const onReview =
+    completed && !managedReturn && hasReplayRecording(gameInstanceId)
+      ? () =>
+          run(async () => {
+            await useGameStore.getState().endGame();
+            await finishReplayRecording();
+            navigate(`${ROUTES.REPLAYS}/${gameInstanceId}`, {
+              replace: true,
+              state: { atEnd: true },
+            });
+          })
+      : null;
   const onPickerOpenChange = (open: boolean) => {
     setDeckPickerOpen(open);
     if (!open && useServerStore.getState().currentRoom?.status === "Finished") {
@@ -140,6 +155,7 @@ export function usePostGame(completed: boolean, managedReturn: boolean) {
       (managedReturn ? "Returning to your session…" : multiplayer ? status.statusMessage : null),
     onPlayAgain,
     onChangeDeck,
+    onReview,
     onHome,
     deckPickerOpen,
     onPickerOpenChange,

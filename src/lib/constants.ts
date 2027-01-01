@@ -10,6 +10,7 @@ export const ROUTES = {
   WINSTON: "/winston",
   GAUNTLET: "/gauntlet",
   GAME: "/game",
+  REPLAYS: "/replays",
   SEARCH: "/search",
   DECK_EDITOR: "/deck-editor",
   MY_COLLECTION: "/mycollection",

@@ -15,6 +15,8 @@ import { flashItemOf, gameViewTransitions } from "@/lib/gameViewTransitions";
 import { playSound, type SoundName } from "@/lib/soundRuntime";
 import { normalizeCardCosmetics } from "@/lib/cardCosmetics";
 import { animationsEnabled } from "@/pixi/effects/enabled";
+import { recordReplayState } from "@/game/replayRecorder";
+import type { ReplayView } from "@/game/replayStorage";
 
 function visibleCardsOf(zone: ZoneDto): ClientCardDto[] {
   return zone.cards.flatMap((card) =>
@@ -31,8 +33,8 @@ function visibleCardsOf(zone: ZoneDto): ClientCardDto[] {
   );
 }
 
-function normalizeGameView(
-  nextView: GameViewDto,
+export function normalizeGameView(
+  nextView: GameViewDto | ReplayView,
   currentView: ClientGameView | null,
 ): ClientGameView {
   const incoming = (nextView ?? {}) as Partial<GameViewDto>;
@@ -188,6 +190,7 @@ export function applyState(
   set: (partial: Partial<GameState>) => void,
   get: () => GameState,
 ) {
+  recordReplayState(gameView, get());
   const previousVote = get().gameView?.restoreVote;
   const vote = gameView.restoreVote;
   if (

@@ -127,7 +127,8 @@ export function trackClientMatchRequested(fallback: ClientMatchSource) {
 }
 
 export function observeClientAnalyticsGame(state: GameState) {
-  inGame = state.isGameActive && !state.isPrefetchingCards && state.gameView !== null;
+  inGame =
+    state.isGameActive && !state.replayId && !state.isPrefetchingCards && state.gameView !== null;
   if (
     !allowed() ||
     state.gamePurpose !== "match" ||

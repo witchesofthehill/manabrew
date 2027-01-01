@@ -11,6 +11,7 @@ import type { EngineKind, GameFormat } from "@/types/server";
 import type { IronsmithDeckIssue } from "@/game";
 import type { GameViewTransition } from "@/lib/gameViewTransitions";
 import type { SinglePlayerSetup } from "@/game/singlePlayerSetup";
+import type { LoadedReplay, ReplayView } from "@/game/replayStorage";
 
 /** The engine sends `zones: ZoneDto[]` with per-recipient `CardView` visibility.
  *  The board reads the classic flat shape (a battlefield array, per-player zone
@@ -101,6 +102,8 @@ export interface GameState {
   singlePlayerSetup: SinglePlayerSetup | null;
   isRestartingGame: boolean;
   gameInstanceId: string | null;
+  /** Set while the board shows a saved replay: nothing on it is live. */
+  replayId: string | null;
   /** Set at concede click, before the engine confirms via `status: "conceded"`. */
   selfConceded: boolean;
   isMultiplayer: boolean;
@@ -118,6 +121,9 @@ export interface GameState {
   ignoredCardIds: Set<string>;
   toggleCardIgnored: (cardId: string) => void;
   updateGameView: (view: ClientGameView) => void;
+  openReplay: (replay: LoadedReplay) => void;
+  showReplayFrame: (frame: ReplayView) => void;
+  closeReplay: () => void;
   setGameConfig: (config: GameConfig) => void;
   startGame: (
     purpose: GamePurpose,

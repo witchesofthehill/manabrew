@@ -184,6 +184,7 @@ export function PromptModalPreview({ preview, fixtures, onClose }: PromptModalPr
               busy: false,
               onPlayAgain: onClose,
               onChangeDeck: onClose,
+              onReview: onClose,
               onHome: onClose,
             }
           : null,

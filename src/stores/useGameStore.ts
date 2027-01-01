@@ -55,7 +55,8 @@ import {
 } from "@/game/forgeWasmValidation";
 import { getPlatform } from "@/platform";
 import { peek as peekGauntletMatch, clear as clearGauntletMatch } from "@/lib/gauntletReturn";
-import { applyPrompt } from "./gameStore.constants";
+import { applyPrompt, normalizeGameView } from "./gameStore.constants";
+import { finishReplayRecording } from "@/game/replayRecorder";
 import { DEFAULT_STARTING_LIFE, useServerStore } from "./useServerStore";
 import { useMultiplayerLimitedStore } from "./useMultiplayerLimitedStore";
 import { isTauriForgeRoomAvailable } from "./useForgeRoomAvailabilityStore";
@@ -412,6 +413,7 @@ export const useGameStore = create<GameState>()(
       singlePlayerSetup: null,
       isRestartingGame: false,
       gameInstanceId: null,
+      replayId: null,
       selfConceded: false,
       isMultiplayer: false,
       isSpectator: false,
@@ -435,6 +437,36 @@ export const useGameStore = create<GameState>()(
           return { ignoredCardIds: next };
         }),
       updateGameView: (view) => set({ gameView: view }),
+      openReplay: ({ summary, frames }) => {
+        if (get().isGameActive) return;
+        set({
+          replayId: summary.id,
+          isGameActive: true,
+          isPrefetchingCards: true,
+          cardPrefetchProgress: null,
+          fatalError: null,
+          myPlayerSlot: summary.playerSlot,
+          gameDecks: summary.decks,
+          gameView: normalizeGameView(frames[0]!, null),
+          debugInfo: "Opening replay...",
+        });
+      },
+      showReplayFrame: (frame) => {
+        if (get().replayId) set({ gameView: normalizeGameView(frame, null) });
+      },
+      closeReplay: () => {
+        if (!get().replayId) return;
+        set({
+          replayId: null,
+          isGameActive: false,
+          isPrefetchingCards: false,
+          myPlayerSlot: null,
+          gameDecks: {},
+          gameView: null,
+          hiddenPlaymats: new Set<string>(),
+          ignoredCardIds: new Set<string>(),
+        });
+      },
       setGameConfig: (config) => set({ gameConfig: config }),
       dismissIronsmithDeckError: () => set({ ironsmithDeckError: null }),
       startGame: async (
@@ -887,6 +919,11 @@ export const useGameStore = create<GameState>()(
       },
       endGame: (options) => {
         if (gameTeardownInFlight) return gameTeardownInFlight;
+        if (get().replayId) {
+          get().closeReplay();
+          return Promise.resolve();
+        }
+        void finishReplayRecording();
         const teardown = (async () => {
           gameLaunchGeneration += 1;
           set({ gameLaunchReady: false });

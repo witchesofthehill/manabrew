@@ -1,0 +1,11 @@
+[
+  {
+    "method": "GAME_GET_AMOUNT",
+    "data": {
+      "message": "Announce the value for {X}{X} (source: <font color='#B0C4DE' object_id='27155bf6-b0dc-4ac6-b25d-6357c8492d21'>Walking Ballista</font> [271])",
+      "flag": false,
+      "min": 0,
+      "max": 2147483647
+    }
+  }
+]

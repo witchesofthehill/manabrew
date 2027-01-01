@@ -1,0 +1,190 @@
+{
+  "tables": [
+    {
+      "tableId": "c7acc0b3-6d93-4918-8dd3-8b0533c33d76",
+      "gameType": "Free For All",
+      "deckType": "Constructed - Modern",
+      "tableName": "T mbTrio",
+      "controllerName": "mbTrio",
+      "additionalInfoShort": "Wins: 1, Time: None, SP",
+      "additionalInfoFull": "Wins required: 1 (Best of 1)<br>Time: None<br>Seats: 1/3<br>Spectators allowed (SP)<br>Game type: Free For All<br>Deck type: Constructed - Modern",
+      "createTime": 1797900148462,
+      "tableState": "WAITING",
+      "skillLevel": "CASUAL",
+      "tableStateText": "Waiting for players (1/3)",
+      "seatsInfo": "1/3",
+      "isTournament": false,
+      "seats": [
+        {
+          "flagName": "world.png",
+          "playerId": "b315e74c-e788-4c31-97cc-72fb272812b2",
+          "playerName": "mbTrio",
+          "playerType": "HUMAN",
+          "history": "Matches: 0 (0%), Tourneys: 0 (0%), Constructed Rating: 800, Limited Rating: 800",
+          "generalRating": 800,
+          "constructedRating": 800,
+          "limitedRating": 800
+        },
+        {
+          "flagName": "",
+          "playerId": null,
+          "playerName": "",
+          "playerType": "HUMAN",
+          "history": "",
+          "generalRating": 0,
+          "constructedRating": 0,
+          "limitedRating": 0
+        },
+        {
+          "flagName": "",
+          "playerId": null,
+          "playerName": "",
+          "playerType": "HUMAN",
+          "history": "",
+          "generalRating": 0,
+          "constructedRating": 0,
+          "limitedRating": 0
+        }
+      ],
+      "games": [],
+      "quitRatio": "100",
+      "minimumRating": "0",
+      "limited": false,
+      "rated": false,
+      "passworded": false,
+      "spectatorsAllowed": true
+    },
+    {
+      "tableId": "68ba29ed-53ab-46cc-bbb6-f9da837db87e",
+      "gameType": "Two Player Duel",
+      "deckType": "Constructed - Freeform",
+      "tableName": "T mbFree",
+      "controllerName": "mbFree",
+      "additionalInfoShort": "Wins: 1, Time: None, SP",
+      "additionalInfoFull": "Wins required: 1 (Best of 1)<br>Time: None<br>Seats: 1/2<br>Spectators allowed (SP)<br>Game type: Two Player Duel<br>Deck type: Constructed - Freeform",
+      "createTime": 1797900147442,
+      "tableState": "WAITING",
+      "skillLevel": "CASUAL",
+      "tableStateText": "Waiting for players (1/2)",
+      "seatsInfo": "1/2",
+      "isTournament": false,
+      "seats": [
+        {
+          "flagName": "world.png",
+          "playerId": "77afca12-cf1c-4b5d-8d09-117bfdbafcd4",
+          "playerName": "mbFree",
+          "playerType": "HUMAN",
+          "history": "Matches: 0 (0%), Tourneys: 0 (0%), Constructed Rating: 800, Limited Rating: 800",
+          "generalRating": 800,
+          "constructedRating": 800,
+          "limitedRating": 800
+        },
+        {
+          "flagName": "",
+          "playerId": null,
+          "playerName": "",
+          "playerType": "HUMAN",
+          "history": "",
+          "generalRating": 0,
+          "constructedRating": 0,
+          "limitedRating": 0
+        }
+      ],
+      "games": [],
+      "quitRatio": "100",
+      "minimumRating": "0",
+      "limited": false,
+      "rated": false,
+      "passworded": false,
+      "spectatorsAllowed": true
+    },
+    {
+      "tableId": "a849cb0d-2726-4cd3-9210-eadc18d3b228",
+      "gameType": "Two Player Duel",
+      "deckType": "Constructed - Modern",
+      "tableName": "T mbPass",
+      "controllerName": "mbPass",
+      "additionalInfoShort": "Wins: 1, Time: None, SP",
+      "additionalInfoFull": "Wins required: 1 (Best of 1)<br>Time: None<br>Seats: 1/2<br>Spectators allowed (SP)<br>Game type: Two Player Duel<br>Deck type: Constructed - Modern",
+      "createTime": 1797900146421,
+      "tableState": "WAITING",
+      "skillLevel": "CASUAL",
+      "tableStateText": "Waiting for players (1/2)",
+      "seatsInfo": "1/2",
+      "isTournament": false,
+      "seats": [
+        {
+          "flagName": "world.png",
+          "playerId": "5a0242a2-cef9-4c44-bc8f-9b0f6a251063",
+          "playerName": "mbPass",
+          "playerType": "HUMAN",
+          "history": "Matches: 0 (0%), Tourneys: 0 (0%), Constructed Rating: 800, Limited Rating: 800",
+          "generalRating": 800,
+          "constructedRating": 800,
+          "limitedRating": 800
+        },
+        {
+          "flagName": "",
+          "playerId": null,
+          "playerName": "",
+          "playerType": "HUMAN",
+          "history": "",
+          "generalRating": 0,
+          "constructedRating": 0,
+          "limitedRating": 0
+        }
+      ],
+      "games": [],
+      "quitRatio": "100",
+      "minimumRating": "0",
+      "limited": false,
+      "rated": false,
+      "passworded": true,
+      "spectatorsAllowed": true
+    },
+    {
+      "tableId": "c61e3876-66d3-46bc-aeb0-c9e7efa89710",
+      "gameType": "Two Player Duel",
+      "deckType": "Constructed - Modern",
+      "tableName": "T mbPlain",
+      "controllerName": "mbPlain",
+      "additionalInfoShort": "Wins: 1, Time: None, SP",
+      "additionalInfoFull": "Wins required: 1 (Best of 1)<br>Time: None<br>Seats: 1/2<br>Spectators allowed (SP)<br>Game type: Two Player Duel<br>Deck type: Constructed - Modern",
+      "createTime": 1797900145390,
+      "tableState": "WAITING",
+      "skillLevel": "CASUAL",
+      "tableStateText": "Waiting for players (1/2)",
+      "seatsInfo": "1/2",
+      "isTournament": false,
+      "seats": [
+        {
+          "flagName": "world.png",
+          "playerId": "4c811ade-1941-4d29-b41a-9fa64041d91e",
+          "playerName": "mbPlain",
+          "playerType": "HUMAN",
+          "history": "Matches: 0 (0%), Tourneys: 0 (0%), Constructed Rating: 800, Limited Rating: 800",
+          "generalRating": 800,
+          "constructedRating": 800,
+          "limitedRating": 800
+        },
+        {
+          "flagName": "",
+          "playerId": null,
+          "playerName": "",
+          "playerType": "HUMAN",
+          "history": "",
+          "generalRating": 0,
+          "constructedRating": 0,
+          "limitedRating": 0
+        }
+      ],
+      "games": [],
+      "quitRatio": "100",
+      "minimumRating": "0",
+      "limited": false,
+      "rated": false,
+      "passworded": false,
+      "spectatorsAllowed": true
+    }
+  ]
+}

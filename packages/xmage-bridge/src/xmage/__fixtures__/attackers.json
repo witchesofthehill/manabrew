@@ -1,0 +1,166 @@
+[
+  {
+    "method": "GAME_SELECT",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "25ee942d-de7f-40f8-8263-cb953b2cce2f",
+            "name": "ucomba197lsu9",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 25,
+            "handCount": 5,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "f28abdef-71ac-4950-be89-7c71ab56d25a": {
+                "id": "f28abdef-71ac-4950-be89-7c71ab56d25a",
+                "name": "Mountain",
+                "expansionSetCode": "LEA",
+                "cardNumber": "292",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "25ee942d-de7f-40f8-8263-cb953b2cce2f",
+                "tapped": true,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "ed112716-99d5-4751-9c91-351c98be7e1b": {
+                "id": "ed112716-99d5-4751-9c91-351c98be7e1b",
+                "name": "Raging Goblin",
+                "expansionSetCode": "M10",
+                "cardNumber": "153",
+                "rules": ["Haste"],
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["CREATURE"],
+                "subTypes": ["GOBLIN", "BERSERKER"],
+                "color": { "red": true },
+                "manaCostLeftStr": ["{R}"],
+                "manaValue": 1,
+                "isToken": false,
+                "controllerId": "25ee942d-de7f-40f8-8263-cb953b2cce2f",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "1e35ba09-1221-4438-b8b2-871f2ea77d2a",
+            "name": "sim-171995",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 93,
+            "handCount": 7,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {}
+          }
+        ],
+        "myPlayerId": "25ee942d-de7f-40f8-8263-cb953b2cce2f",
+        "myHand": {
+          "b9e832f7-6bad-46ef-8442-72c5795159e4": {
+            "id": "b9e832f7-6bad-46ef-8442-72c5795159e4",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "26036948-b96f-4a78-a2a4-bae489083831": {
+            "id": "26036948-b96f-4a78-a2a4-bae489083831",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "7927621a-9ae6-4087-8350-ec2f4b922a14": {
+            "id": "7927621a-9ae6-4087-8350-ec2f4b922a14",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "3275d973-e072-4eac-b64c-8bd3b807cf0f": {
+            "id": "3275d973-e072-4eac-b64c-8bd3b807cf0f",
+            "name": "Mountain",
+            "expansionSetCode": "LEA",
+            "cardNumber": "292",
+            "rules": ["{T}: Add {R}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["MOUNTAIN"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "cbd050d2-6eb2-485d-b7e4-c6420d976fdc": {
+            "id": "cbd050d2-6eb2-485d-b7e4-c6420d976fdc",
+            "name": "Raging Goblin",
+            "expansionSetCode": "M10",
+            "cardNumber": "153",
+            "rules": ["Haste"],
+            "power": "1",
+            "toughness": "1",
+            "cardTypes": ["CREATURE"],
+            "subTypes": ["GOBLIN", "BERSERKER"],
+            "color": { "red": true },
+            "manaCostLeftStr": ["{R}"],
+            "manaValue": 1,
+            "isToken": false
+          }
+        },
+        "stack": {},
+        "combat": [],
+        "canPlayObjects": { "objects": {} },
+        "phase": "COMBAT",
+        "step": "DECLARE_ATTACKERS",
+        "activePlayerId": "25ee942d-de7f-40f8-8263-cb953b2cce2f",
+        "turn": 1,
+        "special": false
+      },
+      "message": "Select attackers",
+      "flag": false,
+      "min": 0,
+      "max": 0,
+      "options": {
+        "possibleAttackers": ["ed112716-99d5-4751-9c91-351c98be7e1b"],
+        "specialButton": "All attack",
+        "queryType": "SELECT"
+      }
+    }
+  }
+]

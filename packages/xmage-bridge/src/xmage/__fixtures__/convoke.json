@@ -1,0 +1,295 @@
+[
+  {
+    "method": "GAME_PLAY_MANA",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+            "name": "convooh5uy",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 52,
+            "handCount": 8,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "82036fd6-341f-49e4-94c2-2c26c2f4ccbe": {
+                "id": "82036fd6-341f-49e4-94c2-2c26c2f4ccbe",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "ceede6e9-b82e-4158-8d45-938676c06378": {
+                "id": "ceede6e9-b82e-4158-8d45-938676c06378",
+                "name": "Mountain",
+                "expansionSetCode": "KTK",
+                "cardNumber": "262",
+                "rules": ["{T}: Add {R}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["MOUNTAIN"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "2b505990-8a02-499b-bafd-ab5c5b07465b": {
+                "id": "2b505990-8a02-499b-bafd-ab5c5b07465b",
+                "name": "Memnite",
+                "expansionSetCode": "MB2",
+                "cardNumber": "228",
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["ARTIFACT", "CREATURE"],
+                "subTypes": ["CONSTRUCT"],
+                "manaCostLeftStr": ["{0}"],
+                "isToken": false,
+                "controllerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "8cfad999-c0c0-4617-97bf-86e0fe3ad674": {
+                "id": "8cfad999-c0c0-4617-97bf-86e0fe3ad674",
+                "name": "Memnite",
+                "expansionSetCode": "MB2",
+                "cardNumber": "228",
+                "power": "1",
+                "toughness": "1",
+                "cardTypes": ["ARTIFACT", "CREATURE"],
+                "subTypes": ["CONSTRUCT"],
+                "manaCostLeftStr": ["{0}"],
+                "isToken": false,
+                "controllerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "90d30ada-35c8-48bb-ac5a-470fc8b05d41",
+            "name": "convo2rv8a",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 53,
+            "handCount": 7,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {}
+          }
+        ],
+        "myPlayerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+        "myHand": {
+          "57d44a33-63d5-4f1a-9d0c-5d40ab983d5b": {
+            "id": "57d44a33-63d5-4f1a-9d0c-5d40ab983d5b",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "a9ee9362-b1bd-4855-9824-a343a3b8706d": {
+            "id": "a9ee9362-b1bd-4855-9824-a343a3b8706d",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "39f872e3-ce46-4a26-a3b6-b191a8176ae4": {
+            "id": "39f872e3-ce46-4a26-a3b6-b191a8176ae4",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "778f64c3-1aa6-4af6-9bdf-71ea28c80e2a": {
+            "id": "778f64c3-1aa6-4af6-9bdf-71ea28c80e2a",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "873e6a72-7df2-4c46-a891-6788e0b15107": {
+            "id": "873e6a72-7df2-4c46-a891-6788e0b15107",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "719a89aa-4a6b-46b0-9cc4-c0fbaa9c53a4": {
+            "id": "719a89aa-4a6b-46b0-9cc4-c0fbaa9c53a4",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "9cd97e7c-13aa-4453-b58a-2a9c11fe09a1": {
+            "id": "9cd97e7c-13aa-4453-b58a-2a9c11fe09a1",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "7f5c7d14-ed9c-42c1-bcbe-e4a991dd9cfd": {
+            "id": "7f5c7d14-ed9c-42c1-bcbe-e4a991dd9cfd",
+            "name": "Wastes",
+            "expansionSetCode": "OGW",
+            "cardNumber": "183",
+            "rules": ["{T}: Add {C}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          }
+        },
+        "stack": {
+          "76e73988-9a8c-44f8-85ed-9be94847211f": {
+            "id": "76e73988-9a8c-44f8-85ed-9be94847211f",
+            "name": "Stoke the Flames",
+            "expansionSetCode": "F14",
+            "cardNumber": "12",
+            "rules": [
+              "Convoke <i>(Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)</i>",
+              "{this} deals 4 damage to any target.",
+              "<br/><hintstart/>",
+              "Untapped creatures you control: 2"
+            ],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["INSTANT"],
+            "color": { "red": true },
+            "manaCostLeftStr": ["{2}", "{R}", "{R}"],
+            "manaValue": 4,
+            "isToken": false,
+            "controllerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+            "targets": ["2b505990-8a02-499b-bafd-ab5c5b07465b"]
+          }
+        },
+        "combat": [],
+        "canPlayObjects": {
+          "objects": {
+            "82036fd6-341f-49e4-94c2-2c26c2f4ccbe": {
+              "basicManaAbilities": [
+                { "id": "cf25af85-7dc2-4bb6-9853-e3ace9f24cb1", "value": "{T}: Add {R}." }
+              ]
+            },
+            "ceede6e9-b82e-4158-8d45-938676c06378": {
+              "basicManaAbilities": [
+                { "id": "d0686034-8814-4ea6-97fd-65bb690c50c7", "value": "{T}: Add {R}." }
+              ]
+            }
+          }
+        },
+        "phase": "PRECOMBAT_MAIN",
+        "step": "PRECOMBAT_MAIN",
+        "activePlayerId": "4c2b496f-7fa3-41b4-b7ed-948251513443",
+        "turn": 2,
+        "special": true
+      },
+      "message": "Pay {2}{R}{R}<div style='font-size:11pt'><font color='#FF6347' object_id='c80f7421-2b6c-4aae-bad2-9e9150297b75'>Stoke the Flames</font> [c80]</div>",
+      "flag": false,
+      "min": 0,
+      "max": 0,
+      "options": { "queryType": "PLAY_MANA" }
+    }
+  },
+  {
+    "method": "GAME_CHOOSE_ABILITY",
+    "data": {
+      "choices": {
+        "cec3b951-07b5-4416-b0c2-e6566e8064b8": "1. Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)"
+      },
+      "message": "convooh5uy"
+    }
+  },
+  {
+    "method": "GAME_TARGET",
+    "data": {
+      "message": "Select creature to tap for convoke (selected 0 of 4, min 1)",
+      "flag": false,
+      "targets": ["2b505990-8a02-499b-bafd-ab5c5b07465b", "8cfad999-c0c0-4617-97bf-86e0fe3ad674"],
+      "min": 0,
+      "max": 0,
+      "options": {
+        "chosenTargets": [],
+        "targetZone": "BATTLEFIELD",
+        "secondMessage": "<font color='#FF6347' object_id='c80f7421-2b6c-4aae-bad2-9e9150297b75'>Stoke the Flames</font> [c80]",
+        "queryType": "PICK_TARGET"
+      }
+    }
+  },
+  {
+    "method": "GAME_TARGET",
+    "data": {
+      "message": "Select creature to tap for convoke (selected 1 of 4, min 1)",
+      "flag": false,
+      "targets": ["8cfad999-c0c0-4617-97bf-86e0fe3ad674"],
+      "min": 0,
+      "max": 0,
+      "options": {
+        "chosenTargets": ["2b505990-8a02-499b-bafd-ab5c5b07465b"],
+        "UI.right.btn.text": "Done",
+        "targetZone": "BATTLEFIELD",
+        "secondMessage": "<font color='#FF6347' object_id='c80f7421-2b6c-4aae-bad2-9e9150297b75'>Stoke the Flames</font> [c80]",
+        "queryType": "PICK_TARGET"
+      }
+    }
+  }
+]

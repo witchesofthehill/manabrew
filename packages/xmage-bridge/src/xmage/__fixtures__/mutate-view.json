@@ -1,0 +1,212 @@
+{
+  "players": [
+    {
+      "playerId": "9814fb3c-2a2a-4e40-96cd-70689f9c4d0e",
+      "name": "sim-656424",
+      "controlled": false,
+      "isHuman": true,
+      "life": 20,
+      "libraryCount": 92,
+      "handCount": 6,
+      "isActive": false,
+      "hasPriority": false,
+      "hasLeft": false,
+      "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+      "graveyard": {},
+      "exile": {},
+      "battlefield": {
+        "32471220-a7ec-40d6-b647-d928368f9617": {
+          "id": "32471220-a7ec-40d6-b647-d928368f9617",
+          "name": "Forest",
+          "expansionSetCode": "IKO",
+          "cardNumber": "272",
+          "rules": ["{T}: Add {G}."],
+          "power": "0",
+          "toughness": "0",
+          "cardTypes": ["LAND"],
+          "subTypes": ["FOREST"],
+          "superTypes": ["BASIC"],
+          "isToken": false,
+          "controllerId": "9814fb3c-2a2a-4e40-96cd-70689f9c4d0e",
+          "tapped": false,
+          "phasedIn": true
+        },
+        "22b77100-8a64-410e-964f-fd3f3a17a2de": {
+          "id": "22b77100-8a64-410e-964f-fd3f3a17a2de",
+          "name": "Forest",
+          "expansionSetCode": "IKO",
+          "cardNumber": "272",
+          "rules": ["{T}: Add {G}."],
+          "power": "0",
+          "toughness": "0",
+          "cardTypes": ["LAND"],
+          "subTypes": ["FOREST"],
+          "superTypes": ["BASIC"],
+          "isToken": false,
+          "controllerId": "9814fb3c-2a2a-4e40-96cd-70689f9c4d0e",
+          "tapped": false,
+          "summoningSickness": true,
+          "phasedIn": true
+        }
+      }
+    },
+    {
+      "playerId": "8dcc4d25-a66e-4ddc-afbc-4c210a958a1f",
+      "name": "umutatgiwln3",
+      "controlled": true,
+      "isHuman": true,
+      "life": 20,
+      "libraryCount": 51,
+      "handCount": 5,
+      "isActive": true,
+      "hasPriority": true,
+      "hasLeft": false,
+      "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+      "graveyard": {},
+      "exile": {},
+      "battlefield": {
+        "c78da3a7-90cf-4e09-ade1-368944da133a": {
+          "id": "c78da3a7-90cf-4e09-ade1-368944da133a",
+          "name": "Forest",
+          "expansionSetCode": "IKO",
+          "cardNumber": "272",
+          "rules": ["{T}: Add {G}."],
+          "power": "0",
+          "toughness": "0",
+          "cardTypes": ["LAND"],
+          "subTypes": ["FOREST"],
+          "superTypes": ["BASIC"],
+          "isToken": false,
+          "controllerId": "8dcc4d25-a66e-4ddc-afbc-4c210a958a1f",
+          "tapped": true,
+          "phasedIn": true
+        },
+        "a24709d9-783e-4ad4-9198-456c84152cea": {
+          "id": "a24709d9-783e-4ad4-9198-456c84152cea",
+          "name": "Elvish Mystic",
+          "expansionSetCode": "M14",
+          "cardNumber": "169",
+          "rules": [
+            "{T}: Add {G}.",
+            "Reach",
+            "Trample",
+            "Whenever this creature mutates, destroy target artifact or enchantment an opponent controls.",
+            "<br/><hintstart/>",
+            "Number of times {this} has mutated: 1"
+          ],
+          "power": "1",
+          "toughness": "1",
+          "cardTypes": ["CREATURE"],
+          "subTypes": ["ELF", "DRUID"],
+          "color": { "green": true },
+          "manaCostLeftStr": ["{G}"],
+          "manaValue": 1,
+          "isToken": false,
+          "controllerId": "8dcc4d25-a66e-4ddc-afbc-4c210a958a1f",
+          "tapped": true,
+          "phasedIn": true,
+          "mutated": true,
+          "mutateView": {
+            "cards": {
+              "a24709d9-783e-4ad4-9198-456c84152cea": {},
+              "1d2f1c24-9a94-4e8f-a6a4-41dae2fc8bc0": {}
+            }
+          }
+        },
+        "cde1f1c8-0cce-4995-96dc-a9941a00126e": {
+          "id": "cde1f1c8-0cce-4995-96dc-a9941a00126e",
+          "name": "Forest",
+          "expansionSetCode": "IKO",
+          "cardNumber": "272",
+          "rules": ["{T}: Add {G}."],
+          "power": "0",
+          "toughness": "0",
+          "cardTypes": ["LAND"],
+          "subTypes": ["FOREST"],
+          "superTypes": ["BASIC"],
+          "isToken": false,
+          "controllerId": "8dcc4d25-a66e-4ddc-afbc-4c210a958a1f",
+          "tapped": true,
+          "summoningSickness": true,
+          "phasedIn": true
+        }
+      }
+    }
+  ],
+  "myPlayerId": "8dcc4d25-a66e-4ddc-afbc-4c210a958a1f",
+  "myHand": {
+    "ebad71c0-368e-447b-8ad6-33c5fca0c1b2": {
+      "id": "ebad71c0-368e-447b-8ad6-33c5fca0c1b2",
+      "name": "Forest",
+      "expansionSetCode": "IKO",
+      "cardNumber": "272",
+      "rules": ["{T}: Add {G}."],
+      "power": "0",
+      "toughness": "0",
+      "cardTypes": ["LAND"],
+      "subTypes": ["FOREST"],
+      "superTypes": ["BASIC"],
+      "isToken": false
+    },
+    "bb857a09-6535-48b9-b618-c176d3fc2464": {
+      "id": "bb857a09-6535-48b9-b618-c176d3fc2464",
+      "name": "Forest",
+      "expansionSetCode": "IKO",
+      "cardNumber": "272",
+      "rules": ["{T}: Add {G}."],
+      "power": "0",
+      "toughness": "0",
+      "cardTypes": ["LAND"],
+      "subTypes": ["FOREST"],
+      "superTypes": ["BASIC"],
+      "isToken": false
+    },
+    "1417abf3-6764-4c23-9cca-5f4ab103682b": {
+      "id": "1417abf3-6764-4c23-9cca-5f4ab103682b",
+      "name": "Forest",
+      "expansionSetCode": "IKO",
+      "cardNumber": "272",
+      "rules": ["{T}: Add {G}."],
+      "power": "0",
+      "toughness": "0",
+      "cardTypes": ["LAND"],
+      "subTypes": ["FOREST"],
+      "superTypes": ["BASIC"],
+      "isToken": false
+    },
+    "8c635964-58f4-420b-b49f-95d8ef4897da": {
+      "id": "8c635964-58f4-420b-b49f-95d8ef4897da",
+      "name": "Forest",
+      "expansionSetCode": "IKO",
+      "cardNumber": "272",
+      "rules": ["{T}: Add {G}."],
+      "power": "0",
+      "toughness": "0",
+      "cardTypes": ["LAND"],
+      "subTypes": ["FOREST"],
+      "superTypes": ["BASIC"],
+      "isToken": false
+    },
+    "658eef53-0b25-4eef-89c8-b3e4a0caa5fc": {
+      "id": "658eef53-0b25-4eef-89c8-b3e4a0caa5fc",
+      "name": "Forest",
+      "expansionSetCode": "IKO",
+      "cardNumber": "272",
+      "rules": ["{T}: Add {G}."],
+      "power": "0",
+      "toughness": "0",
+      "cardTypes": ["LAND"],
+      "subTypes": ["FOREST"],
+      "superTypes": ["BASIC"],
+      "isToken": false
+    }
+  },
+  "stack": {},
+  "combat": [],
+  "canPlayObjects": { "objects": {} },
+  "phase": "PRECOMBAT_MAIN",
+  "step": "PRECOMBAT_MAIN",
+  "activePlayerId": "8dcc4d25-a66e-4ddc-afbc-4c210a958a1f",
+  "turn": 4,
+  "special": false
+}

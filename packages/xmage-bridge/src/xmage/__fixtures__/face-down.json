@@ -1,0 +1,19 @@
+{
+  "id": "b4b25eb7-2223-4e80-833d-1f0f847b7aa3",
+  "name": "Morph",
+  "expansionSetCode": "XMAGE",
+  "cardNumber": "0",
+  "rules": [
+    "{this} becomes a 2/2 face-down creature, with no text, no name, no subtypes, and no mana cost.",
+    "Turn it face up any time for its morph cost."
+  ],
+  "power": "2",
+  "toughness": "2",
+  "cardTypes": ["CREATURE"],
+  "isToken": false,
+  "faceDown": true,
+  "controllerId": "bc951743-2ec6-4fe1-92af-1274c53ba263",
+  "tapped": false,
+  "summoningSickness": true,
+  "phasedIn": true
+}

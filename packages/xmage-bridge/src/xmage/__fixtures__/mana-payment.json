@@ -1,0 +1,279 @@
+[
+  {
+    "method": "GAME_PLAY_MANA",
+    "data": {
+      "gameView": {
+        "players": [
+          {
+            "playerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+            "name": "umanap17j5iiz",
+            "controlled": true,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 53,
+            "handCount": 6,
+            "isActive": true,
+            "hasPriority": true,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {
+              "2b65eb15-abc8-4a72-aade-237a12a7b3b4": {
+                "id": "2b65eb15-abc8-4a72-aade-237a12a7b3b4",
+                "name": "Plains",
+                "expansionSetCode": "IKO",
+                "cardNumber": "260",
+                "rules": ["{T}: Add {W}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["PLAINS"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+                "tapped": true,
+                "summoningSickness": true,
+                "phasedIn": true
+              },
+              "b7e73d87-e794-4896-9116-4e6b4c86861b": {
+                "id": "b7e73d87-e794-4896-9116-4e6b4c86861b",
+                "name": "Plains",
+                "expansionSetCode": "KTK",
+                "cardNumber": "250",
+                "rules": ["{T}: Add {W}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["PLAINS"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "dee05052-f94d-47a1-b02f-d0b804cf7e01": {
+                "id": "dee05052-f94d-47a1-b02f-d0b804cf7e01",
+                "name": "Plains",
+                "expansionSetCode": "KTK",
+                "cardNumber": "250",
+                "rules": ["{T}: Add {W}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["PLAINS"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "4af8aa33-17da-47d1-b38a-27ea373a487c": {
+                "id": "4af8aa33-17da-47d1-b38a-27ea373a487c",
+                "name": "Island",
+                "expansionSetCode": "KTK",
+                "cardNumber": "254",
+                "rules": ["{T}: Add {U}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["ISLAND"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "88be0f9e-b4e0-4999-bc95-9f2199a8fc26": {
+                "id": "88be0f9e-b4e0-4999-bc95-9f2199a8fc26",
+                "name": "Island",
+                "expansionSetCode": "KTK",
+                "cardNumber": "254",
+                "rules": ["{T}: Add {U}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["ISLAND"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+                "tapped": false,
+                "phasedIn": true
+              },
+              "9451bb69-16b2-4a6f-9b47-7d5c55281e7e": {
+                "id": "9451bb69-16b2-4a6f-9b47-7d5c55281e7e",
+                "name": "Island",
+                "expansionSetCode": "KTK",
+                "cardNumber": "254",
+                "rules": ["{T}: Add {U}."],
+                "power": "0",
+                "toughness": "0",
+                "cardTypes": ["LAND"],
+                "subTypes": ["ISLAND"],
+                "superTypes": ["BASIC"],
+                "isToken": false,
+                "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+                "tapped": false,
+                "phasedIn": true
+              }
+            }
+          },
+          {
+            "playerId": "5d47776e-2d2d-465c-b160-9dfb23642441",
+            "name": "sim-171991",
+            "controlled": false,
+            "isHuman": true,
+            "life": 20,
+            "libraryCount": 93,
+            "handCount": 7,
+            "isActive": false,
+            "hasPriority": false,
+            "hasLeft": false,
+            "manaPool": { "red": 0, "green": 0, "blue": 0, "white": 0, "black": 0, "colorless": 0 },
+            "graveyard": {},
+            "exile": {},
+            "battlefield": {}
+          }
+        ],
+        "myPlayerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+        "myHand": {
+          "83c63be6-4ec2-42a4-90b8-8feb67d6fbcc": {
+            "id": "83c63be6-4ec2-42a4-90b8-8feb67d6fbcc",
+            "name": "Plains",
+            "expansionSetCode": "IKO",
+            "cardNumber": "260",
+            "rules": ["{T}: Add {W}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["PLAINS"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "53950952-213e-4833-a6a0-d1c8853d7dc0": {
+            "id": "53950952-213e-4833-a6a0-d1c8853d7dc0",
+            "name": "Plains",
+            "expansionSetCode": "IKO",
+            "cardNumber": "260",
+            "rules": ["{T}: Add {W}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["PLAINS"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "01e3d52a-d699-458b-953d-cd57e3e3413f": {
+            "id": "01e3d52a-d699-458b-953d-cd57e3e3413f",
+            "name": "Plains",
+            "expansionSetCode": "IKO",
+            "cardNumber": "260",
+            "rules": ["{T}: Add {W}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["PLAINS"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "3944e072-47e7-42b2-8915-4231bd230561": {
+            "id": "3944e072-47e7-42b2-8915-4231bd230561",
+            "name": "Plains",
+            "expansionSetCode": "IKO",
+            "cardNumber": "260",
+            "rules": ["{T}: Add {W}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["PLAINS"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "f07cd4f3-0f3d-475e-88f6-d1fed2f21af0": {
+            "id": "f07cd4f3-0f3d-475e-88f6-d1fed2f21af0",
+            "name": "Plains",
+            "expansionSetCode": "IKO",
+            "cardNumber": "260",
+            "rules": ["{T}: Add {W}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["PLAINS"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          },
+          "3f3e335f-50ce-49e3-847b-81b1b09bc4e1": {
+            "id": "3f3e335f-50ce-49e3-847b-81b1b09bc4e1",
+            "name": "Plains",
+            "expansionSetCode": "IKO",
+            "cardNumber": "260",
+            "rules": ["{T}: Add {W}."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["LAND"],
+            "subTypes": ["PLAINS"],
+            "superTypes": ["BASIC"],
+            "isToken": false
+          }
+        },
+        "stack": {
+          "ecc60b02-d8ff-4dc2-8bc8-9a3cc41667ee": {
+            "id": "ecc60b02-d8ff-4dc2-8bc8-9a3cc41667ee",
+            "name": "Supreme Verdict",
+            "expansionSetCode": "PRTR",
+            "cardNumber": "201*",
+            "rules": ["This spell can't be countered.", "Destroy all creatures."],
+            "power": "0",
+            "toughness": "0",
+            "cardTypes": ["SORCERY"],
+            "color": { "white": true, "blue": true },
+            "manaCostLeftStr": ["{1}", "{W}", "{W}", "{U}"],
+            "manaValue": 4,
+            "isToken": false,
+            "controllerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc"
+          }
+        },
+        "combat": [],
+        "canPlayObjects": {
+          "objects": {
+            "b7e73d87-e794-4896-9116-4e6b4c86861b": {
+              "basicManaAbilities": [
+                { "id": "ae5d7183-a599-4e38-84d5-adec6863cad0", "value": "{T}: Add {W}." }
+              ]
+            },
+            "88be0f9e-b4e0-4999-bc95-9f2199a8fc26": {
+              "basicManaAbilities": [
+                { "id": "b48463f6-8616-4ec5-800f-1d90c9e0c146", "value": "{T}: Add {U}." }
+              ]
+            },
+            "4af8aa33-17da-47d1-b38a-27ea373a487c": {
+              "basicManaAbilities": [
+                { "id": "65781779-c52c-4e47-af47-d50ec5435d72", "value": "{T}: Add {U}." }
+              ]
+            },
+            "dee05052-f94d-47a1-b02f-d0b804cf7e01": {
+              "basicManaAbilities": [
+                { "id": "2287821a-cbfb-47ed-825d-4aaa0edf2254", "value": "{T}: Add {W}." }
+              ]
+            },
+            "9451bb69-16b2-4a6f-9b47-7d5c55281e7e": {
+              "basicManaAbilities": [
+                { "id": "f75aa0c6-07d0-4d09-8725-f55e2561d086", "value": "{T}: Add {U}." }
+              ]
+            }
+          }
+        },
+        "phase": "POSTCOMBAT_MAIN",
+        "step": "POSTCOMBAT_MAIN",
+        "activePlayerId": "d0e30541-6f9a-430e-bc02-b0d48cdb0ecc",
+        "turn": 1,
+        "special": false
+      },
+      "message": "Pay {1}{W}{U}<div style='font-size:11pt'><font color='#DAA520' object_id='69f2da81-c3b3-47ed-bc3c-5e112d222cc8'>Supreme Verdict</font> [69f]</div>",
+      "flag": false,
+      "min": 0,
+      "max": 0,
+      "options": { "queryType": "PLAY_MANA" }
+    }
+  }
+]

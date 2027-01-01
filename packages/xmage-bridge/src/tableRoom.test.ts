@@ -36,10 +36,15 @@ class FakeSession implements RoomSession {
   async leave() {
     this.log.push("leave");
   }
+  resend() {
+    this.log.push("resend");
+  }
 }
 
 function setup(table = TABLE) {
   const socket = new FakeRelaySocket();
+  const sockets = [socket];
+  const memory = { reconnected: false };
   const sessions: FakeSession[] = [];
   const closed = vi.fn();
   const room = new TableRoom(table, {
@@ -47,7 +52,13 @@ function setup(table = TABLE) {
     proxyUrl: "ws://proxy",
     host: "beta.xmage.today",
     port: 17171,
-    createRelay: () => new RelayClient("ws://relay", "Xmage", () => socket as unknown as WebSocket),
+    createRelay: () => {
+      let opened = 0;
+      return new RelayClient("ws://relay", "Xmage", () => {
+        sockets[opened] ??= Object.assign(new FakeRelaySocket(), memory);
+        return sockets[opened++] as unknown as WebSocket;
+      });
+    },
     createSession: (options) => {
       const session = new FakeSession(options);
       sessions.push(session);
@@ -55,7 +66,7 @@ function setup(table = TABLE) {
     },
     onClosed: closed,
   });
-  return { socket, sessions, closed, room };
+  return { socket, sockets, memory, sessions, closed, room };
 }
 
 async function started() {
@@ -270,10 +281,24 @@ describe("TableRoom", () => {
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
-  it("frees the XMage seat when the relay socket drops", async () => {
+  it("keeps the game when the relay socket drops, and sends what it missed", async () => {
+    const { session, socket, sockets, memory, closed } = await started();
+    memory.reconnected = true;
+    socket.close();
+    session.options.events.state({ turn: 7 } as GameViewDto);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sockets[1].sent.map(({ type }) => type)).toEqual(["Authenticate", "BroadcastState"]);
+    expect(sockets[1].sent[0].username).toBe(socket.sent[0].username);
+    const answer = { kind: "response", fromPlayer: "player-0", promptId: 4, action: {} };
+    sockets[1].push(envelope("Ana", answer));
+    expect(session.log).toEqual(["start", "resend", ["respond", 4, {}]]);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("frees the XMage seat when the relay forgot the room", async () => {
     const { session, socket, closed } = await started();
     socket.close();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(500);
     expect(session.log).toEqual(["start", "leave"]);
     expect(closed).toHaveBeenCalledTimes(1);
   });
@@ -369,6 +394,21 @@ describe("TableRoom: a pod", () => {
     const { socket, room } = await friends();
     room.update({ ...POD, seats: [] });
     expect(socket.ofType("SetExternalSeats")).toHaveLength(1);
+  });
+
+  it("knows when XMage lists all of our players", async () => {
+    const { sessions, room } = await friends();
+    const withOurs = (...names: string[]) => ({
+      ...POD,
+      seats: [...POD.seats, ...names.map((name, i) => ({ seat_index: i + 2, name }))],
+    });
+    expect(room.allSeated(withOurs("Ana_mb"))).toBe(false);
+    sessions[0].options.slots.assign("Ana_mb", 0);
+    sessions[1].options.slots.assign("Eve_mb", 1);
+    expect(room.allSeated(withOurs("Ana_mb"))).toBe(false);
+    expect(room.allSeated(withOurs("Ana_mb", "Eve_mb"))).toBe(true);
+    sessions[1].options.events.failed("no", true);
+    expect(room.allSeated(withOurs("Ana_mb"))).toBe(true);
   });
 
   it("gives each of our players their own XMage seat, and more time to fill the table", async () => {

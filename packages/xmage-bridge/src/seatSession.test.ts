@@ -79,6 +79,7 @@ class FakeXmage {
   link(state: string) {
     for (const handler of this.links) handler(state);
   }
+  surviveDrops() {}
   dropSocket() {
     for (const handler of this.disconnects) handler();
   }
@@ -528,5 +529,22 @@ describe("SeatSession: playing", () => {
     const { seen, xmage } = await playing();
     xmage.link("lost");
     expect(seen.failed).toEqual([]);
+  });
+});
+
+describe("SeatSession: after a dropped relay connection", () => {
+  it("repeats the open prompt under its own number, and nothing once it is answered", async () => {
+    const { session, seen, xmage } = await playing();
+    xmage.emit("GAME_ASK", { message: "Pay 2 life?", options: {} });
+    const [prompt] = seen.prompts;
+    session.resend();
+    expect(seen.prompts).toEqual([prompt, prompt]);
+    await session.respond(Number(prompt.promptId), {
+      type: "chooseBoolean",
+      output: { type: "decision", value: false },
+    });
+    session.resend();
+    expect(prompt.input.type).toBe("chooseBoolean");
+    expect(seen.prompts).toHaveLength(2);
   });
 });

@@ -43,6 +43,13 @@ describe("eligibleTables", () => {
   });
 
   it.each([
+    ["Freeform Commander Free For All", "Freeform Commander", "Commander", "Freeform: T mbPlain"],
+    ["Brawl Two Player Duel", "Brawl", "Brawl", "T mbPlain"],
+  ])("lists %s", (gameType, deckType, format, name) => {
+    expect(pick({ ...plain, gameType, deckType })[0]).toMatchObject({ format, name });
+  });
+
+  it.each([
     ["passworded", { passworded: true }],
     ["a tournament", { isTournament: true }],
     ["limited", { limited: true }],

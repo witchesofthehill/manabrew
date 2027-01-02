@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { lastViewOf, loadCard, loadGameView } from "./testFixtures.ts";
 import {
   cleanXmageText,
+  CommanderRecords,
   projectGameView,
   SPECIAL_CARD_ID,
+  type XmageCard,
   type XmageGameView,
   type XmagePlayer,
 } from "./xmageProjection.ts";
@@ -288,5 +290,76 @@ describe("projectGameView", () => {
     expect(cmdZone?.cards).toHaveLength(1);
     expect(projected.stack[0]?.identity?.name).toBe("Lightning Bolt");
     expect(projected.stack[0]?.text).toBe("Deal 3 damage\nto any target.");
+  });
+});
+
+describe("CommanderRecords", () => {
+  const base = lastViewOf("priority");
+  const mine = base.players.find((player) => player.controlled)!;
+  const rival = base.players.find((player) => !player.controlled)!;
+  const named = (name: string) => `<font color='#20B2AA'>${name}</font>`;
+  const commander = (id: string, ...rules: string[]): XmageCard => ({ id, name: "Krenko", rules });
+  const withZones = (change: Partial<XmageGameView["players"][number]>): XmageGameView => ({
+    ...base,
+    players: base.players.map((player) => (player === rival ? { ...player, ...change } : player)),
+  });
+  const player = (view: XmageGameView, id: string, records: CommanderRecords) =>
+    projectGameView(view, "g1", records).players.find((entry) => entry.id === id)!;
+
+  it("reads tax and damage, and keeps them when the commander is hidden", () => {
+    const records = new CommanderRecords();
+    const onBoard = withZones({
+      battlefield: {
+        k: commander(
+          "k",
+          "Haste",
+          "<b>Commander</b> 2 times played from the command zone.",
+          `<b>Commander</b> did 7 combat damage to player ${named(mine.name)}.`,
+        ),
+      },
+    });
+    expect(player(onBoard, mine.playerId, records).commanderDamage).toEqual({ k: 7 });
+    expect(player(onBoard, mine.playerId, records).commanderCasts).toEqual({});
+    expect(player(onBoard, rival.playerId, records).commanderCasts).toEqual({ k: 2 });
+    const hidden = withZones({ battlefield: {} });
+    expect(player(hidden, mine.playerId, records).commanderDamage).toEqual({ k: 7 });
+  });
+
+  it("splits damage to several players and names with dots", () => {
+    const records = new CommanderRecords();
+    const rule = `<b>Commander</b> did 3 combat damage to player ${named("J. Doe")}. <b>Commander</b> did 5 combat damage to player ${named(mine.name)}.`;
+    records.read(withZones({ battlefield: { k: commander("k", "<b>Commander</b>", rule) } }));
+    expect(records.damageTo("J. Doe")).toEqual({ k: 3 });
+    expect(records.damageTo(mine.name)).toEqual({ k: 5 });
+  });
+
+  it("keeps the owner when somebody steals the commander", () => {
+    const records = new CommanderRecords();
+    const card = commander("k", "<b>Commander</b> 1 time played from the command zone.");
+    records.read(withZones({ commandList: [card] }));
+    records.read({
+      ...base,
+      players: base.players.map((entry) =>
+        entry === mine ? { ...entry, battlefield: { k: card } } : entry,
+      ),
+    });
+    expect(records.castsOf(rival.name)).toEqual({ k: 1 });
+    expect(records.castsOf(mine.name)).toEqual({});
+  });
+
+  it("ignores cards that only mention commanders", () => {
+    const records = new CommanderRecords();
+    records.read(
+      withZones({ battlefield: { k: commander("k", "Commander creatures have haste.") } }),
+    );
+    expect(records.castsOf(rival.name)).toEqual({});
+  });
+
+  it("tells a player who lost from one who conceded", () => {
+    const status = (change: object) =>
+      player(withZones({ hasLeft: true, ...change }), rival.playerId, new CommanderRecords())
+        .status;
+    expect(status({ life: 0 })).toBe("lost");
+    expect(status({ life: 12 })).toBe("conceded");
   });
 });

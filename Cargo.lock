@@ -2672,7 +2672,7 @@ dependencies = [
 
 [[package]]
 name = "forge-carddb"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "deunicode",
  "forge-card-script",
@@ -2684,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "forge-cardset-archive"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "forge-card-script",
  "memmap2",
@@ -4322,7 +4322,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "loadgen"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "futures-util",
  "manabot",
@@ -4406,7 +4406,7 @@ dependencies = [
 
 [[package]]
 name = "manabot"
-version = "0.22.2"
+version = "0.22.3"
 dependencies = [
  "bitflags 2.11.0",
  "futures-util",
@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew"
-version = "3.108.0"
+version = "3.109.1"
 dependencies = [
  "flate2",
  "forge-carddb",
@@ -4464,7 +4464,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-agent-interface"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "forge-foundation",
  "manabrew-engine",
@@ -4480,7 +4480,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-art-cache"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "flate2",
  "fs4",
@@ -4495,7 +4495,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-engine"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "dyn-clone",
  "forge-card-script",
@@ -4585,7 +4585,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew-server"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -4615,7 +4615,7 @@ dependencies = [
 
 [[package]]
 name = "manabrew_game_runtime"
-version = "0.4.28"
+version = "0.4.29"
 dependencies = [
  "forge-carddb",
  "forge-foundation",
@@ -5661,7 +5661,7 @@ dependencies = [
 
 [[package]]
 name = "parity"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "axum",
  "chrono",
@@ -5688,7 +5688,7 @@ dependencies = [
 
 [[package]]
 name = "parity-debugger"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "eframe",
  "egui",
@@ -7101,7 +7101,7 @@ dependencies = [
 
 [[package]]
 name = "self-hosted-node"
-version = "0.60.0"
+version = "0.60.1"
 dependencies = [
  "forge-carddb",
  "forge-foundation",
@@ -9298,7 +9298,7 @@ dependencies = [
 
 [[package]]
 name = "wasm"
-version = "0.15.11"
+version = "0.15.12"
 dependencies = [
  "console_error_panic_hook",
  "forge-carddb",

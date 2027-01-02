@@ -14,7 +14,7 @@ sudo cp manabrew-server.service /etc/systemd/system/
 sudo systemctl enable --now manabrew-server
 ```
 
-Then fill the cache once. About 11 GB, skips what is already there, and can be
+Then fill the cache once. About 7 GB, skips what is already there, and can be
 interrupted and re-run:
 
 ```sh

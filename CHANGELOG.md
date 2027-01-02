@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.109.1](https://github.com/witchesofthehill/manabrew/compare/v3.109.0...v3.109.1) (2027-01-02)
+
+### Fixes
+
+* **lobby:** send regular printings to xmage tables ([#1392](https://github.com/witchesofthehill/manabrew/issues/1392)) ([aa28f60](https://github.com/witchesofthehill/manabrew/commit/aa28f601151f021a29af6a03c15a024bedcc53b3))
+
+## [3.109.0](https://github.com/witchesofthehill/manabrew/compare/v3.108.2...v3.109.0) (2027-01-02)
+
+### Features
+
+* **lobby:** explain the wait at xmage tables ([#1391](https://github.com/witchesofthehill/manabrew/issues/1391)) ([c3836ce](https://github.com/witchesofthehill/manabrew/commit/c3836ced8a5e4521823eb44bc3437fcb08c945d9))
+
+## [3.108.2](https://github.com/witchesofthehill/manabrew/compare/v3.108.1...v3.108.2) (2026-12-30)
+
+## [3.108.1](https://github.com/witchesofthehill/manabrew/compare/v3.108.0...v3.108.1) (2026-12-30)
+
+### Fixes
+
+* **cards:** load scryfall images as webp ([#1370](https://github.com/witchesofthehill/manabrew/issues/1370)) ([0243d13](https://github.com/witchesofthehill/manabrew/commit/0243d13002f54e005cc0415e87c869a2a9600a82))
+
 ## [3.108.0](https://github.com/witchesofthehill/manabrew/compare/v3.107.0...v3.108.0) (2026-12-24)
 
 ### Features

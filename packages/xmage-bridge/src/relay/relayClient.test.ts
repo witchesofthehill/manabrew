@@ -62,6 +62,7 @@ describe("RelayClient", () => {
     const room = await client.createRoom({
       roomName: "Bob's table",
       format: "Modern",
+      maxPlayers: 2,
       hostedBy: "XMage, beta.xmage.today",
     });
     expect(room).toEqual({ roomId: "room-1" });
@@ -80,7 +81,12 @@ describe("RelayClient", () => {
   it("a room is announced with the engine kind of its bridge", async () => {
     const { socket, client } = setup("Forge");
     await client.authenticate(LOGIN);
-    await client.createRoom({ roomName: "Bob's table", format: "Modern", hostedBy: "Forge Web" });
+    await client.createRoom({
+      roomName: "Bob's table",
+      format: "Modern",
+      maxPlayers: 2,
+      hostedBy: "Forge Web",
+    });
     expect(socket.ofType("CreateRoom")[0]).toMatchObject({ engine: "Forge" });
   });
 
@@ -89,7 +95,7 @@ describe("RelayClient", () => {
     await client.authenticate(LOGIN);
     socket.reply = () => ({ type: "Error", code: "bad_room", message: "name taken" });
     await expect(
-      client.createRoom({ roomName: "x", format: "Modern", hostedBy: "XMage, h" }),
+      client.createRoom({ roomName: "x", format: "Modern", maxPlayers: 2, hostedBy: "XMage, h" }),
     ).rejects.toThrow("name taken");
   });
 

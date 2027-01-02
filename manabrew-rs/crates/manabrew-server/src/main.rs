@@ -22,8 +22,8 @@ async fn download_art(config: &config::ServerConfig) -> Result<(), String> {
     // Every variant, because a server serves whichever style each of its
     // players has chosen and cannot know in advance which.
     let variants = ["normal", "border_crop", "art_crop"].map(str::to_string);
-    // Measured per card: normal 113KB, border_crop 101KB, art_crop 77KB.
-    let estimate = 291 * 1024 * 38_628;
+    // WebP per card: normal 67KB, border_crop 60KB, art_crop 54KB.
+    let estimate = 181 * 1024 * 38_628;
     let result = cache
         .download_all(&variants, estimate, |progress| {
             if progress.done % 500 == 0 || progress.done == progress.total {

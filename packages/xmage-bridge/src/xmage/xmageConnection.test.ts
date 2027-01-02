@@ -254,3 +254,72 @@ describe("lost socket", () => {
     expect(lost).not.toHaveBeenCalled();
   });
 });
+
+describe("surviving a lost socket", () => {
+  const answerLogin = (resumed: boolean) => (frame: Frame, socket: FakeSocket) => {
+    if (frame.action === "connect") {
+      socket.push(ok(frame, { attached: resumed, resumed, streamId: resumed ? "s1" : "s2" }));
+      if (resumed) socket.push({ type: "event", seq: 2, method: "MISSED", data: {} });
+    } else if (frame.action === "getServerInfo") {
+      socket.push(ok(frame, { version: "v", protocolVersion: "1" }));
+    } else socket.push(ok(frame, "done"));
+  };
+
+  async function dropped() {
+    vi.useFakeTimers();
+    const conn = new XmageConnection("ws://proxy", factory);
+    const connecting = conn.connect(login);
+    FakeSocket.instances[0].reply = acceptLogin();
+    await connecting;
+    conn.surviveDrops();
+    const events: string[] = [];
+    const lost = vi.fn();
+    conn.onEvent(({ method }) => events.push(method));
+    conn.onDisconnect(lost);
+    FakeSocket.instances[0].push({ type: "event", seq: 1, method: "FIRST", data: {} });
+    const inFlight = conn.request("sendPlayerBoolean").catch(() => events.push("REJECTED"));
+    await Promise.resolve();
+    FakeSocket.instances[0].close();
+    return { conn, events, lost, inFlight };
+  }
+
+  it("takes the session back with the missed events, and then sends waiting requests", async () => {
+    const { conn, events, lost } = await dropped();
+    const waiting = conn.request("sendPlayerUUID");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(FakeSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    await Promise.resolve();
+    FakeSocket.instances[1].reply = answerLogin(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await waiting).toBe("done");
+    const { sent } = FakeSocket.instances[1];
+    expect(sent[0].args?.resume).toEqual({ streamId: "s1", seq: 1 });
+    expect(sent.map(({ action }) => action)).toEqual([
+      "connect",
+      "getServerInfo",
+      "sendPlayerUUID",
+    ]);
+    expect(events).toEqual(["FIRST", "MISSED", "REJECTED"]);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("gives up when the proxy no longer has the session", async () => {
+    const { conn, lost } = await dropped();
+    vi.advanceTimersByTime(500);
+    await Promise.resolve();
+    FakeSocket.instances[1].reply = answerLogin(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSocket.instances[1].sent.at(-1)?.action).toBe("disconnect");
+    expect(lost).toHaveBeenCalledTimes(1);
+    await expect(conn.request("ping")).rejects.toMatchObject({ code: "NOT_CONNECTED" });
+  });
+
+  it("stops trying once closed", async () => {
+    const { conn, lost } = await dropped();
+    conn.close();
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(lost).not.toHaveBeenCalled();
+  });
+});

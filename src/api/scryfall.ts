@@ -21,6 +21,7 @@ import {
 import { bestCachedName, cachedNameMatches } from "@/lib/localCardSearch";
 import { hasUnsupportedTreatment, isRealisticOnlySet } from "@/lib/cardLayout";
 import { scryfallAssetUrl, scryfallAssetsMirrored } from "@/lib/scryfallAssets";
+import { currentScryfallImageUrl, withImageUris } from "@/lib/scryfallImageUris";
 import {
   enqueueCardLookup,
   matchesIdentifier,
@@ -118,7 +119,7 @@ export async function scryfallFetch<T>(
     if (!response.ok) {
       throw new Error(`${errorMsg} (HTTP ${response.status})`);
     }
-    return response.json();
+    return withImageUris((await response.json()) as T);
   }
   throw new Error(errorMsg);
 }
@@ -425,7 +426,8 @@ async function fetchImageBlobOnce(url: string, cache: RequestCache): Promise<Blo
   return response.blob();
 }
 
-export async function fetchImageBlobData(url: string): Promise<Blob> {
+export async function fetchImageBlobData(sourceUrl: string): Promise<Blob> {
+  const url = currentScryfallImageUrl(sourceUrl);
   let lastError: unknown;
   for (let attempt = 0; attempt <= SCRYFALL_IMAGE_MAX_RETRIES; attempt += 1) {
     try {

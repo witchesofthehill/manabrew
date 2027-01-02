@@ -6,6 +6,7 @@ import {
   seatedPlayers,
   tableController,
   tableStartsAutomatically,
+  xmageTableOwner,
 } from "@/components/lobby/tables.utils";
 import { TableRoomHeader } from "@/components/lobby/TableRoomHeader";
 import { InvitePlayersDialog } from "@/components/lobby/InvitePlayersDialog";
@@ -58,6 +59,12 @@ export function TableRoom({
   const isController = controllerName === username;
   const isLimitedRoom = !!(room.draft_config || room.sealed_config);
   const isBridged = room.engine === "Xmage" || room.engine === "ForgeWeb";
+  const xmageOwner = xmageTableOwner(room);
+  const startLabel = !xmageOwner
+    ? "Start game"
+    : room.players.length > 1
+      ? "Take seats"
+      : "Take seat";
   const needsFormat = room.format === "Any" && !isLimitedRoom;
   const isOpenFormat = room.format === "Any" || isLimitedRoom;
   const minReady = room.draft_config
@@ -119,7 +126,7 @@ export function TableRoom({
     if (needsDeck) {
       return (
         <Button variant="primary" size="lg" disabled className="w-full sm:w-auto">
-          {isController ? "Start game" : "Ready up"}
+          {isController ? startLabel : "Ready up"}
         </Button>
       );
     }
@@ -193,7 +200,7 @@ export function TableRoom({
           disabled={startingGame || deckSelection?.busy}
           className="w-full sm:w-auto"
         >
-          <Swords /> {startingGame ? `Starting...` : `Start game`}
+          <Swords /> {startingGame ? (xmageOwner ? "Taking seat..." : "Starting...") : startLabel}
         </Button>
       );
     }
@@ -263,6 +270,15 @@ export function TableRoom({
             </p>
           )}
         </div>
+        {xmageOwner && room.status === "Lobby" && (
+          <p className="shrink-0 border-t bg-muted/30 px-4 py-3 text-center text-ui-body text-muted-foreground sm:px-6">
+            This table is on XMage.{" "}
+            <span className="font-medium text-foreground">{xmageOwner} starts the match there</span>
+            {room.max_players > 2
+              ? ", usually once the seats are full. That can take several minutes."
+              : ". That can take a few minutes."}
+          </p>
+        )}
         <footer className="flex shrink-0 flex-col gap-4 border-t px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
           {canChooseDeck ? (
             <Button

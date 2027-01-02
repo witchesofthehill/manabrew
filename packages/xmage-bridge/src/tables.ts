@@ -1,6 +1,9 @@
 import type { GameFormat } from "../../../src/protocol/index.ts";
+import type { ExternalSeat } from "./relay/messages.ts";
 
-const FORMATS: ReadonlyMap<string, GameFormat> = new Map<string, GameFormat>([
+type Formats = ReadonlyMap<string, GameFormat>;
+
+const CONSTRUCTED: Formats = new Map<string, GameFormat>([
   ["Constructed - Standard", "Standard"],
   ["Constructed - Pioneer", "Pioneer"],
   ["Constructed - Modern", "Modern"],
@@ -9,13 +12,32 @@ const FORMATS: ReadonlyMap<string, GameFormat> = new Map<string, GameFormat>([
   ["Constructed - Pauper", "Pauper"],
   ["Constructed - Premodern", "Premodern"],
 ]);
-const DUEL = "Two Player Duel";
+/** XMage lists these without the "Variant Magic - " they have in its configuration. */
+const COMMANDER: Formats = new Map<string, GameFormat>([
+  ["Commander", "Commander"],
+  ["Duel Commander", "DuelCommander"],
+]);
+const FREEFORM = "Freeform Commander";
+const FREEFORM_COMMANDER: Formats = new Map<string, GameFormat>([[FREEFORM, "Commander"]]);
+const BRAWL: Formats = new Map<string, GameFormat>([["Brawl", "Brawl"]]);
+const GAME_TYPES: ReadonlyMap<string, Formats> = new Map([
+  ["Two Player Duel", CONSTRUCTED],
+  ["Commander Two Player Duel", COMMANDER],
+  ["Commander Free For All", COMMANDER],
+  ["Freeform Commander Two Player Duel", FREEFORM_COMMANDER],
+  ["Freeform Commander Free For All", FREEFORM_COMMANDER],
+  ["Brawl Two Player Duel", BRAWL],
+  ["Brawl Free For All", BRAWL],
+]);
+const RELAY_MAX_SEATS = 8;
+const RELAY_MAX_NAME_CHARS = 32;
 
 export interface OpenTable {
   tableId: string;
   name: string;
   owner: string;
-  ownerSeat: 0 | 1;
+  size: number;
+  seats: ExternalSeat[];
   gameType: string;
   deckType: string;
   format: GameFormat;
@@ -24,6 +46,7 @@ export interface OpenTable {
 interface RawTable {
   tableId?: string;
   tableName?: string;
+  controllerName?: string;
   gameType?: string;
   deckType?: string;
   tableState?: string;
@@ -47,21 +70,29 @@ export function eligibleTables(
 }
 
 function toOpenTable(raw: RawTable): OpenTable | null {
-  const format = FORMATS.get(raw.deckType ?? "");
-  const seats = raw.seats ?? [];
-  if (!raw.tableId || !format || raw.gameType !== DUEL || raw.tableState !== "WAITING") return null;
-  if (raw.isTournament || raw.limited || raw.passworded || seats.length !== 2) return null;
-  const ownerSeat = seats[0].playerName ? 0 : 1;
-  const owner = seats[ownerSeat].playerName;
-  const free = seats[1 - ownerSeat];
-  if (!owner || free.playerName || free.playerType !== "HUMAN") return null;
+  const { tableId, gameType = "", deckType = "" } = raw;
+  const format = GAME_TYPES.get(gameType)?.get(deckType);
+  if (!tableId || !format || raw.tableState !== "WAITING") return null;
+  if (raw.isTournament || raw.limited || raw.passworded) return null;
+  const all = raw.seats ?? [];
+  if (all.length < 2 || all.length > RELAY_MAX_SEATS) return null;
+  const seats = all.flatMap(({ playerName }, seat_index) => {
+    const name = playerName?.trim().slice(0, RELAY_MAX_NAME_CHARS);
+    return name ? [{ seat_index, name }] : [];
+  });
+  const free = all.filter(({ playerName }) => !playerName?.trim());
+  if (seats.length === 0 || !free.some(({ playerType }) => playerType === "HUMAN")) return null;
+  const controller = raw.controllerName?.split(", ")[0];
+  const owner = (seats.find(({ name }) => name === controller) ?? seats[0]).name;
+  const name = raw.tableName || `${owner}'s table`;
   return {
-    tableId: raw.tableId,
-    name: raw.tableName || `${owner}'s table`,
+    tableId,
+    name: deckType === FREEFORM ? `Freeform: ${name}` : name,
     owner,
-    ownerSeat,
-    gameType: DUEL,
-    deckType: raw.deckType as string,
+    size: all.length,
+    seats,
+    gameType,
+    deckType,
     format,
   };
 }

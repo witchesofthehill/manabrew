@@ -1,11 +1,12 @@
 import { Loader2, Users } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { TopBarStatus } from "@/components/layout/TopBarStatus";
 import { MatchFoundDialog } from "@/components/lobby/MatchFoundDialog";
 import { MatchmakingSearchDetails } from "@/components/lobby/MatchmakingSearchDetails";
 import { localGameActive } from "@/lib/localGamePresence";
-import { cn } from "@/lib/utils";
+import { formatElapsed } from "@/lib/elapsed";
 import { useGameStore } from "@/stores/useGameStore";
 import { useMatchmakingStore } from "@/stores/useMatchmakingStore";
 import type { MatchProposalPayload, TableCallPayload } from "@/types/server";
@@ -32,8 +33,11 @@ export function MatchmakingStatus() {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const handleOpenChange = useCallback((next: boolean) => {
+    const { offer, dismissOffer } = useMatchmakingStore.getState();
+    if (next && offer) dismissOffer();
+    setOpen(next);
+  }, []);
   const { phase, proposal, tableCall, queuedAt, proposalExpiresAt, tableCallExpiresAt } = state;
   const active = phase !== "idle" && phase !== "matched";
   const invitation = proposal ?? tableCall;
@@ -45,29 +49,11 @@ export function MatchmakingStatus() {
     return () => clearInterval(id);
   }, [active]);
 
-  useEffect(() => {
-    if (!open) return;
-    function handlePointerDown(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      triggerRef.current?.focus();
-    }
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
-
   if (!active) return null;
 
-  const elapsed = queuedAt ? Math.max(0, Math.floor((now - queuedAt) / 1000)) : 0;
-  const elapsedLabel = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
   const hasOptions = !!state.offer || state.botFillOffer !== null;
+  const elapsed = formatElapsed(queuedAt, now);
+  const searching = !invitation && phase !== "preparing" && phase !== "joining";
   const label =
     phase === "preparing"
       ? "Checking decks"
@@ -75,7 +61,7 @@ export function MatchmakingStatus() {
         ? "Joining"
         : invitation
           ? "Match found"
-          : `Searching · ${elapsedLabel}`;
+          : `Searching · ${elapsed}`;
   const title =
     phase === "preparing"
       ? "Checking your deck brackets"
@@ -96,49 +82,31 @@ export function MatchmakingStatus() {
   }
 
   return (
-    <div ref={rootRef} className="relative shrink-0">
-      <Button
-        ref={triggerRef}
-        type="button"
-        size="sm"
-        variant={invitation ? "primary" : "outline"}
-        className="relative tabular-nums"
-        onClick={() => {
-          if (state.offer) state.dismissOffer();
-          setOpen((current) => !current);
-        }}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls="matchmaking-status"
-      >
-        {invitation ? <Users /> : <Loader2 className="animate-spin motion-reduce:animate-none" />}
-        {label}
-        {hasOptions && !open && (
-          <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-primary" />
-        )}
-      </Button>
-      <div
+    <>
+      <TopBarStatus
         id="matchmaking-status"
-        role="dialog"
-        aria-label={title}
-        className={cn(
-          "absolute top-full right-0 z-50 w-[22rem] max-w-[calc(100vw-2rem)] pt-2",
-          (!open || invitation) && "hidden",
-        )}
+        title={title}
+        label={label}
+        shortLabel={searching ? elapsed : undefined}
+        icon={
+          invitation ? <Users /> : <Loader2 className="animate-spin motion-reduce:animate-none" />
+        }
+        highlighted={!!invitation}
+        badge={hasOptions}
+        open={open && !invitation}
+        onOpenChange={handleOpenChange}
       >
-        <div className="max-h-[70dvh] space-y-4 overflow-y-auto rounded-xl border border-border/70 bg-background/80 p-4 text-popover-foreground shadow-md backdrop-blur-md">
-          <p className="flex items-center gap-2 text-ui-body font-semibold">
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
-            {title}
-          </p>
-          {phase === "queued" && <MatchmakingSearchDetails run={run} pending={pending} />}
-          <div className="flex justify-end">
-            <Button variant="ghost" size="sm" disabled={pending} onClick={() => run(state.leave)}>
-              Cancel search
-            </Button>
-          </div>
+        <p className="flex items-center gap-2 text-ui-body font-semibold">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
+          {title}
+        </p>
+        {phase === "queued" && <MatchmakingSearchDetails run={run} pending={pending} />}
+        <div className="flex justify-end">
+          <Button variant="ghost" size="sm" disabled={pending} onClick={() => run(state.leave)}>
+            Cancel search
+          </Button>
         </div>
-      </div>
+      </TopBarStatus>
       {invitation && expiresAt && (
         <MatchFoundDialog
           invitation={invitation}
@@ -152,6 +120,6 @@ export function MatchmakingStatus() {
           }
         />
       )}
-    </div>
+    </>
   );
 }

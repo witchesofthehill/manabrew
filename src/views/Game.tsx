@@ -26,8 +26,6 @@ import { CreateGameDialog } from "@/components/lobby/CreateGameDialog";
 import { usePostGame } from "@/hooks/usePostGame";
 import { GameFailedScreen } from "@/components/game/GameFailedScreen";
 import { WaitingForPlayerScreen } from "@/components/game/WaitingForPlayerScreen";
-import { XmageWaitingScreen } from "@/components/game/XmageWaitingScreen";
-import { xmageTableOwner } from "@/components/lobby/tables.utils";
 import { DevViewportFrame } from "@/components/dev/DevViewportFrame";
 import { toast } from "sonner";
 import { ManualTabletopControls } from "@/components/game/ManualTabletopControls";
@@ -74,7 +72,7 @@ import { useMulliganSelection } from "@/hooks/useMulliganSelection";
 import { HoverCardPreview } from "@/components/game/HoverCardPreview";
 import { usePromptEffects } from "@/hooks/usePromptEffects";
 import { useCombatState } from "@/hooks/useCombatState";
-import { useGameEventListeners } from "@/hooks/useGameEventListeners";
+import { useEngineGameReport, useGameEventListeners } from "@/hooks/useGameEventListeners";
 import { useGamePrefetch } from "@/hooks/useGamePrefetch";
 import { useMultiplayerInterruption } from "@/hooks/useMultiplayerInterruption";
 import { useLiveGameNavigationGuard } from "@/hooks/useLiveGameNavigationGuard";
@@ -345,7 +343,6 @@ export default function Game({ exitTo }: GameProps = {}) {
   const handCardStyle = usePreferencesStore((s) => s.handCardStyle);
   const cardPreviewMode = usePreferencesStore((s) => s.cardPreviewMode);
   const roomTableStyle = useServerStore((s) => s.currentRoom?.table_style);
-  const xmageOwner = useServerStore((s) => s.currentRoom && xmageTableOwner(s.currentRoom));
   const boardBackgroundId = usePreferencesStore((s) => s.boardBackgroundId);
   const backgroundId = roomTableStyle ?? boardBackgroundId;
   const backgroundUrl = boardBackgroundUrl(backgroundId);
@@ -1226,6 +1223,7 @@ export default function Game({ exitTo }: GameProps = {}) {
     }, 160);
     return () => clearTimeout(timer);
   }, [gameView?.priorityPlayerId, priorityHighlightPlayerId]);
+  useEngineGameReport();
   useGameEventListeners();
   useGamePrefetch(preloadCardImages ? "full" : "visible");
   useKeybindings({
@@ -2310,9 +2308,6 @@ export default function Game({ exitTo }: GameProps = {}) {
   }
   if (fatalError) {
     return <GameFailedScreen message={fatalError} expected={fatalExpected} onLeave={endGame} />;
-  }
-  if (!gameView && isMultiplayer && xmageOwner) {
-    return <XmageWaitingScreen owner={xmageOwner} />;
   }
   if (!gameView || isPrefetchingCards || !me || !introDone) {
     return <GameLoadingScreen debugInfo={debugInfo} onComplete={handleLoadingComplete} />;

@@ -1,27 +1,27 @@
-import { useEffect, useState } from "react";
 import { Hourglass } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { playSound } from "@/lib/soundRuntime";
+import { xmageTableOwner } from "@/components/lobby/tables.utils";
+import { useElapsed } from "@/hooks/useElapsed";
+import { ROUTES } from "@/lib/constants";
+import { requestMatchNotifications } from "@/lib/matchNotification";
 import { useGameStore } from "@/stores/useGameStore";
-interface XmageWaitingScreenProps {
-  owner: string;
-}
-export function XmageWaitingScreen({ owner }: XmageWaitingScreenProps) {
+import { useServerStore } from "@/stores/useServerStore";
+
+export function XmageWaitingScreen() {
+  const navigate = useNavigate();
   const endGame = useGameStore((s) => s.endGame);
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const startedAt = Date.now();
-    const timer = setInterval(
-      () => setSeconds(Math.floor((Date.now() - startedAt) / 1_000)),
-      1_000,
-    );
-    return () => {
-      clearInterval(timer);
-      if (useGameStore.getState().gameView) playSound("matchFound");
-    };
-  }, []);
+  const elapsed = useElapsed(useGameStore((s) => s.multiplayerStartedAt));
+  const owner =
+    useServerStore((s) => s.currentRoom && xmageTableOwner(s.currentRoom)) ?? "the host";
+
+  function browseDecks() {
+    requestMatchNotifications();
+    navigate(ROUTES.DECK_EDITOR);
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col items-center [justify-content:safe_center] gap-4 overflow-y-auto p-4 text-center [&>*]:shrink-0 [padding-bottom:max(1rem,var(--safe-area-inset-bottom))] [padding-left:max(1rem,var(--safe-area-inset-left))] [padding-right:max(1rem,var(--safe-area-inset-right))] [padding-top:max(1rem,var(--safe-area-inset-top))]">
+    <div className="flex h-full min-h-0 flex-col items-center [justify-content:safe_center] gap-4 overflow-y-auto p-4 text-center [&>*]:shrink-0">
       <Hourglass aria-hidden="true" className="h-10 w-10 text-primary" />
       <h2 className="max-w-xl break-words text-2xl font-semibold">
         Waiting for {owner} to start the match
@@ -31,14 +31,18 @@ export function XmageWaitingScreen({ owner }: XmageWaitingScreenProps) {
         especially while the table has free seats.
       </p>
       <p className="max-w-md text-ui-body text-muted-foreground">
-        You can switch to another tab. A sound plays when the match begins.
+        You keep your seat while you look around Manabrew. When the match begins, a sound plays and
+        the table opens.
       </p>
-      <p className="text-ui-meta tabular-nums text-muted-foreground">
-        Time waited: {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-      </p>
-      <Button variant="outline" className="touch:min-h-11" onClick={() => void endGame()}>
-        Leave table
-      </Button>
+      <p className="text-ui-meta tabular-nums text-muted-foreground">Time waited: {elapsed}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button variant="outline" className="touch:min-h-11" onClick={() => void endGame()}>
+          Leave table
+        </Button>
+        <Button variant="primary" className="touch:min-h-11" onClick={browseDecks}>
+          Browse my decks
+        </Button>
+      </div>
     </div>
   );
 }

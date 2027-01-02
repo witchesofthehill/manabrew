@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.109.0](https://github.com/witchesofthehill/manabrew/compare/v3.108.2...v3.109.0) (2027-01-02)
+
+### Features
+
+* **lobby:** explain the wait at xmage tables ([#1391](https://github.com/witchesofthehill/manabrew/issues/1391)) ([c3836ce](https://github.com/witchesofthehill/manabrew/commit/c3836ced8a5e4521823eb44bc3437fcb08c945d9))
+
 ## [3.108.2](https://github.com/witchesofthehill/manabrew/compare/v3.108.1...v3.108.2) (2026-12-30)
 
 ## [3.108.1](https://github.com/witchesofthehill/manabrew/compare/v3.108.0...v3.108.1) (2026-12-30)

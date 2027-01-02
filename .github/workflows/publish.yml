@@ -640,7 +640,15 @@ jobs:
   # and attaches everything to the GitHub Release xtask created for the tag.
   release:
     name: Publish GitHub Release
-    needs: [macos-dmg, windows-exe]
+    needs: [macos-dmg, windows-exe, deploy-gate]
+    # A macOS build that never got a runner ends as cancelled. It only holds the
+    # release back when old Mac apps could not talk to the new relay; otherwise
+    # publish-retry.yml builds it later and this job runs again to attach it.
+    if: >-
+      ${{ !cancelled() &&
+          needs.windows-exe.result == 'success' &&
+          (needs.macos-dmg.result == 'success' ||
+           (needs.macos-dmg.result == 'cancelled' && needs.deploy-gate.outputs.early == 'true')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -716,6 +724,7 @@ jobs:
             release-assets/manabrew-server-linux-x86_64
 
       - name: Download macOS artifact
+        if: needs.macos-dmg.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: macos-dmg-${{ github.sha }}
@@ -728,6 +737,7 @@ jobs:
           path: release-assets/windows
 
       - name: Download encrypted macOS maps
+        if: needs.macos-dmg.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: faro-maps-macos-${{ github.sha }}
@@ -745,8 +755,11 @@ jobs:
       - name: Decrypt desktop source maps
         env:
           FARO_MAPS_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HAS_MACOS: ${{ needs.macos-dmg.result == 'success' }}
         run: |
-          node scripts/faro-sourcemaps.mjs unseal target/faro-artifacts/macos/maps.enc
+          if [ "$HAS_MACOS" = true ]; then
+            node scripts/faro-sourcemaps.mjs unseal target/faro-artifacts/macos/maps.enc
+          fi
           node scripts/faro-sourcemaps.mjs unseal target/faro-artifacts/windows/maps.enc
 
       - name: Publish private desktop maps before installers
@@ -755,8 +768,11 @@ jobs:
           HOST: ${{ secrets.DEPLOY_HOST }}
           USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          HAS_MACOS: ${{ needs.macos-dmg.result == 'success' }}
         run: |
           set -euo pipefail
+          variants=(windows-x86-64)
+          if [ "$HAS_MACOS" = true ]; then variants+=(macos-arm64); fi
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -769,10 +785,20 @@ jobs:
             echo "  StrictHostKeyChecking yes"
           } >> ~/.ssh/config
           node scripts/faro-sourcemaps.mjs publish prod-box \
-            "${DEPLOY_PATH:?}/ops/observability/data/sourcemaps" macos-arm64 windows-x86-64
+            "${DEPLOY_PATH:?}/ops/observability/data/sourcemaps" "${variants[@]}"
 
       - name: Generate updater manifest (tauri.json)
-        run: node scripts/gen-updater-manifest.mjs --tag "${{ github.ref_name }}" --assets release-assets --out release-assets/tauri.json
+        run: >-
+          node scripts/gen-updater-manifest.mjs --tag "${{ github.ref_name }}"
+          --assets release-assets --out release-assets/tauri.json
+          ${{ needs.macos-dmg.result != 'success' && '--without-macos' || '' }}
+
+      - name: Check whether this release is already announced
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" >> "$GITHUB_OUTPUT"
 
       # Attach artifacts to the DRAFT release xtask created and publish it
       # (draft: false). Omitting `body` leaves the release notes untouched.
@@ -782,6 +808,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           draft: false
+          # By version, not by publish time: an older release can finish last.
+          make_latest: legacy
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
           files: |
             release-assets/macos/**/*.dmg
@@ -813,7 +841,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Post Discord embed (release published)
-        if: steps.publish.outputs.url != ''
+        if: steps.publish.outputs.url != '' && steps.draft.outputs.is_draft == 'true'
         uses: ./.github/actions/discord-notify
         with:
           bot-token: ${{ secrets.DISCORD_BOT_TOKEN }}
@@ -1048,7 +1076,7 @@ jobs:
           } >> ~/.ssh/config
           node scripts/faro-sourcemaps.mjs publish prod-box \
             "${DEPLOY_PATH:?}/ops/observability/data/sourcemaps" web
-          cargo xtask deploy --tag "$GITHUB_REF_NAME" --web-only \
+          cargo xtask deploy --tag "$GITHUB_REF_NAME" --web-only --skip-if-superseded \
             --host prod-box --path "$DEPLOY_PATH" 2>&1 | tee deploy.log
           exit ${PIPESTATUS[0]}
 
@@ -1147,7 +1175,7 @@ jobs:
           } >> ~/.ssh/config
           node scripts/faro-sourcemaps.mjs publish prod-box \
             "${DEPLOY_PATH:?}/ops/observability/data/sourcemaps" web
-          cargo xtask deploy --tag "$GITHUB_REF_NAME" \
+          cargo xtask deploy --tag "$GITHUB_REF_NAME" --skip-if-superseded \
             --host prod-box --path "$DEPLOY_PATH" 2>&1 | tee deploy.log
           exit ${PIPESTATUS[0]}
 

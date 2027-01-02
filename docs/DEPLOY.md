@@ -169,6 +169,11 @@ and images always come from the same commit. The full deploy runs last so
 the live site never references release assets that don't exist yet. Plain
 `main` commits do not deploy.
 
+A deploy from CI does nothing when a newer release is already live. When
+GitHub has no macOS runner, a relay-compatible release goes out without the
+`.dmg`, and **Publish retry** runs the missing builds again (up to three times)
+and attaches them. Mac apps see no update until then.
+
 ### 1. Generate an SSH keypair for the deploy
 
 On any local machine:

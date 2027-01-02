@@ -1024,6 +1024,7 @@ jobs:
     concurrency:
       group: wasm-deploy
       cancel-in-progress: false
+      queue: max
     steps:
       # Full history: xtask asserts HEAD is the tag and builds the changelog
       # against the previously deployed tag.
@@ -1111,6 +1112,8 @@ jobs:
   # already shipped everything else.
   # Job-level concurrency serializes deploys across runs (two tags in flight
   # must not deploy concurrently).
+  # `queue: max` keeps every waiting deploy. Without it an older release that
+  # starts to wait cancels the newer one.
   deploy:
     name: Deploy production
     needs: [release, deploy-gate, deploy-web]
@@ -1123,6 +1126,7 @@ jobs:
     concurrency:
       group: wasm-deploy
       cancel-in-progress: false
+      queue: max
     steps:
       # Full history: xtask asserts HEAD is the tag and builds the changelog
       # against the previously deployed tag.

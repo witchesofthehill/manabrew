@@ -149,9 +149,11 @@ export function TableRoom({
           <div>
             <p className="text-ui-label font-medium text-primary">You're ready</p>
             <p className="text-ui-meta text-muted-foreground">
-              {autoStart
-                ? "Starting automatically once the table is full and everyone is ready."
-                : "Waiting for the host to start."}
+              {xmageOwner
+                ? "You take your seats once everyone here has chosen a deck."
+                : autoStart
+                  ? "Starting automatically once the table is full and everyone is ready."
+                  : "Waiting for the host to start."}
             </p>
           </div>
           <button
@@ -273,6 +275,9 @@ export function TableRoom({
         {xmageOwner && room.status === "Lobby" && (
           <p className="shrink-0 border-t bg-muted/30 px-4 py-3 text-center text-ui-body text-muted-foreground sm:px-6">
             This table is on XMage.{" "}
+            {room.players.length > 1
+              ? "You take your seats there once everyone here has chosen a deck."
+              : "You take your seat there as soon as you choose a deck."}{" "}
             <span className="font-medium text-foreground">{xmageOwner} starts the match there</span>
             {room.max_players > 2
               ? ", usually once the seats are full. That can take several minutes."

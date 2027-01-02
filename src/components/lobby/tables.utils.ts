@@ -40,10 +40,19 @@ export function tableStartsAutomatically(room: RoomInfo): boolean {
   );
 }
 
+function everyoneIsReady(room: RoomInfo): boolean {
+  return room.players.every(
+    (player) => player.connected && player.ready && !!player.selected_deck_name,
+  );
+}
+
 export function tableIsReady(room: RoomInfo): boolean {
   return (
-    room.players.length === room.max_players &&
-    room.players.length >= 2 &&
-    room.players.every((player) => player.connected && player.ready && !!player.selected_deck_name)
+    room.players.length === room.max_players && room.players.length >= 2 && everyoneIsReady(room)
   );
+}
+
+/** XMage holds no seats for us until we start, so its own players can fill the table first. */
+export function xmageSeatsCanBeTaken(room: RoomInfo): boolean {
+  return xmageTableOwner(room) !== null && room.players.length > 0 && everyoneIsReady(room);
 }

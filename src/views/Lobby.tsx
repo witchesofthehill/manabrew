@@ -167,6 +167,7 @@ export default function Lobby() {
   const [startingLimited, setStartingLimited] = useState(false);
   const [startingGame, setStartingGame] = useState(false);
   const tableAnnouncement = useRef(0);
+  const askedForDeck = useRef<string | null>(null);
   const mySelection = useRef<{ deck: Deck; commanderName?: string } | null>(null);
   const [confirmLeaveHostedGame, setConfirmLeaveHostedGame] = useState(false);
   const deckSelection = useLobbyDeckSelection({
@@ -175,6 +176,15 @@ export default function Lobby() {
     onSelectPlayerDeck: (deck, commanderName, publishedDeckId) =>
       handleDeckSelection(deck.name, deck, commanderName, publishedDeckId),
   });
+  // XMage gives out a seat only with a deck, and its own players take the free
+  // ones meanwhile, so ask for the deck right away.
+  const xmageTableId =
+    currentRoom?.engine === "Xmage" && currentRoom.status === "Lobby" ? currentRoom.room_id : null;
+  useEffect(() => {
+    if (!xmageTableId || !username || askedForDeck.current === xmageTableId) return;
+    askedForDeck.current = xmageTableId;
+    deckSelection.selectSeat(username);
+  }, [deckSelection, username, xmageTableId]);
   useEffect(() => {
     if (currentRoom) {
       setPlayersDrawerOpen(false);
@@ -372,7 +382,10 @@ export default function Lobby() {
     const fingerprint = getDeckFingerprint(deck);
     const savedId = savedDecks.find((saved) => getDeckFingerprint(saved.deck) === fingerprint)?.id;
     if (savedId) prefs.setLastPlayedDeckId(savedId);
-    if (currentRoom && username === tableController(currentRoom)) {
+    if (
+      currentRoom &&
+      (currentRoom.engine === "Xmage" || username === tableController(currentRoom))
+    ) {
       await setReady(true);
     }
     void announceTable(deck);

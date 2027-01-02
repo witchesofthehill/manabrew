@@ -6,7 +6,7 @@ import type {
   PaymentAction,
   TargetRef,
 } from "../../../../src/protocol/prompts/index.ts";
-import { CARD, type GameState, PLAYER, refKey, refKeys, typeOf } from "./gameState.ts";
+import { type GameState, PLAYER, refKey, refKeys, typeOf } from "./gameState.ts";
 import type {
   FromBrowser,
   PlayableMessage,
@@ -15,7 +15,7 @@ import type {
   RequestOption,
   ToBrowser,
 } from "./messages.ts";
-import { attackTargetOf, manaValue, projectCard, type SeatIdMap } from "./projection.ts";
+import { attackTargetOf, projectCard, type SeatIdMap } from "./projection.ts";
 
 const SETTLE_MS = 120;
 
@@ -44,10 +44,10 @@ export class PromptTranslator {
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private nextId = 1;
   private current: { id: number; pending: Pending; signature: string } | null = null;
-  private finishWhenSettled: string | null = null;
+  private finishWhenSettled: ((prompt: PromptMessage) => boolean) | null = null;
+  private confirmed: PromptMessage | null = null;
   private steps: FromBrowser[] = [];
   private stepTimer: ReturnType<typeof setTimeout> | undefined;
-  private playableSeen = false;
   private noEffectTimer: ReturnType<typeof setTimeout> | undefined;
   private stateSinceAnswer = false;
 
@@ -59,14 +59,20 @@ export class PromptTranslator {
     switch (message.t) {
       case "prompt":
         clearTimeout(this.noEffectTimer);
+        if (this.confirmed && isRedraw(message, this.confirmed)) return;
+        this.confirmed = null;
         this.prompt = message;
         break;
       case "playable":
-        this.playableSeen = true;
         this.playable = message;
         break;
       case "request":
         this.requests.set(message.id, message);
+        this.reopenConfirmed();
+        break;
+      case "notice":
+        this.deps.notice([message.title, message.message].filter(Boolean).join(": "));
+        this.reopenConfirmed();
         break;
       case "state":
         this.stateSinceAnswer = true;
@@ -109,8 +115,24 @@ export class PromptTranslator {
         this.settle();
       }, NO_EFFECT_MS);
     }
-    if (plan.finish) this.finishWhenSettled = current.pending.prompt.message;
+    if (plan.finish) {
+      this.finishWhenSettled = isAttacking(answered)
+        ? isAttacking
+        : this.isBlocking(answered)
+          ? (prompt) => this.isBlocking(prompt)
+          : (prompt) => prompt.message === answered.message;
+    } else if (this.isCombat(answered)) {
+      this.confirmed = answered;
+    }
     this.run(plan.steps);
+  }
+
+  // Forge redraws a combat prompt once after it is confirmed. When it refuses the attack or block it
+  // says so in a request or a notice and does not send the prompt again.
+  private reopenConfirmed(): void {
+    if (!this.confirmed) return;
+    this.prompt = this.confirmed;
+    this.confirmed = null;
   }
 
   private run(steps: FromBrowser[]): void {
@@ -137,9 +159,11 @@ export class PromptTranslator {
     if (!pending) return;
     const signature = signatureOf(pending);
     if (this.finishWhenSettled !== null) {
-      const finish = pending.kind === "prompt" && pending.prompt.message === this.finishWhenSettled;
+      const finish = pending.kind === "prompt" && this.finishWhenSettled(pending.prompt);
       this.finishWhenSettled = null;
       if (finish && pending.prompt.ok.enabled) {
+        this.prompt = null;
+        if (this.isCombat(pending.prompt)) this.confirmed = pending.prompt;
         this.run([{ t: "ok" }]);
         return;
       }
@@ -198,9 +222,7 @@ export class PromptTranslator {
     if (prompt.paying) {
       const cardKey = refKey(prompt.card);
       const face = cardKey === null ? undefined : state.cardState(cardKey);
-      const sources = this.playableSeen
-        ? (playable?.cards.map((ref) => ref.ref) ?? [])
-        : this.untappedLands();
+      const sources = playable?.cards.map((ref) => ref.ref) ?? [];
       return {
         type: "payManaCost",
         presentation,
@@ -224,12 +246,10 @@ export class PromptTranslator {
       };
     }
     if (prompt.priority) {
-      const cards = this.playableSeen
-        ? (playable?.cards.map((ref) => ref.ref) ?? [])
-        : this.fallbackActionable();
+      const cards = playable?.cards.map((ref) => ref.ref) ?? [];
       return { type: "chooseAction", actions: cards.map((key) => this.actionFor(key)) };
     }
-    if (prompt.cancel.kind === "alphaStrike" || prompt.ok.kind === "alphaStrike") {
+    if (isAttacking(prompt)) {
       return this.attackersInput(prompt);
     }
     if (this.isBlocking(prompt)) return this.blockersInput();
@@ -319,61 +339,6 @@ export class PromptTranslator {
     return { type: "chooseAttackers", attackers, attackTargets };
   }
 
-  private untappedLands(): number[] {
-    const { state } = this.deps;
-    return this.localZone("Battlefield").filter(
-      (key) =>
-        state.get(key)?.Tapped !== true &&
-        String(state.cardState(key)?.Type ?? "").includes("Land"),
-    );
-  }
-
-  private fallbackActionable(): number[] {
-    const { state } = this.deps;
-    const permanents = this.localZone("Battlefield").filter((key) => {
-      const face = state.cardState(key) ?? {};
-      return (
-        !String(face.Type ?? "").includes("Land") && String(face.AbilityText ?? "").includes(":")
-      );
-    });
-    return [...this.localZone("Hand").filter((key) => this.mayCast(key)), ...permanents];
-  }
-
-  // Forge Web drops some playable lists (upstream race), so a fallback must at least respect timing and mana
-  private mayCast(key: number): boolean {
-    const { state } = this.deps;
-    const game = state.game() ?? {};
-    const local = state.localPlayers[0] ?? null;
-    const face = state.cardState(key) ?? {};
-    const type = String(face.Type ?? "");
-    const mainPhase = game.Phase === "MAIN1" || game.Phase === "MAIN2";
-    const sorcerySpeed =
-      refKey(game.PlayerTurn) === local && mainPhase && refKeys(game.Stack).length === 0;
-    if (type.includes("Land")) {
-      const player = local === null ? {} : (state.get(local) ?? {});
-      return sorcerySpeed && Number(player.NumLandThisTurn ?? 0) === 0;
-    }
-    const keywords = Array.isArray(face.Keywords)
-      ? (face.Keywords as Array<{ keyword: string }>)
-      : [];
-    const instantSpeed = type.includes("Instant") || keywords.some((k) => k.keyword === "Flash");
-    if (!instantSpeed && !sorcerySpeed) return false;
-    const text = String(face.OracleText ?? "");
-    if (/rather than pay|without paying/i.test(text)) return true;
-    return manaValue(String(face.ManaCost ?? "")) <= this.manaSources();
-  }
-
-  private manaSources(): number {
-    const { state } = this.deps;
-    return this.localZone("Battlefield").filter((key) => {
-      const card = state.get(key) ?? {};
-      const face = state.cardState(key) ?? {};
-      if (card.Tapped === true) return false;
-      if (String(face.Type ?? "").includes("Land")) return true;
-      return /\badd\b/i.test(String(face.OracleText ?? face.AbilityText ?? ""));
-    }).length;
-  }
-
   private possibleBlockers(): number[] {
     const { state } = this.deps;
     const local = state.localPlayers[0] ?? null;
@@ -405,6 +370,15 @@ export class PromptTranslator {
     });
   }
 
+  private isCombat(prompt: PromptMessage): boolean {
+    return isAttacking(prompt) || this.isBlocking(prompt);
+  }
+
+  private combat(): Array<Record<string, unknown>> {
+    const bands = this.deps.state.game()?.CombatView;
+    return Array.isArray(bands) ? (bands as Array<Record<string, unknown>>) : [];
+  }
+
   private isBlocking(prompt: PromptMessage): boolean {
     const game = this.deps.state.game() ?? {};
     const local = this.deps.state.localPlayers[0];
@@ -417,11 +391,7 @@ export class PromptTranslator {
   }
 
   private blockersInput(): PromptInput {
-    const game = this.deps.state.game() ?? {};
-    const bands = Array.isArray(game.CombatView)
-      ? (game.CombatView as Array<Record<string, unknown>>)
-      : [];
-    const attackerKeys = bands.flatMap((band) => refKeys(band.attackers));
+    const attackerKeys = this.combat().flatMap((band) => refKeys(band.attackers));
     const blockers = this.possibleBlockers();
     const attackers: BlockableAttackerDto[] = attackerKeys.map((key) => ({
       attackerId: String(key),
@@ -500,8 +470,20 @@ export class PromptTranslator {
           })),
         };
       }
+      case "manipulate": {
+        const cards = request.movable.map((index) => refKey(request.options[index].card));
+        if (!cards.every((key) => key !== null && state.cardState(key))) break;
+        return {
+          type: "scry",
+          presentation: { title: request.title ?? "Scry", targets: [] },
+          cards: cards.map((key) => projectCard(state, ids, key as number)),
+          zones: ["libraryTop", request.secondPile === "Graveyard" ? "graveyard" : "libraryBottom"],
+        };
+      }
     }
     this.deps.unsupported(`the ${request.kind} question`);
+    this.requests.delete(request.id);
+    this.deps.send({ t: "reply", id: request.id, value: request.default ?? null });
     return null;
   }
 
@@ -538,7 +520,7 @@ export class PromptTranslator {
       case "cancel":
         return { steps: [{ t: "cancel" }], finish: false };
       case "declareAttackers": {
-        const current = new Set(prompt.highlighted.filter((key) => typeOf(key) === CARD));
+        const current = new Set(this.combat().flatMap((band) => refKeys(band.attackers)));
         const wanted = new Set(
           output.assignments.map((assignment) => Number(assignment.attackerId)),
         );
@@ -554,19 +536,31 @@ export class PromptTranslator {
           prompt.selectablePlayers.some((ref) => ref.ref === defender)
             ? [click(defender)]
             : [];
-        return { steps: [...pick, ...toggles.map(click), { t: "ok" }], finish: false };
+        const clicks = [...pick, ...toggles.map(click)];
+        return clicks.length > 0
+          ? { steps: clicks, finish: true }
+          : { steps: [{ t: "ok" }], finish: false };
       }
-      case "declareBlockers":
+      case "declareBlockers": {
+        const current = new Set(
+          this.combat().flatMap((band) =>
+            refKeys(band.attackers).flatMap((attacker) =>
+              refKeys(band.blockers).map((blocker) => `${attacker}:${blocker}`),
+            ),
+          ),
+        );
+        const wanted = new Set(
+          output.assignments.map(({ attackerId, blockerId }) => `${attackerId}:${blockerId}`),
+        );
+        const toggles = [...new Set([...current, ...wanted])].filter(
+          (pair) => current.has(pair) !== wanted.has(pair),
+        );
+        if (toggles.length === 0) return { steps: [{ t: "ok" }], finish: false };
         return {
-          steps: [
-            ...output.assignments.flatMap((assignment) => [
-              click(Number(assignment.blockerId)),
-              click(Number(assignment.attackerId)),
-            ]),
-            { t: "ok" },
-          ],
-          finish: false,
+          steps: toggles.flatMap((pair) => pair.split(":").map((key) => click(Number(key)))),
+          finish: true,
         };
+      }
       case "chooseCardsDecision":
         return { steps: output.chosenCardIds.map((id) => click(Number(id))), finish: true };
       case "boardTargets":
@@ -594,6 +588,19 @@ export class PromptTranslator {
 
 export function attackerTarget(state: GameState, key: number): number | null {
   return attackTargetOf(state.game() ?? {}, key);
+}
+
+function isAttacking(prompt: PromptMessage): boolean {
+  return prompt.cancel.kind === "alphaStrike" || prompt.cancel.kind === "callBack";
+}
+
+function isRedraw(prompt: PromptMessage, confirmed: PromptMessage): boolean {
+  return (
+    prompt.message === confirmed.message &&
+    prompt.priority === confirmed.priority &&
+    prompt.ok.label === confirmed.ok.label &&
+    prompt.cancel.label === confirmed.cancel.label
+  );
 }
 
 function needsAnswer(prompt: PromptMessage): boolean {
@@ -661,6 +668,19 @@ function replyFor(request: RequestMessage, answer: PromptOutput): unknown {
       if (request.kind !== "order") return request.default ?? null;
       const keys = request.options.map((option) => String(refKey(option.card)));
       return { indices: output.orderedIds.map((id) => keys.indexOf(id)), remember: false };
+    }
+    case "scryDecision": {
+      if (request.kind !== "manipulate") return request.default ?? null;
+      const indexOf = new Map(
+        request.movable.map((index) => [String(refKey(request.options[index].card)), index]),
+      );
+      const [top, second] = output.zoneCardIds.map((pile) =>
+        pile.map((id) => indexOf.get(id)).filter((index) => index !== undefined),
+      );
+      const rest = request.options
+        .map((_, index) => index)
+        .filter((i) => !request.movable.includes(i));
+      return [...top, ...rest, ...second];
     }
     default:
       return request.default ?? null;

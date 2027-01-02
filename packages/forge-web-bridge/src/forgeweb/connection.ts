@@ -14,36 +14,22 @@ export class ForgeWebError extends Error {
   }
 }
 
-export type SocketFactory = (url: string, origin: string) => WebSocket;
-
-const nodeSocket: SocketFactory = (url, origin) =>
-  new WebSocket(url, { headers: { Origin: origin } } as unknown as string[]);
-
 export class ForgeWebConnection {
   readonly clientId: string;
   private readonly address: ForgeWebAddress;
-  private readonly socketFactory: SocketFactory;
   private readonly messageHandlers = new Set<(message: ToBrowser) => void>();
   private readonly closeHandlers = new Set<() => void>();
   private socket: WebSocket | null = null;
   private closed = false;
 
-  constructor(
-    address: ForgeWebAddress,
-    clientId = randomBytes(12).toString("hex"),
-    socketFactory = nodeSocket,
-  ) {
+  constructor(address: ForgeWebAddress, clientId = randomBytes(12).toString("hex")) {
     this.address = address;
     this.clientId = clientId;
-    this.socketFactory = socketFactory;
   }
 
   connect(): Promise<Hello> {
     return new Promise((resolve, reject) => {
-      const socket = this.socketFactory(
-        socketUrl(this.address, this.clientId),
-        this.address.origin,
-      );
+      const socket = new WebSocket(socketUrl(this.address, this.clientId));
       this.socket = socket;
       const timer = setTimeout(() => {
         reject(new ForgeWebError("FORGE_WEB_TIMEOUT", "Forge Web did not greet the bridge"));

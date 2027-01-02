@@ -44,7 +44,8 @@ export class Bridge {
     const watcher = new ForgeWebConnection(this.config.address);
     this.watcher = watcher;
     try {
-      await watcher.connect();
+      const { protocol } = await watcher.connect();
+      log(`Forge Web protocol ${protocol}`);
     } catch (error) {
       log(`Forge Web unreachable: ${error instanceof Error ? error.message : error}`);
       this.retry();

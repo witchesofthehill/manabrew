@@ -49,6 +49,7 @@ export class TableRoom {
     await relay.createRoom({
       roomName: `${options.hostName}'s table`,
       format: "Vintage",
+      maxPlayers: 2,
       hostedBy: `Forge Web, ${options.address.host}`,
     });
     relay.setExternalSeats([{ seat_index: HOST_SEAT, name: options.hostName }]);
@@ -59,7 +60,7 @@ export class TableRoom {
     this.closing = true;
     clearTimeout(this.lingerTimer);
     this.session?.leave();
-    if (this.gameId && this.playing) this.relay.endGame(this.gameId);
+    if (this.gameId) this.relay.endGame(this.gameId);
     this.relay.close();
     this.options.onClosed();
   }

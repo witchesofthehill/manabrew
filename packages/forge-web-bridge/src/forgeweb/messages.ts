@@ -15,6 +15,7 @@ export interface Hello {
   networked: boolean;
   playerName: string | null;
   version: string | null;
+  protocol: string | null;
   session: number;
 }
 

@@ -13,9 +13,9 @@ import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 
 /** Asks a player who is busy elsewhere to come to the XMage match that began. */
 export function XmageMatchDialog({ busy, inSolo }: { busy: boolean; inSolo: boolean }) {
-  const roomId = useXmageSeatStore((s) => (s.matchReady ? s.roomId : null));
+  const matchReady = useXmageSeatStore((s) => s.matchReady);
+  const leave = useXmageSeatStore((s) => s.leave);
   const openMatch = useOpenXmageMatch();
-  const [postponed, setPostponed] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
 
   async function join() {
@@ -28,13 +28,12 @@ export function XmageMatchDialog({ busy, inSolo }: { busy: boolean; inSolo: bool
   }
 
   return (
-    <Dialog
-      open={busy && roomId !== null && postponed !== roomId}
-      onOpenChange={(open) => {
-        if (!open) setPostponed(roomId);
-      }}
-    >
-      <DialogContent className="max-w-sm">
+    <Dialog open={matchReady && (busy || opening)} onOpenChange={() => {}}>
+      <DialogContent
+        className="max-w-sm [&>button]:hidden"
+        onInteractOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Your XMage match has started</DialogTitle>
           <DialogDescription>
@@ -43,8 +42,8 @@ export function XmageMatchDialog({ busy, inSolo }: { busy: boolean; inSolo: bool
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="gap-2">
-          <Button variant="ghost" disabled={opening} onClick={() => setPostponed(roomId)}>
-            Not yet
+          <Button variant="ghost" disabled={opening} onClick={() => void leave()}>
+            Leave table
           </Button>
           <Button variant="primary" disabled={opening} onClick={() => void join()}>
             Join match

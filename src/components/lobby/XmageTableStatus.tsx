@@ -1,32 +1,29 @@
-import { Hourglass, Swords } from "lucide-react";
+import { Hourglass } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TopBarStatus } from "@/components/layout/TopBarStatus";
 import { xmageTableOwner } from "@/components/lobby/tables.utils";
 import { useElapsed } from "@/hooks/useElapsed";
-import { useOpenXmageMatch } from "@/hooks/useXmageSeatWatcher";
 import { useServerStore } from "@/stores/useServerStore";
 import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 
 export function XmageTableStatus() {
-  const { launch, seatedAt, matchReady, leave } = useXmageSeatStore();
+  const { launch, seatedAt, leave } = useXmageSeatStore();
   const room = useServerStore((s) => s.currentRoom);
-  const openMatch = useOpenXmageMatch();
   const [open, setOpen] = useState(false);
   const elapsed = useElapsed(seatedAt);
   if (!launch) return null;
 
   const owner = (room && xmageTableOwner(room)) ?? "the host";
-  const title = matchReady ? "Your match has started" : `Waiting for ${owner} to start the match`;
+  const title = `Waiting for ${owner} to start the match`;
 
   return (
     <TopBarStatus
       id="xmage-table-status"
       title={title}
-      label={matchReady ? "Match started" : `At a table · ${elapsed}`}
-      shortLabel={matchReady ? undefined : elapsed}
-      icon={matchReady ? <Swords /> : <Hourglass />}
-      highlighted={matchReady}
+      label={`At a table · ${elapsed}`}
+      shortLabel={elapsed}
+      icon={<Hourglass />}
       open={open}
       onOpenChange={setOpen}
     >
@@ -38,11 +35,6 @@ export function XmageTableStatus() {
         <Button variant="ghost" size="sm" onClick={() => void leave()}>
           Leave table
         </Button>
-        {matchReady && (
-          <Button variant="primary" size="sm" onClick={() => void openMatch()}>
-            Join match
-          </Button>
-        )}
       </div>
     </TopBarStatus>
   );

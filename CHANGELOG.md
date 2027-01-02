@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.110.1](https://github.com/witchesofthehill/manabrew/compare/v3.110.0...v3.110.1) (2027-01-02)
+
+### Fixes
+
+* **stats:** label xmage and forge web games as their own engines ([#1400](https://github.com/witchesofthehill/manabrew/issues/1400)) ([5d6b3f0](https://github.com/witchesofthehill/manabrew/commit/5d6b3f0a4d98605f7d8578e9d4dc98754db8d630))
+
 ## [3.110.0](https://github.com/witchesofthehill/manabrew/compare/v3.109.5...v3.110.0) (2027-01-02)
 
 ### Features

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.109.2](https://github.com/witchesofthehill/manabrew/compare/v3.109.1...v3.109.2) (2027-01-02)
+
+### Fixes
+
+* **lobby:** take xmage seats when a deck is chosen ([#1394](https://github.com/witchesofthehill/manabrew/issues/1394)) ([3f8a328](https://github.com/witchesofthehill/manabrew/commit/3f8a328d303e61db9cdb77f4eb3a857bfe12231e))
+
 ## [3.109.1](https://github.com/witchesofthehill/manabrew/compare/v3.109.0...v3.109.1) (2027-01-02)
 
 ### Fixes

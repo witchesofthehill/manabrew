@@ -5,6 +5,7 @@ export interface BridgeConfig {
   xmageHost: string;
   xmagePort: number;
   maxRooms: number;
+  maxPlayers: number;
 }
 
 export function readConfig(env: Record<string, string | undefined>): BridgeConfig {
@@ -16,6 +17,7 @@ export function readConfig(env: Record<string, string | undefined>): BridgeConfi
     xmageHost: env.XMAGE_HOST ?? "beta.xmage.today",
     xmagePort: integer(env, "XMAGE_PORT", 17171, 65535),
     maxRooms: integer(env, "MAX_ROOMS", 20, 20),
+    maxPlayers: integer(env, "MAX_PLAYERS", 100, 1000),
   };
 }
 

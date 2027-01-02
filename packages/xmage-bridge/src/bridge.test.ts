@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Bridge, type BridgeRoom } from "./bridge.ts";
+import type { SeatLimit } from "./seatLimit.ts";
 import type { OpenTable } from "./tables.ts";
 import type { XmageConnection, XmageLobbyFrame, XmageLogin } from "./xmage/xmageConnection.ts";
 
@@ -16,6 +17,7 @@ const CONFIG = {
   xmageHost: "beta.xmage.today",
   xmagePort: 17171,
   maxRooms: 3,
+  maxPlayers: 2,
 };
 
 class FakeWatcher {
@@ -90,6 +92,7 @@ class FakeRoom implements BridgeRoom {
 async function setup() {
   const watchers: FakeWatcher[] = [];
   const rooms: FakeRoom[] = [];
+  const limits: SeatLimit[] = [];
   const refused = new Set<string>();
   const nextRefused = { login: false };
   const bridge = new Bridge(CONFIG, {
@@ -100,7 +103,8 @@ async function setup() {
       watchers.push(watcher);
       return watcher as unknown as XmageConnection;
     },
-    createRoom: (openTable, onClosed) => {
+    createRoom: (openTable, limit, onClosed) => {
+      limits.push(limit);
       const room = new FakeRoom(openTable, onClosed, refused.has(openTable.tableId));
       rooms.push(room);
       return room;
@@ -108,7 +112,7 @@ async function setup() {
   });
   await bridge.start();
   const open = () => rooms.filter((room) => !room.closed).map((room) => room.table.tableId);
-  return { bridge, watchers, rooms, refused, nextRefused, open };
+  return { bridge, watchers, rooms, limits, refused, nextRefused, open };
 }
 
 beforeEach(() => {
@@ -182,6 +186,19 @@ describe("Bridge", () => {
     rooms[0].busy = true;
     watchers[0].show(table("b"), table("c"), table("d"));
     expect(open()).toEqual(["a", "b", "c"]);
+  });
+
+  it("lists no new tables while every player seat is taken", async () => {
+    const { watchers, limits, open } = await setup();
+    watchers[0].show(table("a"));
+    limits[0].take();
+    const giveBack = limits[0].take();
+    watchers[0].show(table("a"), table("b"));
+    expect(open()).toEqual(["a"]);
+    giveBack?.();
+    watchers[0].show(table("a"), table("b"));
+    expect(open()).toEqual(["a", "b"]);
+    expect(limits[1]).toBe(limits[0]);
   });
 
   it("publishes a waiting table again after its room closed", async () => {

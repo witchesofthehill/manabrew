@@ -30,6 +30,7 @@ RELAY_URL=ws://127.0.0.1:9443 RELAY_PASSWORD=forge npm start
 | `XMAGE_HOST`     | `beta.xmage.today`    | XMage server, also shown as the table's origin |
 | `XMAGE_PORT`     | `17171`               | XMage server port                              |
 | `MAX_ROOMS`      | `20`                  | Tables listed at once, 20 at most              |
+| `MAX_PLAYERS`    | `100`                 | Manabrew players seated in XMage at once       |
 
 ## What a player sees
 
@@ -42,6 +43,10 @@ RELAY_URL=ws://127.0.0.1:9443 RELAY_PASSWORD=forge npm start
 Several Manabrew players can sit at the same pod. Each takes their own XMage seat. Once a player has pressed Start game,
 the table is listed again while it has free seats, so a friend can still join. They play the same XMage game from two
 Manabrew rooms: they see each other under their XMage names and do not share a chat.
+
+Each seated player needs a `Mage.Proxy` session, and the bridge needs one more to watch the lobby. Keep `MAX_PLAYERS`
+below the session limit of the proxy, with room for its other users. When all seats are taken, the bridge lists no new
+tables and tells a player who presses Start game to try again later.
 
 Cards XMage shows to the player appear in the opponent's hand, on top of the library or in a reveal window. Convoke,
 improvise and delve are paid by clicking the creature, artifact or graveyard card. Any other special action or payment

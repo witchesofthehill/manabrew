@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Deck, GameViewDto, Prompt, PromptOutput } from "../../../src/protocol/index.ts";
 import { xmageAlias } from "./alias.ts";
 import type { GameOutcomeReport } from "./relay/messages.ts";
+import type { SeatLimit } from "./seatLimit.ts";
 import { SeatIds, type SeatSlots } from "./seatIds.ts";
 import type { OpenTable } from "./tables.ts";
 import {
@@ -14,6 +15,7 @@ import { toProxyDeck } from "./xmage/xmageDeck.ts";
 import type { XmageGameView } from "./xmage/xmageProjection.ts";
 import { gameViewOf, isRollbackDialog, plainText, PromptTranslator } from "./xmage/xmagePrompts.ts";
 
+const FULL = "The XMage bridge is full. Try again in a few minutes";
 const ALIAS_ATTEMPTS = 5;
 const GOODBYE_TIMEOUT_MS = 5_000;
 const NEXT_GAME_TIMEOUT_MS = 15 * 60_000;
@@ -37,6 +39,7 @@ export interface SeatSessionOptions {
   table: OpenTable;
   deck: Deck;
   startTimeoutMs: number;
+  limit: SeatLimit;
   events: SeatEvents;
   connect?: () => XmageConnection;
 }
@@ -46,6 +49,7 @@ export class SeatSession {
   private readonly deck: ReturnType<typeof toProxyDeck>;
   private readonly slot: string;
   private connection: XmageConnection | null = null;
+  private giveBackSeat: (() => void) | null = null;
   private starting: Promise<void> | null = null;
   private goodbye: Promise<void> | null = null;
   private startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -71,7 +75,7 @@ export class SeatSession {
 
   start(): Promise<void> {
     this.starting ??= this.sitDown().catch((error: unknown) =>
-      this.fail(describe(error), isRefusedDeck(error)),
+      this.fail(describe(error), isExpected(error)),
     );
     return this.starting;
   }
@@ -103,7 +107,9 @@ export class SeatSession {
   }
 
   private async sitDown(): Promise<void> {
-    const { table } = this.options;
+    const { table, limit } = this.options;
+    this.giveBackSeat = limit.take();
+    if (!this.giveBackSeat) throw new XmageError("FULL", FULL);
     const playerName = await this.logIn();
     const connection = this.connection;
     if (this.done || !connection) return;
@@ -299,7 +305,7 @@ export class SeatSession {
   }
 
   private sayGoodbye(): Promise<void> {
-    this.goodbye ??= this.release();
+    this.goodbye ??= this.release().finally(() => this.giveBackSeat?.());
     return this.goodbye;
   }
 
@@ -336,8 +342,8 @@ function isNameTaken(error: unknown): boolean {
   return error.code === "PASSWORD" || /already (connected|in use)/i.test(error.message);
 }
 
-function isRefusedDeck(error: unknown): boolean {
-  return error instanceof XmageError && error.code === "INVALID_DECK";
+function isExpected(error: unknown): boolean {
+  return error instanceof XmageError && ["INVALID_DECK", "FULL"].includes(error.code);
 }
 
 function describe(error: unknown): string {

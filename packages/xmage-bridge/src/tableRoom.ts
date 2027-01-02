@@ -18,13 +18,15 @@ const LINGER_MS = 120_000;
 
 export type RoomSession = Pick<SeatSession, "start" | "respond" | "concede" | "leave" | "resend">;
 
+export type RoomSessionOptions = Omit<SeatSessionOptions, "limit">;
+
 export interface RoomDeps {
   relayPassword: string;
   proxyUrl: string;
   host: string;
   port: number;
   createRelay: () => RelayClient;
-  createSession: (options: SeatSessionOptions) => RoomSession;
+  createSession: (options: RoomSessionOptions) => RoomSession;
   onClosed: () => void;
 }
 

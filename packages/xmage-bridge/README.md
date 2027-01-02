@@ -61,6 +61,8 @@ is behind the "Special action" card in the command zone, which lists what XMage 
   because its decks need not be legal in Commander.
 - XMage does not say when a pod only allows attacks to the left or right. The first attack it would redirect is taken
   back, and the player is asked again with only the opponent it allows. The bridge remembers that side for the game.
+- XMage lacks some printings, mostly promos. Such a card is played with another printing. If XMage does not have the card
+  at all, the player is told its name and does not sit down.
 - In a best-of-three match the same deck is used in every game: there is no sideboarding.
 - Rollback requests from the opponent are declined.
 - No drafts, tournaments, spectators or registered XMage accounts.

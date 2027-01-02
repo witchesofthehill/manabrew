@@ -13,6 +13,11 @@ export function seatedPlayers(room: RoomInfo): RoomPlayerInfo[] {
   ];
 }
 
+/** The player who starts the match on XMage's side, or null when the table is not an XMage one. */
+export function xmageTableOwner(room: RoomInfo): string | null {
+  return room.engine === "Xmage" ? (room.external_seats?.[0]?.name ?? null) : null;
+}
+
 export function needsFormatChoice(room: RoomInfo) {
   return (
     room.format === "Any" &&

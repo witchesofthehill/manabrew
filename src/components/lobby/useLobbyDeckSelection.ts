@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getPlatform } from "@/platform";
 import type { SpawnAiBotParams } from "@/platform/types";
+import { withRegularPrintings } from "@/lib/regularPrintings";
 import { peekSpawnedBots } from "@/lib/spawnedBots";
 import { stripUsernameTag } from "@/lib/username";
 import { useServerStore } from "@/stores/useServerStore";
@@ -190,7 +191,7 @@ export function useLobbyDeckSelection({
     }
   }
 
-  async function selectDeck(deck: Deck, commanderName?: string, publishedDeckId?: string) {
+  async function selectDeck(chosen: Deck, commanderName?: string, publishedDeckId?: string) {
     const current = useServerStore.getState().currentRoom;
     if (
       !current ||
@@ -205,6 +206,10 @@ export function useLobbyDeckSelection({
     pending.current = true;
     setBusy(true);
     try {
+      const deck = current.engine === "Xmage" ? await withRegularPrintings(chosen) : chosen;
+      if (useServerStore.getState().currentRoom?.room_id !== roomId) {
+        throw new Error("The table changed during deck selection.");
+      }
       await new Promise<void>((resolve, reject) => {
         const isBot = selectedUsername !== username;
         let sawSelection = false;

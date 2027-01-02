@@ -20,6 +20,8 @@ import {
 } from "@/lib/activeGameSession";
 import type { SinglePlayerSetup } from "@/game/singlePlayerSetup";
 import SharedDeck from "@/views/SharedDeck";
+import { XmageWaitingScreen } from "@/components/game/XmageWaitingScreen";
+import { isWaitingForXmage } from "@/lib/xmageTable";
 
 const consumedMultiplayerLaunches = new Set<string>();
 
@@ -36,6 +38,7 @@ export default function Play() {
     startMultiplayerGame,
     setMultiplayerState,
   } = useGameStore();
+  const waitingForXmage = useGameStore(isWaitingForXmage);
   const multiplayerStarted = useRef(false);
   const gameWasActive = useRef(false);
   const completedGame = useRef(false);
@@ -191,11 +194,18 @@ export default function Play() {
     )
       return;
     multiplayerStarted.current = true;
+    const relaunch = consumedMultiplayerLaunches.has(location.key);
     consumedMultiplayerLaunches.add(location.key);
     // A re-mount on a live game (browser forward back onto this entry) must
     // not relaunch it: the store refuses the duplicate, and that refusal used
     // to read as a failed start, which ended the table for everyone.
     if (active) return;
+    // Back onto the entry of a game that is over must not launch it again.
+    if (relaunch) {
+      multiplayerStarted.current = false;
+      navigate(ROUTES.LOBBY, { replace: true });
+      return;
+    }
 
     const {
       playerOrder,
@@ -268,6 +278,7 @@ export default function Play() {
       if (!started) void recoverFromFailedStart();
     });
   }, [mpState, navigate, setMultiplayerState, startMultiplayerGame, location.key]);
+  if (waitingForXmage) return <XmageWaitingScreen />;
   if (isGameActive || isRestartingGame) {
     return (
       <div className="h-full min-h-0 no-scrollbar">

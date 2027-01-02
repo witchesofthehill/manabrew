@@ -4,7 +4,10 @@ import { Button } from "@/components/ui/button";
 import { installDesktopUpdate } from "@/hooks/useDesktopUpdater";
 import { ROUTES } from "@/lib/constants";
 import { MatchmakingStatus } from "@/components/lobby/MatchmakingStatus";
+import { XmageTableStatus } from "@/components/lobby/XmageTableStatus";
+import { isAtXmageTable, isWaitingForXmage } from "@/lib/xmageTable";
 import { useDesktopUpdateStore } from "@/stores/useDesktopUpdateStore";
+import { useGameStore } from "@/stores/useGameStore";
 import { AccountMenu } from "./AccountMenu";
 import { ManaBrewLogo } from "./ManaBrewLogo";
 import { NavSheet } from "./NavSheet";
@@ -89,6 +92,10 @@ export function TopBar({ override }: TopBarProps) {
   const phase = useDesktopUpdateStore((s) => s.phase);
   const version = useDesktopUpdateStore((s) => s.version);
   const progress = useDesktopUpdateStore((s) => s.progress);
+  const atXmageTable = useGameStore(isAtXmageTable);
+  const waitingForXmage = useGameStore(isWaitingForXmage);
+  const waitingScreenShown =
+    waitingForXmage && normalizePathname(location.pathname) === ROUTES.PLAY;
   const title = override?.title ?? getRouteTitle(location.pathname, location.search);
   // AppShell hides this bar while the board is shown, so a live game never
   // reaches here except from another route, where it must stay navigable.
@@ -162,6 +169,7 @@ export function TopBar({ override }: TopBarProps) {
           </Button>
         )}
         <MatchmakingStatus />
+        {atXmageTable && !waitingScreenShown && <XmageTableStatus />}
         <AccountMenu disabled={navigationDisabled} />
       </div>
     </header>

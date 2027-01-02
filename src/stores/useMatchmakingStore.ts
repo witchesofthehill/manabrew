@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { forgeWasmGate } from "@/lib/forgeWasm";
 import { localGameActive } from "@/lib/localGamePresence";
-import { playSound } from "@/lib/soundRuntime";
+import { notifyMatch, requestMatchNotifications } from "@/lib/matchNotification";
 import { commanderQueueDecks, queueDeckChoices } from "@/lib/queueDecks";
 import { stripUsernameTag } from "@/lib/username";
 import type { Deck } from "@/protocol/deck";
@@ -28,27 +28,6 @@ export const POD_SIZES: PodSize[] = [4, 3, 2];
 
 export function tableLabel(size: number): string {
   return size === 2 ? "1v1" : `${size}-player pod`;
-}
-
-function requestCallNotifications(): void {
-  if (typeof Notification === "undefined" || Notification.permission !== "default") return;
-  void Notification.requestPermission().catch(() => undefined);
-}
-
-function notifyMatch(title: string, body: string, expires: number): void {
-  playSound("matchFound");
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  if (!document.hidden) return;
-  try {
-    const notification = new Notification(title, { body, tag: "commander-match" });
-    notification.onclick = () => {
-      window.focus();
-      notification.close();
-    };
-    setTimeout(() => notification.close(), expires * 1000);
-  } catch {
-    return;
-  }
 }
 
 interface StepOffer {
@@ -233,7 +212,7 @@ export const useMatchmakingStore = create<MatchmakingState>((set, get) => ({
     const server = getPlatform().server;
     if (!server) throw new Error("Multiplayer is not available.");
     listen(set, get);
-    requestCallNotifications();
+    requestMatchNotifications();
     const request = ++preparation;
     set({
       ...IDLE,

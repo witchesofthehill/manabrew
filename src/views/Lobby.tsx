@@ -9,7 +9,8 @@ import { useLobbyDeckSelection } from "@/components/lobby/useLobbyDeckSelection"
 import { LeaveGameModal } from "@/components/game/modals";
 import { Button } from "@/components/ui/button";
 import { useEffect, useState, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { isWaitingForXmage } from "@/lib/xmageTable";
 import { useIsDesktop, useIsTouch } from "@/hooks/useBreakpoints";
 import { leaveRoomWithClientAnalytics } from "@/lib/clientAnalyticsLobby";
 import { useServerStore } from "@/stores/useServerStore";
@@ -83,6 +84,7 @@ export default function Lobby() {
   const shareParams = new URLSearchParams(location.search);
   const sharedCode = shareParams.get("d");
   const navigate = useNavigate();
+  const waitingForXmage = useGameStore(isWaitingForXmage);
   const isDesktop = useIsDesktop();
   const isTouch = useIsTouch();
   const showDesktopPanel = isDesktop && !isTouch;
@@ -536,6 +538,7 @@ export default function Lobby() {
     },
     start: handleStartGame,
   });
+  if (waitingForXmage) return <Navigate to={ROUTES.PLAY} replace />;
   return (
     <div className="flex h-full w-full min-h-0 pb-[max(0px,calc(100dvh-var(--visual-viewport-height)-var(--visual-viewport-top)))]">
       <div className="flex min-w-0 flex-1 flex-col">

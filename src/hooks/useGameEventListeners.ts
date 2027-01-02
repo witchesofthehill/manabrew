@@ -254,21 +254,24 @@ function noticeRepeatVote(vote: RepeatVoteDto, state: GameState) {
   }
 }
 
-export function useGameEventListeners() {
+/** Files the game once it is over, or once its board closes. */
+export function useEngineGameReport() {
   useEffect(() => {
     const gameInstanceId = useGameStore.getState().gameInstanceId;
-    window.addEventListener("pagehide", reportEngineGame);
     const unsubscribe = useGameStore.subscribe((state, previous) => {
       if (isOver(state) && !isOver(previous)) reportEngineGame();
     });
     return () => {
-      window.removeEventListener("pagehide", reportEngineGame);
       unsubscribe();
       // A restart opens the next game's record before this board unmounts.
       if (useGameStore.getState().gameInstanceId === gameInstanceId) reportEngineGame();
     };
   }, []);
+}
+
+export function useGameEventListeners(enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const platform = getPlatform();
     const runtime = getSelectedGameRuntime();
     const unsubscribers: (() => void)[] = [];
@@ -283,6 +286,7 @@ export function useGameEventListeners() {
         console.debug("[useGameEventListeners] Could not fetch initial state:", e);
       }
     };
+    window.addEventListener("pagehide", reportEngineGame);
     fetchInitialState();
     if (getState().isMultiplayer && !getState().isHost) {
       void platform.server?.requestResync();
@@ -544,8 +548,9 @@ export function useGameEventListeners() {
       console.error("[hook] Failed to setup listeners:", e);
     }
     return () => {
+      window.removeEventListener("pagehide", reportEngineGame);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       unsubscribers.forEach((fn) => fn());
     };
-  }, []);
+  }, [enabled]);
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.109.4](https://github.com/witchesofthehill/manabrew/compare/v3.109.3...v3.109.4) (2027-01-02)
+
+### Fixes
+
+* **lobby:** look up xmage promos in one search ([#1396](https://github.com/witchesofthehill/manabrew/issues/1396)) ([00b61cd](https://github.com/witchesofthehill/manabrew/commit/00b61cdfe4ab498652bd5b9eb6082faf2cdd0640))
+
 ## [3.109.3](https://github.com/witchesofthehill/manabrew/compare/v3.109.2...v3.109.3) (2027-01-02)
 
 ### Fixes

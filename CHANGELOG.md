@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.109.3](https://github.com/witchesofthehill/manabrew/compare/v3.109.2...v3.109.3) (2027-01-02)
+
+### Fixes
+
+* **lobby:** replace promos in every language ([#1395](https://github.com/witchesofthehill/manabrew/issues/1395)) ([b05ccc6](https://github.com/witchesofthehill/manabrew/commit/b05ccc6a41c81b60a8907a56ff3c3a0e9f20257b))
+
 ## [3.109.2](https://github.com/witchesofthehill/manabrew/compare/v3.109.1...v3.109.2) (2027-01-02)
 
 ### Fixes

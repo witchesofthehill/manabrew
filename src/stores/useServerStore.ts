@@ -210,6 +210,21 @@ function reconcileRoomMembership() {
   if (room) useServerStore.setState({ currentRoom: room });
 }
 
+/** The relay removes a table whose host went away without telling the players who sat at it. */
+function leaveClosedTable() {
+  const { currentRoom: room, leavingRoomId, players, playerId, rooms } = useServerStore.getState();
+  if (!room || room.status !== "Lobby" || room.draft_config || room.sealed_config) return;
+  if (leavingRoomId || useMultiplayerLimitedStore.getState().matchReturn) return;
+  const me = players.find((player) => player.player_id === playerId);
+  if (!me || me.room_id || rooms.some(({ room_id }) => room_id === room.room_id)) return;
+  useServerStore.setState({ currentRoom: null, roomPassword: null });
+  toast.info(
+    room.engine === "Xmage"
+      ? "This table is no longer open on XMage. It filled up, started or was closed."
+      : "This table was closed.",
+  );
+}
+
 function confirmRoomLeave(): Promise<void> {
   const state = useServerStore.getState();
   if (!state.leavingRoomId) return Promise.resolve();
@@ -699,6 +714,7 @@ export const useServerStore = create<ServerState>()(
                 });
               }
             }
+            leaveClosedTable();
             reconcileRoomMembership();
           }),
         );

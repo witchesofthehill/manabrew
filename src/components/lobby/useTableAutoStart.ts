@@ -3,6 +3,7 @@ import {
   tableController,
   tableIsReady,
   tableStartsAutomatically,
+  xmageSeatsCanBeTaken,
 } from "@/components/lobby/tables.utils";
 import type { Deck } from "@/protocol/deck";
 import { usePresetDecks } from "@/stores/usePresetDecksStore";
@@ -30,7 +31,7 @@ export function useTableAutoStart({ room, username, spawnBot, start }: TableAuto
     if (
       !room ||
       room.status !== "Lobby" ||
-      !tableStartsAutomatically(room) ||
+      !(tableStartsAutomatically(room) || room.engine === "Xmage") ||
       (room.hosted && room.matchmade_bracket)
     ) {
       startedRoom.current = null;
@@ -53,7 +54,8 @@ export function useTableAutoStart({ room, username, spawnBot, start }: TableAuto
       const stamp = Date.now().toString(36);
       decks.forEach((deck, index) => void spawnBot(`Manabot-${stamp}-${index}`, deck));
     }
-    if (tableIsReady(room) && startedRoom.current !== room.room_id) {
+    const ready = room.engine === "Xmage" ? xmageSeatsCanBeTaken(room) : tableIsReady(room);
+    if (ready && startedRoom.current !== room.room_id) {
       startedRoom.current = room.room_id;
       void start();
     }

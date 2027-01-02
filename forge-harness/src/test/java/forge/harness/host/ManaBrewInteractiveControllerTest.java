@@ -15,6 +15,7 @@ import forge.game.ability.AbilityFactory;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CounterEnumType;
+import forge.game.combat.Combat;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
@@ -61,6 +62,7 @@ public final class ManaBrewInteractiveControllerTest {
         run("glarbPlaysLandFromTopOfLibrary", ManaBrewInteractiveControllerTest::glarbPlaysLandFromTopOfLibrary, failures);
         run("announcedXCountsImprovise", ManaBrewInteractiveControllerTest::announcedXCountsImprovise, failures);
         run("flavorNamedCommanderIsFoundInTheDeck", ManaBrewInteractiveControllerTest::flavorNamedCommanderIsFoundInTheDeck, failures);
+        run("odricControllerDeclaresDefendersBlocks", ManaBrewInteractiveControllerTest::odricControllerDeclaresDefendersBlocks, failures);
 
         if (!failures.isEmpty()) {
             System.err.println("ManaBrewInteractiveControllerTest: " + failures.size() + " failed: " + failures);
@@ -246,6 +248,23 @@ public final class ManaBrewInteractiveControllerTest {
         }
     }
 
+    private static void odricControllerDeclaresDefendersBlocks() {
+        final Fixture f = new Fixture();
+        final Player defender = f.game.getPlayers().get(1);
+        final Card odric = f.add("Odric, Master Tactician", f.p, ZoneType.Battlefield);
+        final Card bears = f.add("Grizzly Bears", defender, ZoneType.Battlefield);
+        final Combat combat = new Combat(f.p);
+        combat.addAttacker(odric, defender);
+        f.bridge.answers.add(input -> "{\"type\":\"chooseBlockers\",\"output\":{\"assignments\":[{\"blockerId\":\""
+                + SnapshotExtractor.javaCardId(bears) + "\",\"attackerId\":\""
+                + SnapshotExtractor.javaCardId(odric) + "\"}]}}");
+
+        f.controller.declareBlockers(defender, combat);
+
+        assertEquals(List.of("player-0"), f.bridge.decidingPlayers, "players asked to declare blockers");
+        assertTrue(combat.isBlocking(bears, odric), "the defender's Grizzly Bears were not assigned to block Odric");
+    }
+
     private static void assertTrue(final boolean condition, final String message) {
         if (!condition) {
             throw new AssertionError(message);
@@ -260,12 +279,15 @@ public final class ManaBrewInteractiveControllerTest {
 
     private static final class ScriptedBridge implements InteractiveBridge {
         final List<JsonObject> prompts = new ArrayList<>();
+        final List<String> decidingPlayers = new ArrayList<>();
         final Deque<Function<JsonObject, String>> answers = new ArrayDeque<>();
 
         @Override
         public String exchange(final String promptJson) {
-            final JsonObject input = JsonParser.parseString(promptJson).getAsJsonObject().getAsJsonObject("input");
+            final JsonObject prompt = JsonParser.parseString(promptJson).getAsJsonObject();
+            final JsonObject input = prompt.getAsJsonObject("input");
             prompts.add(input);
+            decidingPlayers.add(prompt.get("decidingPlayerId").getAsString());
             final Function<JsonObject, String> answer = answers.poll();
             if (answer == null) {
                 throw new AssertionError("unexpected prompt: " + input);

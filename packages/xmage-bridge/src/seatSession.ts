@@ -10,6 +10,7 @@ import {
   type XmageEvent,
   type XmageLobbyFrame,
 } from "./xmage/xmageConnection.ts";
+import { withKnownPrintings } from "./xmage/knownPrintings.ts";
 import { toProxyDeck } from "./xmage/xmageDeck.ts";
 import type { XmageGameView } from "./xmage/xmageProjection.ts";
 import { gameViewOf, isRollbackDialog, plainText, PromptTranslator } from "./xmage/xmagePrompts.ts";
@@ -43,7 +44,7 @@ export interface SeatSessionOptions {
 
 export class SeatSession {
   private readonly options: SeatSessionOptions;
-  private readonly deck: ReturnType<typeof toProxyDeck>;
+  private deck: ReturnType<typeof toProxyDeck>;
   private readonly slot: string;
   private connection: XmageConnection | null = null;
   private starting: Promise<void> | null = null;
@@ -120,6 +121,8 @@ export class SeatSession {
     connection.onLink((state) => {
       if (state === "failed") this.fail("Lost the connection to XMage", false);
     });
+    this.deck = await withKnownPrintings(connection, this.deck);
+    if (this.done) return;
     await connection.request("joinTable", {
       tableId: table.tableId,
       playerName,
@@ -337,7 +340,7 @@ function isNameTaken(error: unknown): boolean {
 }
 
 function isRefusedDeck(error: unknown): boolean {
-  return error instanceof XmageError && error.code === "INVALID_DECK";
+  return error instanceof XmageError && ["INVALID_DECK", "CARD_NOT_FOUND"].includes(error.code);
 }
 
 function describe(error: unknown): string {

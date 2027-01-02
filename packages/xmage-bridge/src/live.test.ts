@@ -13,6 +13,7 @@ import type { RelayRoomInfo } from "./relay/messages.ts";
 import { XmageConnection, type XmageEvent } from "./xmage/xmageConnection.ts";
 import { toProxyDeck } from "./xmage/xmageDeck.ts";
 import type { XmageGameView } from "./xmage/xmageProjection.ts";
+import { withKnownPrintings } from "./xmage/knownPrintings.ts";
 import { PromptTranslator } from "./xmage/xmagePrompts.ts";
 
 const LIVE = process.env.XMAGE_BRIDGE_LIVE === "1";
@@ -1002,6 +1003,29 @@ class Cable {
     this.server.close();
   }
 }
+
+describe.skipIf(!LIVE)("printings XMage lacks", () => {
+  const owner = new XmageOwner();
+  beforeAll(() => owner.connect());
+  afterAll(() => owner.leave());
+
+  it("replaces promos with a printing it has", async () => {
+    const promos = deckOf(
+      "Promos",
+      ["Sacred Foundry", "peoe", "256s", 1],
+      ["Hallowed Fountain", "pecl", "265", 1],
+      ["Ugin, Eye of the Storms", "ptdm", "1", 1],
+      ["Forest", "m21", "274", 1],
+    );
+    const { cards } = await withKnownPrintings(owner.connection, toProxyDeck(promos));
+    expect(cards.map(({ setCode }) => setCode)).toEqual(["", "", "", "m21"]);
+  });
+
+  it("names a card it does not have", async () => {
+    const deck = toProxyDeck(deckOf("Unknown", ["No Such Card", "trk", "179", 1]));
+    await expect(withKnownPrintings(owner.connection, deck)).rejects.toThrow("No Such Card");
+  });
+});
 
 describe.skipIf(!LIVE)("a bridge whose connections drop", () => {
   it("goes on with the game", async () => {

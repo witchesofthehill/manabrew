@@ -35,6 +35,7 @@ class FakeXmage {
   refuseLogin: XmageError | null = null;
   attached = false;
   refuse: Record<string, XmageError> = {};
+  reports: object[] = [];
   closed = false;
   private events = new Set<(event: XmageEvent) => void>();
   private lobby = new Set<(frame: XmageLobbyFrame) => void>();
@@ -49,7 +50,7 @@ class FakeXmage {
   async request(action: string, args: Record<string, unknown> = {}) {
     this.calls.push({ action, args });
     if (this.refuse[action]) throw this.refuse[action];
-    return {};
+    return action === "validateDeck" ? (this.reports.shift() ?? {}) : {};
   }
   onEvent(handler: (event: XmageEvent) => void) {
     this.events.add(handler);
@@ -224,8 +225,28 @@ describe("SeatSession: sitting down", () => {
     expect(seen.failed).toEqual(["Must contain at least 60 cards"]);
     expect(seen.faults).toEqual([]);
     await session.leave();
-    expect(xmage.actions()).toEqual(["joinTable", "disconnect"]);
+    expect(xmage.actions()).toEqual(["validateDeck", "joinTable", "disconnect"]);
     expect(xmage.closed).toBe(true);
+  });
+
+  it("joins with printings XMage has", async () => {
+    const { session, seen, xmage } = setup();
+    xmage.reports = [{ ready: true, missing: [{ cardName: "Forest" }] }, { ready: true }];
+    await session.start();
+    expect(seen.failed).toEqual([]);
+    expect(xmage.argsOf("joinTable")[0].deck).toMatchObject({
+      cards: [{ cardName: "Forest", setCode: "", cardNumber: "", amount: 1 }],
+    });
+  });
+
+  it("tells the player which card XMage lacks and does not join", async () => {
+    const { session, seen, xmage } = setup();
+    const report = { ready: true, missing: [{ cardName: "Forest" }] };
+    xmage.reports = [report, report];
+    await session.start();
+    expect(seen.failed).toEqual(["XMage does not have these cards from your deck: Forest"]);
+    expect(seen.faults).toEqual([]);
+    expect(xmage.actions()).not.toContain("joinTable");
   });
 
   it("does not show a bare error code to the player", async () => {
@@ -244,7 +265,7 @@ describe("SeatSession: sitting down", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(seen.failed).toHaveLength(1);
     expect(seen.faults).toEqual([]);
-    expect(xmage.actions()).toEqual(["joinTable", "leaveTable", "disconnect"]);
+    expect(xmage.actions()).toEqual(["validateDeck", "joinTable", "leaveTable", "disconnect"]);
   });
 
   it("stops waiting when the table disappears", async () => {
@@ -282,7 +303,7 @@ describe("SeatSession: sitting down", () => {
     const leaving = session.leave();
     answer();
     await Promise.all([starting, leaving]);
-    expect(xmage.actions()).toEqual(["joinTable", "leaveTable", "disconnect"]);
+    expect(xmage.actions()).toEqual(["validateDeck", "joinTable", "leaveTable", "disconnect"]);
   });
 });
 

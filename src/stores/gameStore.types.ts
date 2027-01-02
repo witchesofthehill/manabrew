@@ -85,7 +85,6 @@ export interface GameState {
    *  Scryfall textures, before the engine is allowed to emit prompts. */
   cardPrefetchProgress: { loaded: number; total: number } | null;
   isRenderingCards: boolean;
-  multiplayerStartedAt: number | null;
   isPrefetchingCards: boolean;
   deferredQueue: DeferredSnapshot[];
   isFlashing: boolean;

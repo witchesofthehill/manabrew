@@ -9,11 +9,11 @@ import { useLobbyDeckSelection } from "@/components/lobby/useLobbyDeckSelection"
 import { LeaveGameModal } from "@/components/game/modals";
 import { Button } from "@/components/ui/button";
 import { useEffect, useState, useRef } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { isWaitingForXmage } from "@/lib/xmageTable";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useIsDesktop, useIsTouch } from "@/hooks/useBreakpoints";
 import { leaveRoomWithClientAnalytics } from "@/lib/clientAnalyticsLobby";
 import { useServerStore } from "@/stores/useServerStore";
+import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 import { useInviteStore } from "@/stores/useInviteStore";
 import { useMultiplayerDraftStore } from "@/stores/useMultiplayerDraftStore";
 import { useMultiplayerSealedStore } from "@/stores/useMultiplayerSealedStore";
@@ -31,6 +31,8 @@ import { limitedGameLaunch, peekLimitedMatchReturn } from "@/game/limitedSession
 import { getDeckFingerprint } from "@/lib/decks";
 import { getFormat } from "@/lib/formats";
 import { ROUTES } from "@/lib/constants";
+import { peekActiveGameSession } from "@/lib/activeGameSession";
+import { requestMatchNotifications } from "@/lib/matchNotification";
 import { cn } from "@/lib/utils";
 import { getPlatform } from "@/platform";
 import { RELAY_FEATURE, START_GAME_FAILURE_CODES } from "@/types/server";
@@ -84,7 +86,7 @@ export default function Lobby() {
   const shareParams = new URLSearchParams(location.search);
   const sharedCode = shareParams.get("d");
   const navigate = useNavigate();
-  const waitingForXmage = useGameStore(isWaitingForXmage);
+  const xmageRoomId = useXmageSeatStore((s) => s.roomId);
   const isDesktop = useIsDesktop();
   const isTouch = useIsTouch();
   const showDesktopPanel = isDesktop && !isTouch;
@@ -244,7 +246,8 @@ export default function Lobby() {
   // the same choice it made there: a relay on this network, else the
   // configured one.
   useEffect(() => {
-    const name = relayUsername();
+    // A new guest's name is not saved yet, so after a reload only the session knows who holds the seat.
+    const name = peekActiveGameSession()?.username || relayUsername();
     if (connected || connecting || error || switchingRelay || !name) return;
     void connectPreferred(name);
   }, [
@@ -322,6 +325,15 @@ export default function Lobby() {
       return;
     }
     useServerStore.setState({ gameStarted: false });
+    const { isGameActive, isMultiplayer } = useGameStore.getState();
+    if (
+      launch.state?.engine === "Xmage" &&
+      !launch.state.spectator &&
+      !(isGameActive && isMultiplayer)
+    ) {
+      useXmageSeatStore.getState().take(launch.state);
+      return;
+    }
     navigate(ROUTES.PLAY, { replace: true, state: launch.state });
   }, [
     gameStarted,
@@ -379,6 +391,7 @@ export default function Lobby() {
     commanderName?: string,
     publishedDeckId?: string,
   ) {
+    if (currentRoom?.engine === "Xmage") requestMatchNotifications();
     await setDeckSelection(deckName, deck, commanderName, publishedDeckId);
     mySelection.current = { deck, commanderName };
     const fingerprint = getDeckFingerprint(deck);
@@ -538,7 +551,7 @@ export default function Lobby() {
     },
     start: handleStartGame,
   });
-  if (waitingForXmage) return <Navigate to={ROUTES.PLAY} replace />;
+  const waitingAtXmage = currentRoom !== null && currentRoom.room_id === xmageRoomId;
   return (
     <div className="flex h-full w-full min-h-0 pb-[max(0px,calc(100dvh-var(--visual-viewport-height)-var(--visual-viewport-top)))]">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -608,7 +621,8 @@ export default function Lobby() {
                 useServerStore.getState().joinRoom(roomId, password, true)
               }
               rooms={rooms}
-              currentRoom={currentRoom}
+              currentRoom={waitingAtXmage ? null : currentRoom}
+              waitingRoom={waitingAtXmage ? currentRoom : null}
               roomPassword={roomPassword}
               username={username}
               onNewGame={() => {

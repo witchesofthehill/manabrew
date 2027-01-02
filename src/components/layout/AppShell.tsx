@@ -5,17 +5,17 @@ import { useServerStore } from "@/stores/useServerStore";
 import { useChatStore } from "@/stores/useChatStore";
 import { useRoomInvites } from "@/hooks/useRoomInvites";
 import { useMatchmakingWatcher } from "@/hooks/useMatchmakingWatcher";
-import { useXmageTableWatcher } from "@/hooks/useXmageTableWatcher";
+import { useXmageSeatWatcher } from "@/hooks/useXmageSeatWatcher";
 import { useGameStore } from "@/stores/useGameStore";
 import { useClientAnalytics } from "@/hooks/useClientAnalytics";
 import { cn } from "@/lib/utils";
-import { isWaitingForXmage } from "@/lib/xmageTable";
 import { useGameSessionResume } from "@/hooks/useGameSessionResume";
 import { useLimitedSessionRecovery } from "@/hooks/useLimitedSessionRecovery";
 import { useKeybindings } from "@/hooks/useKeybindings";
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { ScryfallSearchHelpContext } from "@/components/editor/scryfallSearchHelpContext";
 import { RoomInviteOverlay } from "@/components/lobby/RoomInviteOverlay";
+import { XmageMatchDialog } from "@/components/lobby/XmageMatchDialog";
 import { IronsmithUnsupportedDeckModal } from "@/components/IronsmithUnsupportedDeckModal";
 import { GuestNameConflictModal } from "@/components/GuestNameConflictModal";
 import { useAuthStore } from "@/stores/useAuthStore";
@@ -47,15 +47,12 @@ export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const isGameActive = useGameStore((s) => s.isGameActive);
-  const waitingForXmage = useGameStore(isWaitingForXmage);
   const pathname =
     location.pathname.length > 1 ? location.pathname.replace(/\/+$/, "") : location.pathname;
   // The board renders under /play; a live game on any other route must keep
   // the nav chrome, or there is no way back to the table.
-  // Players waiting for an XMage match have no board yet and can look around.
   const isGameRoute =
-    pathname.startsWith(ROUTES.GAME) ||
-    (isGameActive && !waitingForXmage && pathname.startsWith(ROUTES.PLAY));
+    pathname.startsWith(ROUTES.GAME) || (isGameActive && pathname.startsWith(ROUTES.PLAY));
   const isCompanionRoute = pathname.startsWith(ROUTES.COMPANION);
   const isLimitedTableRoute =
     pathname.startsWith(ROUTES.DRAFT) ||
@@ -93,10 +90,7 @@ export function AppShell() {
   useEffect(() => useChatStore.getState().setupListeners(), []);
   useRoomInvites();
   useMatchmakingWatcher();
-  useXmageTableWatcher(
-    isGameRoute,
-    pathname.startsWith(ROUTES.PLAY) && pathname !== "/play/shared",
-  );
+  useXmageSeatWatcher(isGameActive || isImmersiveRoute);
   useClientAnalytics();
 
   useEffect(() => {
@@ -171,6 +165,7 @@ export function AppShell() {
         <IronsmithUnsupportedDeckModal />
         {accountsEnabled && <GuestNameConflictModal />}
         <RoomInviteOverlay />
+        <XmageMatchDialog busy={isGameActive || isImmersiveRoute} inSolo={isGameActive} />
         {!hideNavChrome && <TopBar override={activeTopBarOverride} />}
         <main
           className={cn(

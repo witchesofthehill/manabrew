@@ -32,6 +32,7 @@ export const ANALYTICS_ACQUISITIONS = [
   "mtggoldfish",
   "scryfall",
   "newsletter",
+  "invite",
   "other",
 ] as const;
 export const ANALYTICS_UI_ACTIONS = [
@@ -248,6 +249,7 @@ const UTM_ACQUISITIONS: Record<
   scryfall: "scryfall",
   newsletter: "newsletter",
   email: "newsletter",
+  invite: "invite",
 };
 const REFERRER_ACQUISITIONS: Array<
   [RegExp, ClientAnalyticsAttributes<"first_game_funnel">["acquisition"]]

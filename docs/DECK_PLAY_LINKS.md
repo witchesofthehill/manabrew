@@ -29,11 +29,14 @@ UI and gameplay integration retain the project's AGPL license.
 ```text
 https://play.manabrew.app/play/shared?d=<code>&utm_source=arcanemetrix
 https://play.manabrew.app/play/shared?d=<code>&room=<room-uuid>&utm_source=arcanemetrix
+https://play.manabrew.app/play/shared?room=<room-uuid>&utm_source=arcanemetrix
 ```
 
-`d` is required. `room` is optional and identifies a table on the user's configured
-relay. Public partner links target the normal managed relay; this does not encode
-relay credentials or switch servers. Root `/?d=...` and `/play?d=...` also open
+A link needs `d`, `room`, or both. `room` identifies a table on the user's configured
+relay. Without `d`, the link opens the lobby and the recipient picks a deck after joining.
+The table room's **Copy invite link** makes this form with `utm_source=invite`.
+Public partner links target the normal managed relay; this does not encode relay
+credentials or switch servers. Root `/?d=...` and `/play?d=...` also open
 the review flow. Use `URLSearchParams` to construct links.
 
 The client resolves every printing before offering play. A missing printing,

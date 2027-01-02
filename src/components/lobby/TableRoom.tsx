@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { boardBackgroundUrl } from "@/pixi/board/boardBackgrounds";
-import { LibraryBig, LogOut, Swords } from "lucide-react";
+import { LibraryBig, Link, LogOut, Swords } from "lucide-react";
 import { OpenTableSeats } from "@/components/lobby/OpenTableSeats";
 import {
   seatedPlayers,
@@ -11,6 +11,11 @@ import {
 import { TableRoomHeader } from "@/components/lobby/TableRoomHeader";
 import { InvitePlayersDialog } from "@/components/lobby/InvitePlayersDialog";
 import { Button } from "@/components/ui/button";
+import { trackClientUiAction } from "@/lib/clientAnalyticsFunnel";
+import { tableInviteLink } from "@/lib/deckShareLink";
+import { getServerConnectionDefaults } from "@/config/webRuntimeConfig";
+import { usePreferencesStore } from "@/stores/usePreferencesStore";
+import { toast } from "sonner";
 import { RELAY_FEATURE, type GameFormat, type RoomInfo } from "@/types/server";
 import { useServerStore } from "@/stores/useServerStore";
 import type { TableRoomDeckSelection } from "./tableRoom.types";
@@ -52,6 +57,11 @@ export function TableRoom({
 }: TableRoomProps) {
   const [inviting, setInviting] = useState(false);
   const invitesEnabled = useServerStore((s) => s.relayFeatures.includes(RELAY_FEATURE.RoomInvites));
+  const defaults = getServerConnectionDefaults();
+  const lanTarget = useServerStore((s) => s.lanTarget);
+  const onDefaultRelay = usePreferencesStore(
+    (s) => !lanTarget && s.serverHost === defaults.host && s.serverPort === defaults.port,
+  );
   const myPlayer = room.players.find((player) => player.username === username);
   const controllerName = tableController(room);
   const autoStart = tableStartsAutomatically(room);
@@ -102,10 +112,25 @@ export function TableRoom({
       ? (room.sealed_config.cube_name ?? room.sealed_config.set_code ?? `Sealed`)
       : room.format;
   const canChooseDeck = !isOpenFormat && room.status === "Lobby" && !!deckSelection;
+  const canShareLink =
+    room.status === "Lobby" && openSeats > 0 && !room.matchmade_bracket && onDefaultRelay;
   const onInvitePlayer =
     room.status === "Lobby" && openSeats > 0 && invitesEnabled
       ? () => setInviting(true)
       : undefined;
+  async function copyInviteLink() {
+    trackClientUiAction("lobby_invite");
+    try {
+      await navigator.clipboard.writeText(tableInviteLink(room.room_id));
+      toast.success(
+        room.password_protected
+          ? "Invite link copied. Send the table password too."
+          : "Invite link copied",
+      );
+    } catch {
+      toast.error("Could not copy the invite link");
+    }
+  }
   function renderPrimaryAction() {
     if (room.status !== "Lobby") {
       return (
@@ -302,6 +327,11 @@ export function TableRoom({
             </div>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {canShareLink && (
+              <Button variant="outline" size="sm" onClick={() => void copyInviteLink()}>
+                <Link /> Copy invite link
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"

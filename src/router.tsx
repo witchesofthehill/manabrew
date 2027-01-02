@@ -53,6 +53,12 @@ export const router = createBrowserRouter([
       },
       {
         path: "play/shared",
+        loader: ({ request }) => {
+          const { search, searchParams } = new URL(request.url);
+          return searchParams.has("room") && !searchParams.has("d")
+            ? redirect(`/lobby${search}`)
+            : null;
+        },
         element: <SharedDeck />,
       },
       {

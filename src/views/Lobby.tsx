@@ -82,6 +82,7 @@ export default function Lobby() {
   const location = useLocation();
   const shareParams = new URLSearchParams(location.search);
   const sharedCode = shareParams.get("d");
+  const linkedRoomId = shareParams.get("room");
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const isTouch = useIsTouch();
@@ -526,11 +527,11 @@ export default function Lobby() {
   return (
     <div className="flex h-full w-full min-h-0 pb-[max(0px,calc(100dvh-var(--visual-viewport-height)-var(--visual-viewport-top)))]">
       <div className="flex min-w-0 flex-1 flex-col">
-        {sharedCode !== null && (
+        {(sharedCode !== null || linkedRoomId) && (
           <SharedDeckLobby
-            key={sharedCode}
+            key={sharedCode ?? linkedRoomId}
             code={sharedCode}
-            roomId={shareParams.get("room")}
+            roomId={linkedRoomId}
             canSelect={
               !deckSelection.busy &&
               !deckSelection.open &&

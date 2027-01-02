@@ -297,9 +297,11 @@ Render is in neither half, on any engine. The window closes when the prompt is r
 
 Null from clients that predate the split and from engines with no frame boundary.
 
-`engine` names what ran, not what the room asked for: `forge-hosted` (a node), `forge-desktop` (the desktop build hosting its own room), `forge-wasm` (the browser build in this tab), `forge-remote` (Forge in another player's client), `manabrew`, `ironsmith`. The label is fixed when the game starts, because a hosted game is driven through the Manabrew runtime like any other and cannot be recognised afterwards.
+`engine` names what ran, not what the room asked for: `forge-hosted` (a node), `forge-desktop` (the desktop build hosting its own room), `forge-wasm` (the browser build in this tab), `forge-remote` (Forge in another player's client), `xmage` and `forge-web` (bridged tables), `manabrew`, `ironsmith`. The label is fixed when the game starts, because a hosted game is driven through the Manabrew runtime like any other and cannot be recognised afterwards.
 
 **The vocabulary changed twice, so a window that spans either date mixes two meanings.** Before 3.34.2 a seat in a browser-hosted room reported `forge-hosted`, which is what the node fleet reports, so peer-hosted and node-hosted games pooled. From 3.34.2 the seats of a node-hosted room reported `forge-remote`, which pooled them the other way, with the fleet's own games nearly disappearing from `forge-hosted`. Since `roomEngineLabel` gained the room's `hosted` flag, the four labels above each mean one thing. Clients update when the player reloads, so both old vocabularies keep arriving for a while after each date: cut by `client_version`, or join `games.hosted` and trust that instead.
+
+Up to 3.110.0 a seat at a bridged table reported its own local engine, `manabrew` or `forge-wasm`. Join `games.engine` to leave those games out.
 
 The last two panels are the ones to read before believing any of the others. A report that is never sent leaves no row anywhere and the engine panels above simply undercount, silently and without a gap in the series. A report that arrives after the seat has left its room is kept and counted as `accepted_roomless`: the relay used to drop those, which cost about two reports in three on the hosted path.
 

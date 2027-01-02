@@ -1,0 +1,46 @@
+name: Publish retry
+
+# GitHub sometimes has no free macOS runner and cancels the job after about 15
+# minutes. Run those jobs, and the ones that depend on them, again.
+
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    name: Rerun jobs that got no runner
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Rerun
+        run: |
+          set -euo pipefail
+          newest=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' |
+            sed 's|refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ "$TAG" != "$newest" ]; then
+            echo "$TAG is not the newest release ($newest), nothing to retry"
+            exit 0
+          fi
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id')
+          for job in $jobs; do
+            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' |
+              grep -F "not acquired by Runner" > /dev/null; then
+              gh run rerun "$RUN_ID" --failed
+              exit 0
+            fi
+          done
+          echo "No job was waiting for a runner, nothing to retry"

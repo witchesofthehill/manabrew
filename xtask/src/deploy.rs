@@ -21,6 +21,8 @@
 //!                (compose.selfhost.yml — own relay, published ports)
 //!   --ref R      fetch config at this exact ref (sha/tag/branch) instead of
 //!                the mode's default (the tag; the branch for --staging)
+//!   --skip-if-superseded  do nothing when a newer release is already live
+//!                (CI only; leave it out to roll back by hand)
 //!   --config-from DIR  use a local directory as the config source (airgap /
 //!                offline dev escape hatch; no fetch)
 
@@ -118,6 +120,7 @@ struct Opts {
     mode: Mode,
     config_ref: Option<String>,
     config_from: Option<PathBuf>,
+    skip_if_superseded: bool,
 }
 
 pub fn run_cmd(root: &Path, args: &[String]) -> Result<()> {
@@ -142,6 +145,7 @@ fn parse(args: &[String]) -> Result<Opts> {
     let mut mode = Mode::Full;
     let mut config_ref = None;
     let mut config_from = None;
+    let mut skip_if_superseded = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = |name: &str| -> Result<String> {
@@ -154,6 +158,7 @@ fn parse(args: &[String]) -> Result<Opts> {
             "--host" => host = Some(value("--host")?),
             "--path" => path = Some(value("--path")?),
             "--web-only" => mode = Mode::WebOnly,
+            "--skip-if-superseded" => skip_if_superseded = true,
             "--gate" => mode = Mode::Gate,
             "--local" => mode = Mode::Local,
             "--staging" => {
@@ -207,6 +212,7 @@ fn parse(args: &[String]) -> Result<Opts> {
             mode,
             config_ref,
             config_from,
+            skip_if_superseded,
         });
     }
     Ok(Opts {
@@ -216,6 +222,7 @@ fn parse(args: &[String]) -> Result<Opts> {
         mode,
         config_ref,
         config_from,
+        skip_if_superseded,
     })
 }
 
@@ -561,6 +568,13 @@ fn binary_sha(root: &Path, opts: &Opts, image: &str) -> Option<String> {
 
 // ── Deploys ──────────────────────────────────────────────────────────
 
+// Releases overlap: the early web deploy of one can land before the final
+// deploy of the one before it, which must not put the older version back.
+fn is_newer_release(running: &str, tag: &str) -> bool {
+    let version = |tag: &str| semver::Version::parse(tag.strip_prefix('v')?).ok();
+    matches!((version(running), version(tag)), (Some(running), Some(tag)) if running > tag)
+}
+
 fn deploy(root: &Path, opts: &Opts) -> Result<()> {
     let web_only = matches!(opts.mode, Mode::WebOnly);
     let (config, label) = config_source(root, opts)?;
@@ -569,6 +583,15 @@ fn deploy(root: &Path, opts: &Opts) -> Result<()> {
         return Ok(());
     }
     let prev = running_image_tag(root, opts, "manabrew")?;
+    if let Some(running) = prev.as_deref().filter(|_| opts.skip_if_superseded) {
+        if is_newer_release(running, &opts.tag) {
+            println!(
+                "⏭️ **Deploy skipped**: {running} is already live, newer than {}.",
+                opts.tag
+            );
+            return Ok(());
+        }
+    }
     let itemized = sync_config(root, opts, &config, &label)?;
 
     let mut images = vec![format!("{GHCR}/manabrew-web:{}", opts.tag)];

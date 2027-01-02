@@ -69,7 +69,13 @@ const json =
       version,
       pub_date: new Date().toISOString(),
       platforms: {
-        "darwin-aarch64": platformEntry("macOS .app.tar.gz", (f) => f.endsWith(".app.tar.gz")),
+        ...(argv.includes("--without-macos")
+          ? {}
+          : {
+              "darwin-aarch64": platformEntry("macOS .app.tar.gz", (f) =>
+                f.endsWith(".app.tar.gz"),
+              ),
+            }),
         "windows-x86_64": platformEntry("Windows NSIS setup.exe", (f) => f.endsWith("-setup.exe")),
       },
     },

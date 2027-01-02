@@ -1,34 +1,32 @@
 import { Hourglass, Swords } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { TopBarStatus } from "@/components/layout/TopBarStatus";
 import { xmageTableOwner } from "@/components/lobby/tables.utils";
 import { useElapsed } from "@/hooks/useElapsed";
-import { ROUTES } from "@/lib/constants";
-import { isWaitingForXmage } from "@/lib/xmageTable";
-import { useGameStore } from "@/stores/useGameStore";
+import { useOpenXmageMatch } from "@/hooks/useXmageSeatWatcher";
 import { useServerStore } from "@/stores/useServerStore";
+import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 
 export function XmageTableStatus() {
-  const navigate = useNavigate();
-  const waiting = useGameStore(isWaitingForXmage);
-  const startedAt = useGameStore((s) => s.multiplayerStartedAt);
-  const endGame = useGameStore((s) => s.endGame);
+  const { launch, seatedAt, matchReady, leave } = useXmageSeatStore();
   const room = useServerStore((s) => s.currentRoom);
+  const openMatch = useOpenXmageMatch();
   const [open, setOpen] = useState(false);
-  const elapsed = useElapsed(startedAt);
+  const elapsed = useElapsed(seatedAt);
+  if (!launch) return null;
+
   const owner = (room && xmageTableOwner(room)) ?? "the host";
-  const title = waiting ? `Waiting for ${owner} to start the match` : "Your match has started";
+  const title = matchReady ? "Your match has started" : `Waiting for ${owner} to start the match`;
 
   return (
     <TopBarStatus
       id="xmage-table-status"
       title={title}
-      label={waiting ? `At a table · ${elapsed}` : "Match started"}
-      shortLabel={waiting ? elapsed : undefined}
-      icon={waiting ? <Hourglass /> : <Swords />}
-      highlighted={!waiting}
+      label={matchReady ? "Match started" : `At a table · ${elapsed}`}
+      shortLabel={matchReady ? undefined : elapsed}
+      icon={matchReady ? <Swords /> : <Hourglass />}
+      highlighted={matchReady}
       open={open}
       onOpenChange={setOpen}
     >
@@ -37,12 +35,14 @@ export function XmageTableStatus() {
         {room && <p className="break-words text-ui-meta text-muted-foreground">{room.room_name}</p>}
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={() => void endGame()}>
+        <Button variant="ghost" size="sm" onClick={() => void leave()}>
           Leave table
         </Button>
-        <Button variant="primary" size="sm" onClick={() => navigate(ROUTES.PLAY)}>
-          Return to table
-        </Button>
+        {matchReady && (
+          <Button variant="primary" size="sm" onClick={() => void openMatch()}>
+            Join match
+          </Button>
+        )}
       </div>
     </TopBarStatus>
   );

@@ -57,6 +57,7 @@ import { getPlatform } from "@/platform";
 import { peek as peekGauntletMatch, clear as clearGauntletMatch } from "@/lib/gauntletReturn";
 import { applyPrompt } from "./gameStore.constants";
 import { DEFAULT_STARTING_LIFE, useServerStore } from "./useServerStore";
+import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 import { useMultiplayerLimitedStore } from "./useMultiplayerLimitedStore";
 import { isTauriForgeRoomAvailable } from "./useForgeRoomAvailabilityStore";
 import { usePreferencesStore } from "./usePreferencesStore";
@@ -177,6 +178,8 @@ async function initializeGame({
     (platformType === "web" && !isForgeWasmSupported() && isHostedEngineAvailable());
   setErrorReportingEngine(null);
   if (engine === "Forge" && opponentDecks?.length && (tauriForgeRoomAvailable || useHostedForge)) {
+    if (useXmageSeatStore.getState().launch)
+      throw new Error("Leave your XMage table first. This game would take you off it.");
     const launchForge = tauriForgeRoomAvailable ? startTauriForgeAiGame : startHostedAiGame;
     set({
       isGameActive: true,
@@ -397,7 +400,6 @@ export const useGameStore = create<GameState>()(
       fatalExpected: false,
       engineCrash: null,
       ironsmithDeckError: null,
-      multiplayerStartedAt: null,
       isPrefetchingCards: false,
       cardPrefetchProgress: null,
       isRenderingCards: false,
@@ -743,7 +745,6 @@ export const useGameStore = create<GameState>()(
             repeatVote: null,
             selfConceded: false,
             debugInfo: "Starting multiplayer game...",
-            multiplayerStartedAt: Date.now(),
             isPrefetchingCards: true,
             cardPrefetchProgress: null,
             isRenderingCards: false,
@@ -892,9 +893,11 @@ export const useGameStore = create<GameState>()(
         const teardown = (async () => {
           gameLaunchGeneration += 1;
           set({ gameLaunchReady: false });
-          const activeSession = peekActiveGameSession();
+          // The session then belongs to the XMage table, not to the game that ends.
+          const holdsXmageSeat = useXmageSeatStore.getState().launch !== null;
+          const activeSession = holdsXmageSeat ? null : peekActiveGameSession();
           closeOfflineGame(get(), !!activeSession?.relayHost);
-          if (!options?.preserveRoom) clearActiveGameSession();
+          if (!options?.preserveRoom && !holdsXmageSeat) clearActiveGameSession();
           const runtime = getSelectedGameRuntime();
           const wasMultiplayer = get().isMultiplayer || (get().isRestartingGame && !!activeSession);
           const wasSpectator = get().isSpectator;

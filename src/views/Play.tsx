@@ -20,8 +20,6 @@ import {
 } from "@/lib/activeGameSession";
 import type { SinglePlayerSetup } from "@/game/singlePlayerSetup";
 import SharedDeck from "@/views/SharedDeck";
-import { XmageWaitingScreen } from "@/components/game/XmageWaitingScreen";
-import { isWaitingForXmage } from "@/lib/xmageTable";
 
 const consumedMultiplayerLaunches = new Set<string>();
 
@@ -38,7 +36,6 @@ export default function Play() {
     startMultiplayerGame,
     setMultiplayerState,
   } = useGameStore();
-  const waitingForXmage = useGameStore(isWaitingForXmage);
   const multiplayerStarted = useRef(false);
   const gameWasActive = useRef(false);
   const completedGame = useRef(false);
@@ -278,7 +275,6 @@ export default function Play() {
       if (!started) void recoverFromFailedStart();
     });
   }, [mpState, navigate, setMultiplayerState, startMultiplayerGame, location.key]);
-  if (waitingForXmage) return <XmageWaitingScreen />;
   if (isGameActive || isRestartingGame) {
     return (
       <div className="h-full min-h-0 no-scrollbar">

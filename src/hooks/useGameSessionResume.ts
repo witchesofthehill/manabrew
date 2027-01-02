@@ -15,6 +15,7 @@ import { isPromptLoggingEnabled } from "@/lib/debugPrompts";
 import { useGameStore } from "@/stores/useGameStore";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useServerStore } from "@/stores/useServerStore";
+import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 import { useMultiplayerLimitedStore } from "@/stores/useMultiplayerLimitedStore";
 const NO_GAME_FOUND_AFTER_MS = 5000;
 const rlog = (...args: unknown[]) => {
@@ -209,6 +210,10 @@ export function useGameSessionResume() {
       void teardownForgeAiSession(session);
       toast.error(launch.error);
       navigate("/lobby", { replace: true });
+      return;
+    }
+    if (launch.state?.engine === "Xmage" && !launch.state.spectator) {
+      useXmageSeatStore.getState().take(launch.state);
       return;
     }
     rlog("gameStarted-effect: navigating to /play");

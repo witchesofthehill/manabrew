@@ -18,6 +18,7 @@ import { relayUsername } from "@/lib/relayUsername";
 import { usePreferencesStore } from "@/stores/usePreferencesStore";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useServerStore } from "@/stores/useServerStore";
+import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 const MODES = [
   {
     to: ROUTES.PLAY_OFFLINE_CONSTRUCTED,
@@ -42,6 +43,8 @@ export function PlayHome() {
   const { quickPlay, quickPlayPreset, quickPlayCommunity, pendingDeckId } = useQuickPlay();
   const compact = useIsShortScreen();
   const [resumeSession, setResumeSession] = useState(peekActiveGameSession);
+  const seatedAtXmage = useXmageSeatStore((state) => state.launch !== null);
+  if (seatedAtXmage && resumeSession) setResumeSession(null);
   const resumePending = resumeSession !== null;
   const connected = useServerStore((state) => state.connected);
   const connecting = useServerStore((state) => state.connecting);

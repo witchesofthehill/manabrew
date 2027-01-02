@@ -11,6 +11,7 @@ import { JoinPasswordDialog } from "@/components/lobby/JoinPasswordDialog";
 import { MultiplayerStartPanel } from "@/components/lobby/MultiplayerStartPanel";
 import { OpenTableCard } from "@/components/lobby/OpenTableCard";
 import { TableRoom } from "@/components/lobby/TableRoom";
+import { XmageWaitingPanel } from "@/components/lobby/XmageWaitingPanel";
 import { needsFormatChoice } from "@/components/lobby/tables.utils";
 import { RefreshCw, Search } from "lucide-react";
 import type { GameFormat, RoomInfo } from "@/types/server";
@@ -24,6 +25,8 @@ import type { TableRoomDeckSelection } from "./tableRoom.types";
 interface TablesListProps {
   rooms: RoomInfo[];
   currentRoom: RoomInfo | null;
+  /** The XMage table the player waits at while this list stays open. */
+  waitingRoom: RoomInfo | null;
   roomPassword?: string | null;
   username: string | null;
   onNewGame: () => void;
@@ -50,6 +53,7 @@ interface TablesListProps {
 export function TablesList({
   rooms,
   currentRoom,
+  waitingRoom,
   roomPassword,
   username,
   onNewGame,
@@ -190,14 +194,18 @@ export function TablesList({
             shortTouch && "space-y-3 py-2 sm:py-2",
           )}
         >
-          <MultiplayerStartPanel
-            disabled={disabled}
-            searching={!matchmakingIdle}
-            onSetUp={onNewGame}
-            onFindGame={
-              matchmakingSupported && matchmakingIdle ? () => setFindGameOpen(true) : undefined
-            }
-          />
+          {waitingRoom ? (
+            <XmageWaitingPanel room={waitingRoom} />
+          ) : (
+            <MultiplayerStartPanel
+              disabled={disabled}
+              searching={!matchmakingIdle}
+              onSetUp={onNewGame}
+              onFindGame={
+                matchmakingSupported && matchmakingIdle ? () => setFindGameOpen(true) : undefined
+              }
+            />
+          )}
 
           <section className={cn("space-y-3", shortTouch && "space-y-2")}>
             <div>
@@ -251,7 +259,7 @@ export function TablesList({
                   <OpenTableCard
                     key={room.room_id}
                     room={room}
-                    currentRoomId={null}
+                    currentRoomId={waitingRoom?.room_id ?? null}
                     joining={joiningRoomId === room.room_id}
                     onJoin={requestJoin}
                   />
@@ -262,7 +270,7 @@ export function TablesList({
                 <p className="text-ui-body text-muted-foreground">
                   {hasTables ? "No tables match your search." : "No player tables are active."}
                 </p>
-                {!hasTables && (
+                {!hasTables && !waitingRoom && (
                   <Button
                     variant="outline"
                     size="sm"

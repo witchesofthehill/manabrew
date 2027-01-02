@@ -15,6 +15,7 @@ import { reportClientError, setErrorReportingEngine } from "@/lib/errorReporting
 import { useGameStore } from "@/stores/useGameStore";
 import type { GameState } from "@/stores/useGameStore";
 import { useServerStore } from "@/stores/useServerStore";
+import { useXmageSeatStore } from "@/stores/useXmageSeatStore";
 import { SELF_RECONNECT_WINDOW_S } from "@/hooks/useMultiplayerInterruption";
 import { clearActiveGameSession, peekActiveGameSession } from "@/lib/activeGameSession";
 import { FORETELL_LOG_PREFIX, normalizeGameLogPayload, type GameLogEntry } from "@/types/gameLog";
@@ -69,7 +70,13 @@ function setReconnectPhase(phase: "reconnecting" | "idle") {
         : { phase: "idle", attempt: 0 },
   });
 }
-async function rejoinAfterRelayRestart() {
+export async function rejoinAfterRelayRestart(
+  wanted = () => getState().isGameActive,
+  giveUp = (message: string) => {
+    toast.error(message);
+    void getState().endGame();
+  },
+) {
   // Hold the interruption overlay up until the seat is re-established — the
   // socket being open again is not enough, and answering a stale prompt while
   // seatless gets the client force-ended with `not_in_room`.
@@ -85,7 +92,7 @@ async function rejoinAfterRelayRestart() {
     }
     const deadline = Date.now() + SELF_RECONNECT_WINDOW_S * 1000;
     while (Date.now() < deadline) {
-      if (!getState().isGameActive) {
+      if (!wanted()) {
         setReconnectPhase("idle");
         return;
       }
@@ -107,21 +114,17 @@ async function rejoinAfterRelayRestart() {
         if (
           error instanceof Error &&
           error.message === SERVER_ERROR_CODE.GameAlreadyStarted &&
-          getState().isGameActive
+          wanted()
         ) {
           setReconnectPhase("idle");
-          toast.error(`Your seat was forfeited while you were disconnected.`);
-          void useGameStore.getState().endGame();
+          giveUp(`Your seat was forfeited while you were disconnected.`);
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, REJOIN_RETRY_DELAY_MS));
       }
     }
     setReconnectPhase("idle");
-    if (getState().isGameActive) {
-      toast.error(`Game could not be resumed \u2014 the room did not come back.`);
-      void useGameStore.getState().endGame();
-    }
+    if (wanted()) giveUp(`Game could not be resumed \u2014 the room did not come back.`);
   } finally {
     rejoinInFlight = false;
   }
@@ -138,6 +141,11 @@ function toastOpponentPublicAction(entry: GameLogEntry) {
   if (entry.message.startsWith(FORETELL_LOG_PREFIX)) {
     toast.info(`${actor} foretold a card`);
   }
+}
+/** A solo player can hold a seat at an XMage table, whose slot name may equal their own. */
+function isForThisSeat(slot: string): boolean {
+  const { isMultiplayer, myPlayerSlot } = getState();
+  return isMultiplayer && slot === myPlayerSlot;
 }
 function isOver(state: Pick<GameState, "gameView" | "currentPrompt">): boolean {
   return (state.gameView?.gameOver ?? false) || isGameOverPrompt(state.currentPrompt);
@@ -269,9 +277,8 @@ export function useEngineGameReport() {
   }, []);
 }
 
-export function useGameEventListeners(enabled = true) {
+export function useGameEventListeners() {
   useEffect(() => {
-    if (!enabled) return;
     const platform = getPlatform();
     const runtime = getSelectedGameRuntime();
     const unsubscribers: (() => void)[] = [];
@@ -314,7 +321,9 @@ export function useGameEventListeners(enabled = true) {
         platform.events.on<{
           message: string;
           expected?: boolean;
+          remote?: boolean;
         }>("game:fatal", (payload) => {
+          if (payload?.remote && !getState().isMultiplayer) return;
           const expected = !!payload?.expected;
           if (!expected) {
             const error = new Error(payload?.message || "Remote engine failed");
@@ -402,7 +411,7 @@ export function useGameEventListeners(enabled = true) {
           forPlayer?: string;
           state: StateUpdate;
         }>("game:remote_state", (payload) => {
-          if (!payload.state?.gameView) return;
+          if (!payload.state?.gameView || !getState().isMultiplayer) return;
           if (payload.forPlayer) {
             if (payload.forPlayer !== getState().myPlayerSlot) return;
             if (!getState().seatAddressedStates) setState({ seatAddressedStates: true });
@@ -418,7 +427,7 @@ export function useGameEventListeners(enabled = true) {
           forPlayer: string;
           prompt: Prompt;
         }>("game:remote_prompt", (payload) => {
-          if (payload.forPlayer !== getState().myPlayerSlot) return;
+          if (!isForThisSeat(payload.forPlayer)) return;
           const prompt = normalizeEnginePrompt(payload.prompt);
           if (!prompt) return;
           if (getState().selfConceded) return;
@@ -430,7 +439,7 @@ export function useGameEventListeners(enabled = true) {
           forPlayer: string;
           directive: EngineDirective;
         }>("game:remote_directive", (payload) => {
-          if (payload.forPlayer !== getState().myPlayerSlot) return;
+          if (!isForThisSeat(payload.forPlayer)) return;
           receiveEngineDirective(payload.directive);
         }),
       );
@@ -439,7 +448,7 @@ export function useGameEventListeners(enabled = true) {
           forPlayer: string;
           error: ProtocolError;
         }>("game:remote_error", (payload) => {
-          if (payload.forPlayer !== getState().myPlayerSlot) return;
+          if (!isForThisSeat(payload.forPlayer)) return;
           handleProtocolError(payload.error, "Remote");
         }),
       );
@@ -509,6 +518,7 @@ export function useGameEventListeners(enabled = true) {
         }>("game:forced_end", (payload) => {
           const state = getState();
           if (!state.isGameActive || state.isRestartingGame || isOver(state)) return;
+          if (!state.isMultiplayer && payload?.reason === SERVER_ERROR_CODE.NotInRoom) return;
           const message = payload?.message ?? `Forced game exit`;
           const { isMultiplayer, isHost } = getState();
           const activeSession = peekActiveGameSession();
@@ -519,7 +529,7 @@ export function useGameEventListeners(enabled = true) {
             },
             !!activeSession?.relayHost,
           );
-          clearActiveGameSession();
+          if (!useXmageSeatStore.getState().launch) clearActiveGameSession();
           setErrorReportingEngine(null);
           setState({
             isGameActive: false,
@@ -552,5 +562,5 @@ export function useGameEventListeners(enabled = true) {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       unsubscribers.forEach((fn) => fn());
     };
-  }, [enabled]);
+  }, []);
 }

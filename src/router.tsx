@@ -12,6 +12,8 @@ import DeckEditor from "@/views/DeckEditor";
 
 import Game from "@/views/Game";
 import Play from "@/views/Play";
+import Replay from "@/views/Replay";
+import Replays from "@/views/Replays";
 import Draft from "@/views/Draft";
 import MultiplayerDraft from "@/views/MultiplayerDraft";
 import MultiplayerSealed from "@/views/MultiplayerSealed";
@@ -60,6 +62,22 @@ export const router = createBrowserRouter([
         element: (
           <ErrorBoundary context="Play">
             <Play />
+          </ErrorBoundary>
+        ),
+      },
+      {
+        path: "replays",
+        element: (
+          <ErrorBoundary context="Replays">
+            <Replays />
+          </ErrorBoundary>
+        ),
+      },
+      {
+        path: "replays/:replayId",
+        element: (
+          <ErrorBoundary context="Replay">
+            <Replay />
           </ErrorBoundary>
         ),
       },

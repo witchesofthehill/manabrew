@@ -256,6 +256,7 @@ function noticeRepeatVote(vote: RepeatVoteDto, state: GameState) {
 
 export function useGameEventListeners() {
   useEffect(() => {
+    if (getState().replayId) return;
     const gameInstanceId = useGameStore.getState().gameInstanceId;
     window.addEventListener("pagehide", reportEngineGame);
     const unsubscribe = useGameStore.subscribe((state, previous) => {
@@ -269,6 +270,7 @@ export function useGameEventListeners() {
     };
   }, []);
   useEffect(() => {
+    if (getState().replayId) return;
     const platform = getPlatform();
     const runtime = getSelectedGameRuntime();
     const unsubscribers: (() => void)[] = [];

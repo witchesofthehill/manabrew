@@ -50,7 +50,9 @@ export function AppShell() {
   // The board renders under /play; a live game on any other route must keep
   // the nav chrome, or there is no way back to the table.
   const isGameRoute =
-    pathname.startsWith(ROUTES.GAME) || (isGameActive && pathname.startsWith(ROUTES.PLAY));
+    pathname.startsWith(ROUTES.GAME) ||
+    (isGameActive &&
+      (pathname.startsWith(ROUTES.PLAY) || pathname.startsWith(`${ROUTES.REPLAYS}/`)));
   const isCompanionRoute = pathname.startsWith(ROUTES.COMPANION);
   const isLimitedTableRoute =
     pathname.startsWith(ROUTES.DRAFT) ||

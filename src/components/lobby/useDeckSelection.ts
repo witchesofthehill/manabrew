@@ -187,6 +187,8 @@ export function useDeckSelection({
     }
   }, [forcedFormatId]);
   useEffect(() => {
+    // Choosing a deck makes it the preselected one. That must not cancel the choice.
+    if (startingRef.current) return;
     if (preSelectedDeckId && !preSelectedDeck) {
       hubSelectionRequestIdRef.current += 1;
       setLoadingHubDeckId(null);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deck, GameViewDto, Prompt, PromptOutput } from "../../../src/protocol/index.ts";
 import type { GameOutcomeReport } from "./relay/messages.ts";
+import { SeatSlots } from "./seatIds.ts";
 import { SeatSession } from "./seatSession.ts";
 import type { OpenTable } from "./tables.ts";
 import { loadEvents } from "./xmage/testFixtures.ts";
@@ -16,7 +17,8 @@ const TABLE: OpenTable = {
   tableId: "t1",
   name: "Bob's table",
   owner: "Bob",
-  ownerSeat: 0,
+  size: 2,
+  seats: [{ seat_index: 0, name: "Bob" }],
   gameType: "Two Player Duel",
   deckType: "Constructed - Modern",
   format: "Modern",
@@ -77,6 +79,7 @@ class FakeXmage {
   link(state: string) {
     for (const handler of this.links) handler(state);
   }
+  surviveDrops() {}
   dropSocket() {
     for (const handler of this.disconnects) handler();
   }
@@ -93,6 +96,7 @@ const priority = recorded.filter(
   (event) => event.method === "GAME_SELECT" && event.data.gameView,
 )[0];
 const players = priority.data.gameView?.players ?? [];
+for (const player of players) player.name = player.controlled ? "Ana_mb" : "Bob";
 const me = players.find((player) => player.controlled)?.playerId as string;
 const rival = players.find((player) => !player.controlled)?.playerId as string;
 
@@ -111,6 +115,8 @@ function setup(connections: FakeXmage[] = [new FakeXmage()]) {
     host: "beta.xmage.today",
     port: 17171,
     username: "Ana",
+    slot: 0,
+    slots: new SeatSlots(1, ["Bob"]),
     table: TABLE,
     deck: DECK,
     startTimeoutMs: 300_000,
@@ -523,5 +529,22 @@ describe("SeatSession: playing", () => {
     const { seen, xmage } = await playing();
     xmage.link("lost");
     expect(seen.failed).toEqual([]);
+  });
+});
+
+describe("SeatSession: after a dropped relay connection", () => {
+  it("repeats the open prompt under its own number, and nothing once it is answered", async () => {
+    const { session, seen, xmage } = await playing();
+    xmage.emit("GAME_ASK", { message: "Pay 2 life?", options: {} });
+    const [prompt] = seen.prompts;
+    session.resend();
+    expect(seen.prompts).toEqual([prompt, prompt]);
+    await session.respond(Number(prompt.promptId), {
+      type: "chooseBoolean",
+      output: { type: "decision", value: false },
+    });
+    session.resend();
+    expect(prompt.input.type).toBe("chooseBoolean");
+    expect(seen.prompts).toHaveLength(2);
   });
 });

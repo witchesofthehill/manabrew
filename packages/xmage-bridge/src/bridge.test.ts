@@ -59,14 +59,21 @@ class FakeWatcher {
 
 class FakeRoom implements BridgeRoom {
   busy = false;
+  seated = false;
   closed = false;
-  readonly table: OpenTable;
+  table: OpenTable;
   private readonly onClosed: () => void;
   private readonly refuse: boolean;
   constructor(openTable: OpenTable, onClosed: () => void, refuse: boolean) {
     this.table = openTable;
     this.onClosed = onClosed;
     this.refuse = refuse;
+  }
+  update(openTable: OpenTable) {
+    this.table = openTable;
+  }
+  allSeated() {
+    return this.seated;
   }
   async open() {
     if (!this.refuse) return;
@@ -129,12 +136,43 @@ describe("Bridge", () => {
     expect(open()).toEqual(["b"]);
   });
 
+  it("tells a room who sits at its table now", async () => {
+    const { watchers, rooms } = await setup();
+    const pod = (...names: string[]) => ({
+      ...table("a"),
+      gameType: "Commander Free For All",
+      deckType: "Commander",
+      seats: Array.from({ length: 4 }, (_, index) => ({
+        playerName: names[index] ?? "",
+        playerType: "HUMAN",
+      })),
+    });
+    watchers[0].show(pod("Bob"));
+    watchers[0].show(pod("Bob", "Cat"));
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].table.seats.map((seat) => seat.name)).toEqual(["Bob", "Cat"]);
+  });
+
   it("keeps a room whose table our own player filled", async () => {
     const { watchers, rooms, open } = await setup();
     watchers[0].show(table("a"));
     rooms[0].busy = true;
     watchers[0].show();
     expect(open()).toEqual(["a"]);
+  });
+
+  it("lists a table again for friends once our own player shows up at it", async () => {
+    const { watchers, rooms, open } = await setup();
+    watchers[0].show(table("a"));
+    rooms[0].busy = true;
+    watchers[0].show(table("a"));
+    expect(rooms).toHaveLength(1);
+    rooms[0].seated = true;
+    watchers[0].show(table("a"));
+    watchers[0].show(table("a"));
+    expect(open()).toEqual(["a", "a"]);
+    watchers[0].show();
+    expect(rooms.map((room) => room.closed)).toEqual([false, true]);
   });
 
   it("never holds more rooms than allowed, busy ones included", async () => {

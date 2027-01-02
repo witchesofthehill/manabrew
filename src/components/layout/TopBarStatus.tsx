@@ -6,6 +6,8 @@ interface TopBarStatusProps {
   id: string;
   title: string;
   label: string;
+  /** Shown instead of the label where the bar has little room. */
+  shortLabel?: string;
   icon: ReactNode;
   highlighted?: boolean;
   badge?: boolean;
@@ -19,6 +21,7 @@ export function TopBarStatus({
   id,
   title,
   label,
+  shortLabel,
   icon,
   highlighted = false,
   badge = false,
@@ -56,12 +59,20 @@ export function TopBarStatus({
         variant={highlighted ? "primary" : "outline"}
         className="relative tabular-nums"
         onClick={() => onOpenChange(!open)}
+        aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={id}
       >
         {icon}
-        {label}
+        {shortLabel ? (
+          <>
+            <span className="2xl:hidden">{shortLabel}</span>
+            <span className="hidden 2xl:inline">{label}</span>
+          </>
+        ) : (
+          label
+        )}
         {badge && !open && (
           <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-primary" />
         )}

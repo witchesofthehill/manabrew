@@ -26,6 +26,7 @@ export function XmageTableStatus() {
       id="xmage-table-status"
       title={title}
       label={waiting ? `At a table · ${elapsed}` : "Match started"}
+      shortLabel={waiting ? elapsed : undefined}
       icon={waiting ? <Hourglass /> : <Swords />}
       highlighted={!waiting}
       open={open}

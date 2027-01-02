@@ -52,6 +52,8 @@ export function MatchmakingStatus() {
   if (!active) return null;
 
   const hasOptions = !!state.offer || state.botFillOffer !== null;
+  const elapsed = formatElapsed(queuedAt, now);
+  const searching = !invitation && phase !== "preparing" && phase !== "joining";
   const label =
     phase === "preparing"
       ? "Checking decks"
@@ -59,7 +61,7 @@ export function MatchmakingStatus() {
         ? "Joining"
         : invitation
           ? "Match found"
-          : `Searching · ${formatElapsed(queuedAt, now)}`;
+          : `Searching · ${elapsed}`;
   const title =
     phase === "preparing"
       ? "Checking your deck brackets"
@@ -85,6 +87,7 @@ export function MatchmakingStatus() {
         id="matchmaking-status"
         title={title}
         label={label}
+        shortLabel={searching ? elapsed : undefined}
         icon={
           invitation ? <Users /> : <Loader2 className="animate-spin motion-reduce:animate-none" />
         }

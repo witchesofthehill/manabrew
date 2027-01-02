@@ -132,7 +132,7 @@ export function TopBar({ override }: TopBarProps) {
           <span className="h-5 w-px shrink-0 bg-border" aria-hidden />
           {/* Centers the title on the wordmark letters, which sit below the logo box centre. */}
           <h1
-            className="min-w-0 break-words text-ui-label font-medium sm:translate-y-[2px] sm:[html.light_&]:translate-y-[3px]"
+            className="min-w-min break-words text-ui-label font-medium sm:translate-y-[2px] sm:[html.light_&]:translate-y-[3px]"
             title={title}
           >
             {title}

@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameViewDto, Prompt } from "../../../src/protocol/index.ts";
 import { FakeRelaySocket } from "./relay/fakeRelay.ts";
 import { RelayClient } from "./relay/relayClient.ts";
-import type { SeatSessionOptions } from "./seatSession.ts";
-import { type RoomSession, TableRoom } from "./tableRoom.ts";
+import { type RoomSession, type RoomSessionOptions, TableRoom } from "./tableRoom.ts";
 import type { OpenTable } from "./tables.ts";
 
 const TABLE: OpenTable = {
@@ -19,9 +18,9 @@ const TABLE: OpenTable = {
 const DECK = { name: "Elves", cards: [], sideboard: [] };
 
 class FakeSession implements RoomSession {
-  readonly options: SeatSessionOptions;
+  readonly options: RoomSessionOptions;
   log: unknown[] = [];
-  constructor(options: SeatSessionOptions) {
+  constructor(options: RoomSessionOptions) {
     this.options = options;
   }
   async start() {

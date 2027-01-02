@@ -10,6 +10,7 @@ describe("readConfig", () => {
       xmageHost: "beta.xmage.today",
       xmagePort: 17171,
       maxRooms: 20,
+      maxPlayers: 100,
     });
   });
 
@@ -22,6 +23,7 @@ describe("readConfig", () => {
     ["XMAGE_PORT", "70000"],
     ["MAX_ROOMS", "0"],
     ["MAX_ROOMS", "21"],
+    ["MAX_PLAYERS", "0"],
   ])("refuses %s=%s", (name, value) => {
     expect(() => readConfig({ RELAY_URL: "wss://relay", [name]: value })).toThrow(name);
   });

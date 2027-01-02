@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deck, GameViewDto, Prompt, PromptOutput } from "../../../src/protocol/index.ts";
 import type { GameOutcomeReport } from "./relay/messages.ts";
+import { SeatLimit } from "./seatLimit.ts";
 import { SeatSlots } from "./seatIds.ts";
 import { SeatSession } from "./seatSession.ts";
 import type { OpenTable } from "./tables.ts";
@@ -101,7 +102,7 @@ for (const player of players) player.name = player.controlled ? "Ana_mb" : "Bob"
 const me = players.find((player) => player.controlled)?.playerId as string;
 const rival = players.find((player) => !player.controlled)?.playerId as string;
 
-function setup(connections: FakeXmage[] = [new FakeXmage()]) {
+function setup(connections: FakeXmage[] = [new FakeXmage()], limit = new SeatLimit(1)) {
   const seen = {
     states: [] as GameViewDto[],
     prompts: [] as Prompt[],
@@ -121,6 +122,7 @@ function setup(connections: FakeXmage[] = [new FakeXmage()]) {
     table: TABLE,
     deck: DECK,
     startTimeoutMs: 300_000,
+    limit,
     events: {
       state: (view) => seen.states.push(view),
       prompt: (prompt) => seen.prompts.push(prompt),
@@ -136,8 +138,8 @@ function setup(connections: FakeXmage[] = [new FakeXmage()]) {
   return { session, seen, xmage: connections[connections.length - 1] };
 }
 
-async function playing() {
-  const context = setup();
+async function playing(limit?: SeatLimit) {
+  const context = setup([new FakeXmage()], limit);
   await context.session.start();
   context.xmage.emit("START_GAME", { gameId: "g1" });
   await vi.advanceTimersByTimeAsync(0);
@@ -227,6 +229,49 @@ describe("SeatSession: sitting down", () => {
     await session.leave();
     expect(xmage.actions()).toEqual(["validateDeck", "joinTable", "disconnect"]);
     expect(xmage.closed).toBe(true);
+  });
+
+  it("turns a player away without a login when every seat is taken", async () => {
+    const limit = new SeatLimit(1);
+    const giveBack = limit.take();
+    const { session, seen, xmage } = setup([new FakeXmage()], limit);
+    await session.start();
+    expect(seen.failed).toEqual(["The XMage bridge is full. Try again in a few minutes"]);
+    expect(seen.faults).toEqual([]);
+    expect(xmage.logins).toEqual([]);
+    await session.leave();
+    expect(limit.full).toBe(true);
+    giveBack?.();
+    expect(limit.full).toBe(false);
+  });
+
+  it.each([
+    ["the player leaves", ({ session }: Awaited<ReturnType<typeof playing>>) => session.leave()],
+    [
+      "the match ends",
+      ({ xmage }: Awaited<ReturnType<typeof playing>>) =>
+        xmage.emit("END_GAME_INFO", matchOver(true, "You won the game")),
+    ],
+    [
+      "the connection is lost",
+      ({ xmage }: Awaited<ReturnType<typeof playing>>) => xmage.dropSocket(),
+    ],
+  ])("holds its seat until it logged out after %s", async (_reason, finish) => {
+    const limit = new SeatLimit(1);
+    const context = await playing(limit);
+    expect(limit.full).toBe(true);
+    let loggedOut = () => {};
+    const request = context.xmage.request.bind(context.xmage);
+    context.xmage.request = async (action, args) => {
+      if (action === "disconnect") await new Promise<void>((resolve) => (loggedOut = resolve));
+      return request(action, args);
+    };
+    void finish(context);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(limit.full).toBe(true);
+    loggedOut();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(limit.full).toBe(false);
   });
 
   it("joins with printings XMage has", async () => {

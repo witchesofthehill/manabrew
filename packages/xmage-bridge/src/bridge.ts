@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { BridgeConfig } from "./config.ts";
 import { RelayClient } from "./relay/relayClient.ts";
+import { SeatLimit } from "./seatLimit.ts";
 import { SeatSession } from "./seatSession.ts";
 import { TableRoom } from "./tableRoom.ts";
 import { eligibleTables, type OpenTable } from "./tables.ts";
@@ -14,13 +15,14 @@ export type BridgeRoom = Pick<TableRoom, "open" | "close" | "update" | "busy" | 
 
 export interface BridgeDeps {
   createWatcher: () => XmageConnection;
-  createRoom: (table: OpenTable, onClosed: () => void) => BridgeRoom;
+  createRoom: (table: OpenTable, limit: SeatLimit, onClosed: () => void) => BridgeRoom;
   log: (message: string) => void;
 }
 
 export class Bridge {
   private readonly config: BridgeConfig;
   private readonly deps: BridgeDeps;
+  private readonly limit: SeatLimit;
   private readonly rooms = new Map<BridgeRoom, string>();
   private readonly retryAt = new Map<string, number>();
   private readonly watcherName = `mbwatch_${randomBytes(3).toString("hex")}`;
@@ -32,9 +34,10 @@ export class Bridge {
 
   constructor(config: BridgeConfig, deps: Partial<BridgeDeps> = {}) {
     this.config = config;
+    this.limit = new SeatLimit(config.maxPlayers);
     this.deps = {
       createWatcher: () => new XmageConnection(config.proxyUrl),
-      createRoom: (table, onClosed) => createTableRoom(config, table, onClosed),
+      createRoom: (table, limit, onClosed) => createTableRoom(config, table, limit, onClosed),
       log: (message) => console.log(`${new Date().toISOString()} ${message}`),
       ...deps,
     };
@@ -105,7 +108,7 @@ export class Bridge {
       for (const room of rooms) room.update(table);
       // A table our players sat down at is listed again, so their friends can take the free seats.
       if (rooms.some((room) => !room.busy || !room.allSeated(table))) continue;
-      if (this.rooms.size >= this.config.maxRooms) continue;
+      if (this.rooms.size >= this.config.maxRooms || this.limit.full) continue;
       if ((this.retryAt.get(table.tableId) ?? 0) > Date.now()) continue;
       this.publish(table);
     }
@@ -113,7 +116,7 @@ export class Bridge {
 
   private publish(table: OpenTable): void {
     const { tableId } = table;
-    const room = this.deps.createRoom(table, () => this.rooms.delete(room));
+    const room = this.deps.createRoom(table, this.limit, () => this.rooms.delete(room));
     this.rooms.set(room, tableId);
     room.open().then(
       () => this.deps.log(`published ${tableId} (${table.format})`),
@@ -125,14 +128,19 @@ export class Bridge {
   }
 }
 
-function createTableRoom(config: BridgeConfig, table: OpenTable, onClosed: () => void): BridgeRoom {
+function createTableRoom(
+  config: BridgeConfig,
+  table: OpenTable,
+  limit: SeatLimit,
+  onClosed: () => void,
+): BridgeRoom {
   return new TableRoom(table, {
     relayPassword: config.relayPassword,
     proxyUrl: config.proxyUrl,
     host: config.xmageHost,
     port: config.xmagePort,
     createRelay: () => new RelayClient(config.relayUrl, "Xmage"),
-    createSession: (options) => new SeatSession(options),
+    createSession: (options) => new SeatSession({ ...options, limit }),
     onClosed,
   });
 }

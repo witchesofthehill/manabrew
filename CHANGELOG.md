@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.109.5](https://github.com/witchesofthehill/manabrew/compare/v3.109.4...v3.109.5) (2027-01-02)
+
+### Fixes
+
+* **lobby:** close the deck picker after a new deck ([#1397](https://github.com/witchesofthehill/manabrew/issues/1397)) ([03066a7](https://github.com/witchesofthehill/manabrew/commit/03066a7980c57ce4d8082ef7bfc88b0c9b8525cd))
+
 ## [3.109.4](https://github.com/witchesofthehill/manabrew/compare/v3.109.3...v3.109.4) (2027-01-02)
 
 ### Fixes

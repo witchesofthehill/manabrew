@@ -106,7 +106,7 @@
         "name": "engine",
         "label": "Engine",
         "type": "custom",
-        "query": "none,manabrew,forge-wasm,forge-desktop,forge-hosted,forge-remote,ironsmith,manual-tabletop",
+        "query": "none,manabrew,forge-wasm,forge-desktop,forge-hosted,forge-remote,ironsmith,xmage,forge-web,manual-tabletop",
         "multi": true,
         "includeAll": true,
         "allValue": ".*",

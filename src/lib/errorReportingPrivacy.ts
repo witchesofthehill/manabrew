@@ -39,6 +39,8 @@ const ENGINES: Record<string, true> = {
   "forge-remote": true,
   manabrew: true,
   ironsmith: true,
+  xmage: true,
+  "forge-web": true,
   "manual-tabletop": true,
   none: true,
 };

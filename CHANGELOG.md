@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.110.0](https://github.com/witchesofthehill/manabrew/compare/v3.109.5...v3.110.0) (2027-01-02)
+
+### Features
+
+* **lobby:** browse while waiting for an xmage match ([#1399](https://github.com/witchesofthehill/manabrew/issues/1399)) ([16c543e](https://github.com/witchesofthehill/manabrew/commit/16c543ecfbb2b610b45656911ef0cf2a0326539e))
+
 ## [3.109.5](https://github.com/witchesofthehill/manabrew/compare/v3.109.4...v3.109.5) (2027-01-02)
 
 ### Fixes

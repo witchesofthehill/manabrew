@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.109.1](https://github.com/witchesofthehill/manabrew/compare/v3.109.0...v3.109.1) (2027-01-02)
+
+### Fixes
+
+* **lobby:** send regular printings to xmage tables ([#1392](https://github.com/witchesofthehill/manabrew/issues/1392)) ([aa28f60](https://github.com/witchesofthehill/manabrew/commit/aa28f601151f021a29af6a03c15a024bedcc53b3))
+
 ## [3.109.0](https://github.com/witchesofthehill/manabrew/compare/v3.108.2...v3.109.0) (2027-01-02)
 
 ### Features
